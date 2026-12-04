@@ -92,21 +92,10 @@ This ledger records currently observed differences from differential verificatio
   The stored start, direction, and directional derivative reproduce lambda `10.39095385821868` and fval `-2191.6554284992781`.
   Both records use the existing reference Minuit2 library.
 
-## Open finding: Minos crossing search (not registered, fails the parity report)
-
-- Fields: `quadratic2_minos_p1.minos.lower` and `.upper`.
-- ROOT / minuit2-rs: -0.5022384042151457 / -0.5022370303189878 and 0.5006052561112967 / 0.500603969712352.
-- Relative differences 2.7e-6 and 2.6e-6. The two ROOT builds differ by 6.6e-13 on these fields.
-- Cause: `MnFunctionCross.cxx` sets the crossing tolerance to 0.01 and returns `sqrt(up / (f - fmin)) - 1` after the first fit when `|f - (fmin + up)| < 0.01 * up`.
-  `src/minos/function_cross.rs` keeps 0.1, has no such return and extrapolates through further fits.
-- Check: with that return added in a temporary build, both values equal ROOT's bit for bit.
-- Also seen, with no effect on these values: ROOT starts the other parameters shifted along their correlation (`MnMinos.cxx`, `FindCrossValue`); minuit2-rs does not.
-  After the same 38 calls, ROOT spends 16 calls in Minos and minuit2-rs 48.
-
 ## Parity report
 
 `parity/parity_ulp.json` covers 15 workloads and 218 fields: 80 under exact rules, 138 under measured tolerances.
-Two fields are registered divergences (D-001) and two fail (the finding above).
+Two fields are registered divergences (D-001) and none fails.
 Each rule and its reason is in `verification/workloads/root_minuit2_v6_36_08.json`.
 `verification/workloads/root_spread.json` records how far ROOT moves between two builds of the same source: one without and one with fused multiply-add (`-march=native`).
 The outputs of the second build are in `raw/ref_native/`. To rebuild it:
