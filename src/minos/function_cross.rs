@@ -1,8 +1,8 @@
-//! `MnFunctionCross`: iterative crossing-point finder.
+//! `MnFunctionCross`: crossing-point finder.
 //!
-//! Finds the point where the function value equals `fmin + Up`, by iteratively
-//! running Migrad with the scanned parameter fixed and using parabolic
-//! interpolation to converge on the crossing.
+//! Finds the point where the function value equals `fmin + Up`.
+//! Migrad runs with the scanned parameter fixed.
+//! A first fit inside the crossing tolerance is the returned crossing.
 
 use crate::fcn::FCN;
 use crate::migrad::MnMigrad;
@@ -21,7 +21,7 @@ use super::cross::MnCross;
 /// - `par`: external parameter index being scanned
 /// - `pmid`: midpoint parameter value (starting point for scan)
 /// - `pdir`: scan direction magnitude
-/// - `tlr`: tolerance for convergence (default 0.1)
+/// - `tlr`: Migrad tolerance. The crossing tolerance is 0.01.
 /// - `maxcalls`: maximum function calls
 /// - `strategy`: minimization strategy
 #[expect(
@@ -56,14 +56,17 @@ pub fn find_crossing(
     } else {
         MnStrategy::new(0)
     };
+    // ROOT uses the caller tolerance only for Migrad.
+    // The crossing tolerance stays at 0.01.
     let mgr_tlr = 0.5 * tlr;
+    let tlr = 0.01;
 
     let npar = minimum.user_state().len();
 
     // Tolerances
-    let tlf = tlr * up; // function tolerance
-    let tla = tlr; // parameter tolerance
-    let fmin_delta = 0.01 * up;
+    let tlf = tlr * up;
+    let tla = tlr;
+    let fmin_delta = tlf;
 
     // --- Phase 1: Check limits ---
     let p = minimum.user_state().parameter(par);
@@ -107,6 +110,12 @@ pub fn find_crossing(
             1.0
         }
     };
+
+    // ROOT returns this first fit when F is inside the crossing tolerance.
+    if (f0 - fmin - up).abs() < tlf {
+        let state = migrad_result.user_state().clone();
+        return MnCross::valid(aopt, state, nfcn_total);
+    }
 
     // --- Phase 4: Second Migrad ---
     let p1 = pmid + aopt * pdir;

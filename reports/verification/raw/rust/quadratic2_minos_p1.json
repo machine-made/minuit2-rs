@@ -19,9 +19,9 @@
   "has_covariance": true,
   "has_minos": true,
   "minos": {
-    "lower": -0.5022370303189878,
+    "lower": -0.5022384042151457,
     "parameter": 1,
-    "upper": 0.500603969712352,
+    "upper": 0.5006052561112967,
     "valid": true
   },
   "nfcn": 38,
