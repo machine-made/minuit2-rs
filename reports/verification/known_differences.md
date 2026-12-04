@@ -2,13 +2,14 @@
 
 This ledger records currently observed differences from differential verification runs.
 
-## D-001: Waived NFCN divergence on quadratic fixed-parameter workloads
+## D-001: Registered NFCN divergence on quadratic fixed-parameter workloads
 
-- Workloads:
-  - `quadratic3_fixx_migrad`
-  - `quadratic3_fixx_hesse`
+- Workloads and call counts (ROOT / minuit2-rs):
+  - `quadratic3_fixx_migrad`: 29 / 24
+  - `quadratic3_fixx_hesse`: 39 / 34
+- Cause: ROOT counts the seed probes of `Numerical2PGradientCalculator`; the stopping points differ as well.
 - Classification: `algorithmic/path-efficiency`
-- Severity: `low` (correctness metrics pass; NFCN-only waiver)
+- Severity: `low` (call counts, and a different stopping point)
 - Expected: `yes`
 - Evidence:
   - `reports/verification/diff_summary.md`
@@ -26,9 +27,11 @@ This ledger records currently observed differences from differential verificatio
   - Analytical gradients now receive numerical curvature and steps before numerical Hesse, following `MnHesse.cxx:202-210`.
   - The runner uses analytical gradients in Rust. The remaining gap includes different seed work and stopping EDM; the old counter reset does not explain it.
   - Correctness metrics pass tolerances, including `quadratic3_fixx_migrad` parameter max abs diff `3.886512e-04` and `quadratic3_fixx_hesse` covariance max abs diff `5.869853e-10` in the current differential report.
-- Disposition: explicit per-workload waiver; no global NFCN threshold change.
+- Disposition: registered in the manifest under `divergences`. The parity report counts each as expected only while both counts are exactly these.
+  `fval` and `params` of the two workloads have their own measured tolerances for the different stopping point.
+  On this quadratic the `fval` difference, 1.4926033e-5, equals the difference of the two `edm` values.
 - Next step:
-  - Retain the existing manifest waivers. Isolate the remaining seed and stopping differences before further changes.
+  - Isolate the remaining seed and stopping differences before further changes.
 
 ## D-003: Residual Rosenbrock covariance differences
 
@@ -37,7 +40,7 @@ This ledger records currently observed differences from differential verificatio
   - `rosenbrock2_minimize`: `1.771473e-09`
   - `rosenbrock2_migrad_strategy2`: `1.106493e-11`
 - Classification: `numerical/residual`
-- Severity: `low`; all covariance differences remain below the configured limit of 0.5.
+- Severity: `low`; all covariance differences are within the relative parity tolerance of 1e-7.
 - Evidence: `reports/verification/diff_results.csv` and the stored outputs in `reports/verification/raw/ref/` and `reports/verification/raw/rust/`.
 - Details: the strategy-2 seed Hesse, triangular covariance-update sum, and line-search corrections closed the former 0.13–0.18 gap.
 - Disposition: retain this entry for the measured residuals; their precise rounding source remains unisolated.
@@ -89,11 +92,36 @@ This ledger records currently observed differences from differential verificatio
   The stored start, direction, and directional derivative reproduce lambda `10.39095385821868` and fval `-2191.6554284992781`.
   Both records use the existing reference Minuit2 library.
 
-## Strict ULP report
+## Open finding: Minos crossing search (not registered, fails the parity report)
 
-The report covers 15 workloads; all three added workloads pass.
-Four strict mismatches also appear in the previous report, which covered 12 workloads.
-The fixed-parameter call counts are ROOT/Rust `29/24` and `39/34`, within their existing manifest warning thresholds.
-The other two mismatches are covariance entries `0` versus `-0.0` in `quadratic2_no_g2_migrad`.
-The report requires exact integer equality and matching zero signs independently of numerical tolerances.
-The differential comparison passes all 15 workloads; the strict ULP command still exits with status 1.
+- Fields: `quadratic2_minos_p1.minos.lower` and `.upper`.
+- ROOT / minuit2-rs: -0.5022384042151457 / -0.5022370303189878 and 0.5006052561112967 / 0.500603969712352.
+- Relative differences 2.7e-6 and 2.6e-6. The two ROOT builds differ by 6.6e-13 on these fields.
+- Cause: `MnFunctionCross.cxx` sets the crossing tolerance to 0.01 and returns `sqrt(up / (f - fmin)) - 1` after the first fit when `|f - (fmin + up)| < 0.01 * up`.
+  `src/minos/function_cross.rs` keeps 0.1, has no such return and extrapolates through further fits.
+- Check: with that return added in a temporary build, both values equal ROOT's bit for bit.
+- Also seen, with no effect on these values: ROOT starts the other parameters shifted along their correlation (`MnMinos.cxx`, `FindCrossValue`); minuit2-rs does not.
+  After the same 38 calls, ROOT spends 16 calls in Minos and minuit2-rs 48.
+
+## Parity report
+
+`parity/parity_ulp.json` covers 15 workloads and 218 fields: 80 under exact rules, 138 under measured tolerances.
+Two fields are registered divergences (D-001) and two fail (the finding above).
+Each rule and its reason is in `verification/workloads/root_minuit2_v6_36_08.json`.
+`verification/workloads/root_spread.json` records how far ROOT moves between two builds of the same source: one without and one with fused multiply-add (`-march=native`).
+The outputs of the second build are in `raw/ref_native/`. To rebuild it:
+
+```bash
+ROOT_OPT_FLAGS="-O3 -march=native -DNDEBUG" CXX=g++ \
+  ROOT_BUILD_DIR=third_party/root_ref_build/native/minuit2 \
+  RUNNER_BUILD_DIR=third_party/root_ref_build/native/ref_runner \
+  scripts/build_root_reference_runner.sh v6-36-08
+for f in reports/verification/raw/ref/*.json; do
+  w=$(basename "$f" .json)
+  third_party/root_ref_build/native/ref_runner/ref_runner --workload "$w" > "reports/verification/raw/ref_native/$w.json"
+done
+python3 scripts/parity_ulp.py --write-spread
+```
+
+`quadratic2_no_g2_migrad` now gives `+0.0` off the covariance diagonal, as ROOT does.
+The 2 x 2 inverse of `nalgebra` returned `-0.0` there.

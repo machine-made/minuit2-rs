@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed Zero off-diagonal covariance entries from an analytical Hessian are now `+0.0`, as in ROOT, where they were `-0.0`
+- Changed The parity report gives every output a tolerance with a reason, measured against two builds of ROOT. It fails on the Minos interval of one workload, where the crossing search differs from ROOT by 2.7e-6 relative
 - Improved Every public item now has a doc comment. Compiling examples cover every public Rust type and algorithm entry point. Missing docs are denied
 
 - Fixed Migrad with upper limits now ends where ROOT ends, at (1.3014331554, -2.0490160374) in 61 calls, where it took 43. The seed uses ROOT's signed step at negative curvature, and the sine transform keeps the sign of its derivative. The comparison covers three more limited workloads

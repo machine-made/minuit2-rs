@@ -13,13 +13,33 @@ import unittest
 from pathlib import Path
 from typing import cast
 
+# `python3 -I` leaves the repository root off the import path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from scripts.parity_ulp import (
+    MANIFEST,
     ROOT,
     build_report,
+    build_spread,
     compare_workload,
     main,
     ulp_distance,
 )
+
+
+def measured(**limits: float) -> dict[str, object]:
+    return {"kind": "measured", "reason": "test rule", **limits}
+
+
+def incomplete_fields(report: dict[str, object]) -> list[str]:
+    """Name every field that lacks a tolerance or a reason."""
+    return [
+        cast("str", entry["name"])
+        for entry in cast("list[dict[str, object]]", report["fields"])
+        if entry["tolerance"] is None
+        or not cast("str", entry["reason"]).strip()
+        or not cast("str", cast("dict[str, object]", entry["tolerance"])["reason"])
+    ]
 
 
 class UlpTests(unittest.TestCase):
@@ -108,9 +128,42 @@ class ComparisonTests(unittest.TestCase):
     def test_absolute_tolerance_boundary(self) -> None:
         for value, failed in ((0.25, False), (math.nextafter(0.25, math.inf), True)):
             result = compare_workload(
-                "sample", {"edm": 0.0}, {"edm": value}, {"edm_abs": 0.25}
+                "sample", {"edm": 0.0}, {"edm": value}, {"edm": measured(atol=0.25)}
             )[0]
             self.assertEqual(bool(result.first_failures), failed)
+
+    def test_relative_tolerance_boundary(self) -> None:
+        for value, failed in ((5.0, False), (math.nextafter(5.0, math.inf), True)):
+            result = compare_workload(
+                "sample", {"edm": 4.0}, {"edm": value}, {"edm": measured(rtol=0.2)}
+            )[0]
+            self.assertEqual(bool(result.first_failures), failed)
+
+    def test_bound_rule_checks_both_sides(self) -> None:
+        rules: dict[str, object] = {"edm": measured(bound=0.25)}
+        for reference, candidate, failed in (
+            (0.0, 0.25, False),
+            (0.0, math.nextafter(0.25, 1.0), True),
+            (1.0, 0.1, True),
+            (0.1, -0.1, True),
+        ):
+            with self.subTest(reference=reference, candidate=candidate):
+                result = compare_workload(
+                    "sample", {"edm": reference}, {"edm": candidate}, rules
+                )[0]
+                self.assertEqual(bool(result.first_failures), failed)
+
+    def test_rule_without_reason_and_inexact_exact_rule_are_rejected(self) -> None:
+        for rule in (
+            {"kind": "measured", "atol": 1.0},
+            {"kind": "measured", "atol": 1.0, "reason": ""},
+            {"kind": "exact", "atol": 1.0, "reason": "test rule"},
+            {"kind": "guess", "reason": "test rule"},
+        ):
+            with self.subTest(rule=rule), self.assertRaises(ValueError):
+                _ = compare_workload(
+                    "sample", {"edm": 1.0}, {"edm": 1.0}, {"edm": rule}
+                )
 
     def test_no_tolerance_reports_distance_only(self) -> None:
         result = compare_workload("sample", {"errors": [1.0]}, {"errors": [2.0]}, {})[0]
@@ -120,16 +173,10 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(result.max_rel_err, 0.5)
 
     def test_each_manifest_tolerance(self) -> None:
-        for path, key in (
-            ("fval", "fval_abs"),
-            ("edm", "edm_abs"),
-            ("params", "param_abs"),
-            ("errors", "error_abs"),
-            ("covariance", "cov_abs"),
-        ):
+        for path in ("fval", "edm", "params", "errors", "covariance"):
             with self.subTest(path=path):
                 result = compare_workload(
-                    "sample", {path: 1.0}, {path: 2.0}, {key: 0.5}
+                    "sample", {path: 1.0}, {path: 2.0}, {path: measured(atol=0.5)}
                 )[0]
                 self.assertTrue(result.first_failures)
                 self.assertIsNotNone(result.tolerance)
@@ -137,26 +184,45 @@ class ComparisonTests(unittest.TestCase):
             "sample",
             {"minos": {"lower": -1.0, "upper": 1.0}},
             {"minos": {"lower": -2.0, "upper": 2.0}},
-            {"minos_abs": 0.5},
+            {
+                "minos.lower": measured(atol=0.5),
+                "minos.upper": measured(atol=0.5),
+            },
         )
         self.assertTrue(all(result.first_failures for result in results))
 
-    def test_integer_boolean_exactness_and_waiver_preserved(self) -> None:
+    def test_integer_boolean_exactness_ignores_tolerance(self) -> None:
         results = compare_workload(
             "sample",
             {"nfcn": 10, "valid": True, "parameter": 2**60},
             {"nfcn": 11, "valid": 1, "parameter": 2**60 + 1},
-            {"nfcn_rel_warn": 0.5, "nfcn_rel_waiver": "Existing waiver"},
+            {"nfcn": measured(rtol=0.5)},
         )
         self.assertTrue(all(result.int_mismatch for result in results))
-        counter = next(result for result in results if result.path == "nfcn")
-        self.assertIsNotNone(counter.tolerance)
-        self.assertEqual(cast("dict[str, object]", counter.tolerance)["rtol"], 0.5)
-        self.assertEqual(
-            cast("dict[str, object]", counter.tolerance)["waiver"], "Existing waiver"
-        )
+        self.assertTrue(all(result.first_failures for result in results))
         integer = next(result for result in results if result.path == "parameter")
         self.assertEqual(integer.max_abs_err, 1)
+
+    def test_divergence_counts_only_the_registered_values(self) -> None:
+        divergences: dict[str, object] = {
+            "nfcn": {"id": "D-001", "reference": 29, "candidate": 24}
+        }
+        for reference, candidate, expected in (
+            (29, 24, True),
+            (29, 25, False),
+            (30, 24, False),
+            (29, 29, False),
+        ):
+            with self.subTest(reference=reference, candidate=candidate):
+                result = compare_workload(
+                    "sample",
+                    {"nfcn": reference},
+                    {"nfcn": candidate},
+                    {},
+                    divergences,
+                )[0]
+                self.assertEqual(result.divergence is not None, expected)
+                self.assertEqual(bool(result.first_failures), not expected)
 
     def test_nonfinite_metrics_are_json_safe(self) -> None:
         result = compare_workload("sample", {"edm": math.inf}, {"edm": 1.0}, {})[0]
@@ -189,7 +255,10 @@ class ReportTests(unittest.TestCase):
             manifest = directory / "workloads.json"
             _ = manifest.write_text(
                 json.dumps(
-                    {"workloads": [{"id": "sample", "tolerances": {"edm_abs": 0.0}}]}
+                    {
+                        "parity_rules": {"same": {"kind": "exact", "reason": "r"}},
+                        "workloads": [{"id": "sample", "parity": {"edm": "same"}}],
+                    }
                 )
             )
             report = build_report(reference, candidate, manifest)
@@ -225,6 +294,54 @@ class ReportTests(unittest.TestCase):
             _ = (candidate / "sample.json").write_text("invalid JSON")
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(main(arguments), 2)
+
+
+class CommittedFileTests(unittest.TestCase):
+    def committed(self, name: str) -> dict[str, object]:
+        return cast("dict[str, object]", json.loads((ROOT / name).read_text()))
+
+    def test_every_committed_field_has_a_tolerance_and_a_reason(self) -> None:
+        report = self.committed("parity/parity_ulp.json")
+        self.assertEqual(incomplete_fields(report), [])
+        entry = cast("list[dict[str, object]]", report["fields"])[0]
+        for key, value in (("tolerance", None), ("reason", "")):
+            with self.subTest(missing=key):
+                broken: dict[str, object] = {"fields": [{**entry, key: value}]}
+                self.assertEqual(incomplete_fields(broken), [entry["name"]])
+
+    def test_committed_report_matches_its_inputs(self) -> None:
+        report = self.committed("parity/parity_ulp.json")
+        self.assertEqual(
+            report,
+            build_report(
+                ROOT / "reports/verification/raw/ref",
+                ROOT / "reports/verification/raw/rust",
+                MANIFEST,
+            ),
+        )
+
+    def test_tolerances_are_wider_than_the_measured_root_spread(self) -> None:
+        spread = self.committed("verification/workloads/root_spread.json")
+        self.assertEqual(spread, build_spread(MANIFEST))
+        manifest = self.committed("verification/workloads/root_minuit2_v6_36_08.json")
+        rules = cast("dict[str, dict[str, object]]", manifest["parity_rules"])
+        measured_spread = cast(
+            "dict[str, dict[str, dict[str, float]]]", spread["workloads"]
+        )
+        for workload in cast("list[dict[str, object]]", manifest["workloads"]):
+            name = cast("str", workload["id"])
+            for output, rule_name in cast("dict[str, str]", workload["parity"]).items():
+                rule = rules[rule_name]
+                worst = measured_spread[name][output]
+                with self.subTest(workload=name, output=output):
+                    if rule["kind"] == "exact":
+                        self.assertEqual(worst["abs"], 0.0)
+                    elif "rtol" in rule:
+                        self.assertGreater(cast("float", rule["rtol"]), worst["rel"])
+                    elif "atol" in rule:
+                        self.assertGreater(cast("float", rule["atol"]), worst["abs"])
+                    else:
+                        self.assertGreater(cast("float", rule["bound"]), worst["abs"])
 
 
 if __name__ == "__main__":

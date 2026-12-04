@@ -15,6 +15,24 @@
         "param_abs": 5e-4,
         "nfcn_rel_warn": 0.5,
         "nfcn_rel_waiver": "D-001: ROOT v6-36-08 seed generation counts central-difference FCN probes in Numerical2PGradientCalculator after MnSeedGenerator evaluates the starting point; minuit2-rs reaches the same fixed-parameter result without reproducing those extra seed probes."
+      },
+      "parity": {
+        "covariance": "rounding",
+        "edm": "edm_goal",
+        "errors": "rounding",
+        "fval": "stop_point_fval",
+        "has_covariance": "flag",
+        "has_minos": "flag",
+        "nfcn": "count",
+        "params": "stop_point_params",
+        "valid": "flag"
+      },
+      "divergences": {
+        "nfcn": {
+          "id": "D-001",
+          "reference": 29,
+          "candidate": 24
+        }
       }
     },
     {
@@ -27,6 +45,24 @@
         "cov_abs": 1e-4,
         "nfcn_rel_warn": 0.5,
         "nfcn_rel_waiver": "D-001: inherits the fixed-parameter Migrad seed NFCN accounting divergence; ROOT v6-36-08 counts the seed central-difference probes before Hesse, while minuit2-rs covariance remains within tolerance."
+      },
+      "parity": {
+        "covariance": "rounding",
+        "edm": "edm_goal",
+        "errors": "rounding",
+        "fval": "stop_point_fval",
+        "has_covariance": "flag",
+        "has_minos": "flag",
+        "nfcn": "count",
+        "params": "stop_point_params",
+        "valid": "flag"
+      },
+      "divergences": {
+        "nfcn": {
+          "id": "D-001",
+          "reference": 39,
+          "candidate": 34
+        }
       }
     },
     {
@@ -38,6 +74,17 @@
         "param_abs": 5e-3,
         "cov_abs": 0.5,
         "nfcn_rel_warn": 0.7
+      },
+      "parity": {
+        "covariance": "rounding",
+        "edm": "rounding",
+        "errors": "rounding",
+        "fval": "rounding",
+        "has_covariance": "flag",
+        "has_minos": "flag",
+        "nfcn": "count",
+        "params": "rounding",
+        "valid": "flag"
       }
     },
     {
@@ -49,6 +96,21 @@
         "param_abs": 1e-5,
         "minos_abs": 2e-3,
         "nfcn_rel_warn": 0.7
+      },
+      "parity": {
+        "covariance": "rounding",
+        "edm": "rounding",
+        "errors": "rounding",
+        "fval": "rounding",
+        "has_covariance": "flag",
+        "has_minos": "flag",
+        "minos.lower": "rounding",
+        "minos.parameter": "flag",
+        "minos.upper": "rounding",
+        "minos.valid": "flag",
+        "nfcn": "count",
+        "params": "rounding",
+        "valid": "flag"
       }
     },
     {
@@ -59,6 +121,16 @@
         "edm_abs": 1e-6,
         "param_abs": 1e-5,
         "nfcn_rel_warn": 0.7
+      },
+      "parity": {
+        "edm": "same_operations",
+        "errors": "same_operations",
+        "fval": "same_operations",
+        "has_covariance": "flag",
+        "has_minos": "flag",
+        "nfcn": "count",
+        "params": "same_operations",
+        "valid": "flag"
       }
     },
     {
@@ -70,6 +142,17 @@
         "param_abs": 5e-3,
         "cov_abs": 0.5,
         "nfcn_rel_warn": 0.7
+      },
+      "parity": {
+        "covariance": "rounding",
+        "edm": "rounding",
+        "errors": "rounding",
+        "fval": "rounding",
+        "has_covariance": "flag",
+        "has_minos": "flag",
+        "nfcn": "count",
+        "params": "rounding",
+        "valid": "flag"
       }
     },
     {
@@ -81,6 +164,21 @@
         "param_abs": 1e-5,
         "minos_abs": 2e-3,
         "nfcn_rel_warn": 0.7
+      },
+      "parity": {
+        "covariance": "rounding",
+        "edm": "rounding",
+        "errors": "rounding",
+        "fval": "rounding",
+        "has_covariance": "flag",
+        "has_minos": "flag",
+        "minos.lower": "rounding",
+        "minos.parameter": "flag",
+        "minos.upper": "rounding",
+        "minos.valid": "flag",
+        "nfcn": "count",
+        "params": "rounding",
+        "valid": "flag"
       }
     },
     {
@@ -91,6 +189,17 @@
         "edm_abs": 5e-6,
         "param_abs": 7e-5,
         "nfcn_rel_warn": 0.8
+      },
+      "parity": {
+        "covariance": "rounding",
+        "edm": "rounding",
+        "errors": "rounding",
+        "fval": "rounding",
+        "has_covariance": "flag",
+        "has_minos": "flag",
+        "nfcn": "count",
+        "params": "rounding",
+        "valid": "flag"
       }
     },
     {
@@ -102,6 +211,17 @@
         "param_abs": 8e-3,
         "cov_abs": 0.8,
         "nfcn_rel_warn": 0.8
+      },
+      "parity": {
+        "covariance": "rounding",
+        "edm": "rounding",
+        "errors": "rounding",
+        "fval": "rounding",
+        "has_covariance": "flag",
+        "has_minos": "flag",
+        "nfcn": "count",
+        "params": "rounding",
+        "valid": "flag"
       }
     },
     {
@@ -112,6 +232,17 @@
         "edm_abs": 5e-5,
         "param_abs": 1e-5,
         "nfcn_rel_warn": 0.8
+      },
+      "parity": {
+        "covariance": "rounding",
+        "edm": "rounding",
+        "errors": "rounding",
+        "fval": "rounding",
+        "has_covariance": "flag",
+        "has_minos": "flag",
+        "nfcn": "count",
+        "params": "rounding",
+        "valid": "flag"
       }
     },
     {
@@ -123,6 +254,17 @@
         "param_abs": 1e-5,
         "cov_abs": 2e-4,
         "nfcn_rel_warn": 0.8
+      },
+      "parity": {
+        "covariance": "rounding",
+        "edm": "rounding",
+        "errors": "rounding",
+        "fval": "rounding",
+        "has_covariance": "flag",
+        "has_minos": "flag",
+        "nfcn": "count",
+        "params": "rounding",
+        "valid": "flag"
       }
     },
     {
@@ -133,6 +275,17 @@
         "edm_abs": 1e-6,
         "param_abs": 1e-5,
         "nfcn_rel_warn": 0.8
+      },
+      "parity": {
+        "covariance": "same_operations",
+        "edm": "same_operations",
+        "errors": "same_operations",
+        "fval": "same_operations",
+        "has_covariance": "flag",
+        "has_minos": "flag",
+        "nfcn": "count",
+        "params": "same_operations",
+        "valid": "flag"
       }
     },
     {
@@ -167,6 +320,17 @@
       "tolerance_reasons": {
         "numerical": "All measured absolute differences are below 1e-9 against the stored ROOT output; 1e-6 leaves room for floating-point rounding.",
         "nfcn_rel_warn": "Both runners use 74 calls; the warning threshold follows the existing limited workload."
+      },
+      "parity": {
+        "covariance": "rounding",
+        "edm": "edm_goal",
+        "errors": "rounding",
+        "fval": "rounding",
+        "has_covariance": "flag",
+        "has_minos": "flag",
+        "nfcn": "count",
+        "params": "rounding",
+        "valid": "flag"
       }
     },
     {
@@ -199,6 +363,17 @@
       "tolerance_reasons": {
         "numerical": "All measured absolute differences are below 1e-9 against the stored ROOT output; 1e-6 leaves room for floating-point rounding.",
         "nfcn_rel_warn": "Both runners use 61 calls; the warning threshold follows the existing limited workload."
+      },
+      "parity": {
+        "covariance": "rounding",
+        "edm": "rounding",
+        "errors": "rounding",
+        "fval": "rounding",
+        "has_covariance": "flag",
+        "has_minos": "flag",
+        "nfcn": "count",
+        "params": "rounding",
+        "valid": "flag"
       }
     },
     {
@@ -233,7 +408,62 @@
       "tolerance_reasons": {
         "numerical": "All measured absolute differences are below 1e-9 against the stored ROOT output; 1e-6 leaves room for floating-point rounding.",
         "nfcn_rel_warn": "Both runners use 74 calls; the warning threshold follows the existing limited workload."
+      },
+      "parity": {
+        "covariance": "rounding",
+        "edm": "edm_goal",
+        "errors": "rounding",
+        "fval": "rounding",
+        "has_covariance": "flag",
+        "has_minos": "flag",
+        "nfcn": "count",
+        "params": "rounding",
+        "valid": "flag"
       }
     }
-  ]
+  ],
+  "tolerances_note": "parity_ulp.py reads parity, parity_rules and divergences. The tolerances block of each workload is read by compare_ref_vs_rust.py.",
+  "root_spread": {
+    "file": "verification/workloads/root_spread.json",
+    "reference_dir": "reports/verification/raw/ref",
+    "second_dir": "reports/verification/raw/ref_native",
+    "builds": {
+      "reference": "g++ 16.2.1, ROOT_OPT_FLAGS='-O3 -DNDEBUG', x86-64 baseline; its outputs equal the frozen reference files bit for bit, as do those of a -O0 build",
+      "second": "g++ 16.2.1, ROOT_OPT_FLAGS='-O3 -march=native -DNDEBUG', AMD Ryzen 9 9900X, which allows fused multiply-add"
+    }
+  },
+  "parity_rules": {
+    "flag": {
+      "kind": "exact",
+      "reason": "A flag or parameter index that ROOT defines. Both ROOT builds give the same value."
+    },
+    "count": {
+      "kind": "exact",
+      "reason": "Number of function calls, an integer that ROOT defines. Both ROOT builds give the same count."
+    },
+    "same_operations": {
+      "kind": "exact",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+    },
+    "rounding": {
+      "kind": "measured",
+      "rtol": 1e-07,
+      "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
+    },
+    "edm_goal": {
+      "kind": "measured",
+      "bound": 0.0002,
+      "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here the two stop at different points (fixed-parameter workloads), or edm is at the level of finite-difference noise (two-sided limits, edm near 7e-11)."
+    },
+    "stop_point_fval": {
+      "kind": "measured",
+      "atol": 1.5e-05,
+      "reason": "The two runs stop at different points (D-001): edm 1.1e-25 in ROOT and 1.49e-5 in minuit2-rs. On a quadratic fval - minimum = edm, so the difference is bounded by the edm of minuit2-rs, 1.4926e-5, rounded up."
+    },
+    "stop_point_params": {
+      "kind": "measured",
+      "atol": 0.0004,
+      "reason": "The two runs stop at different points (D-001). On a quadratic a parameter lies within error * sqrt(edm / Up) of the minimum; for z that is 0.1008 * sqrt(1.4926e-5) = 3.9e-4, rounded up."
+    }
+  }
 }

@@ -1000,7 +1000,7 @@ traceability/coverage rows are from the full-run manifest of 2026-02-11):
 | Executed-surface gaps | P0=0, P1=48, P2=425 |
 
 **What we can claim:**
-- Numerical parity on all covered differential workloads (fail=0).
+- [`parity/parity_ulp.json`](parity/parity_ulp.json): 218 fields, 80 under exact rules and 138 under measured tolerances, 2 registered divergences, 2 fields outside tolerance (the Minos interval of `quadratic2_minos_p1`).
 - Zero known P0 (high-severity) gaps in parity/traceability gates.
 
 **What we cannot yet claim:**
@@ -1017,7 +1017,7 @@ scripts/run_full_verification.sh v6-36-08
 
 ### High-Confidence Areas
 
-- Numerical correctness: `reports/verification/diff_summary.md` shows `fail=0` across 12 ROOT-vs-Rust differential workloads.
+- Numerical correctness: [`parity/parity_ulp.json`](parity/parity_ulp.json) compares 218 fields: 80 exact, 138 measured, 2 registered divergences, 2 outside tolerance.
 - Symbol-level parity: `reports/verification/traceability_summary.md` shows `unresolved=0`.
 - No P0 regressions: `reports/verification/scorecard.md`.
 
