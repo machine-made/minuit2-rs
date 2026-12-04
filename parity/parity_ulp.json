@@ -129,7 +129,7 @@
     ],
     "config": {
       "path": "verification/workloads/root_minuit2_v6_36_08.json",
-      "sha256": "e056148efaddbc2f263a6c9bb105d0cf31e8616710593fb2b769df6426d21788"
+      "sha256": "a50db160edd50038769af3e46e9d4e174fe423d90cabc7f464994d5f3676e5fa"
     }
   },
   "summary": {
@@ -2369,9 +2369,9 @@
         "atol": 0.0,
         "rtol": 0.0,
         "signed_zero": "strict",
-        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
       },
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits.",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -2396,9 +2396,9 @@
         "atol": 0.0,
         "rtol": 0.0,
         "signed_zero": "strict",
-        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
       },
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits.",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -2423,9 +2423,9 @@
         "atol": 0.0,
         "rtol": 0.0,
         "signed_zero": "strict",
-        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
       },
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits.",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -2450,9 +2450,9 @@
         "atol": 0.0,
         "rtol": 0.0,
         "signed_zero": "strict",
-        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
       },
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits.",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -2558,9 +2558,9 @@
         "atol": 0.0,
         "rtol": 0.0,
         "signed_zero": "strict",
-        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
       },
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits.",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -2585,9 +2585,9 @@
         "atol": 0.0,
         "rtol": 0.0,
         "signed_zero": "strict",
-        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
       },
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits.",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -5015,9 +5015,9 @@
         "atol": 0.0,
         "rtol": 0.0,
         "signed_zero": "strict",
-        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
       },
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits.",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -5042,9 +5042,9 @@
         "atol": 0.0,
         "rtol": 0.0,
         "signed_zero": "strict",
-        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
       },
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits.",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -5069,9 +5069,9 @@
         "atol": 0.0,
         "rtol": 0.0,
         "signed_zero": "strict",
-        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
       },
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits.",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -5096,9 +5096,9 @@
         "atol": 0.0,
         "rtol": 0.0,
         "signed_zero": "strict",
-        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
       },
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits.",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -5123,9 +5123,9 @@
         "atol": 0.0,
         "rtol": 0.0,
         "signed_zero": "strict",
-        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
       },
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits.",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -5150,9 +5150,9 @@
         "atol": 0.0,
         "rtol": 0.0,
         "signed_zero": "strict",
-        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
       },
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits.",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -5177,9 +5177,9 @@
         "atol": 0.0,
         "rtol": 0.0,
         "signed_zero": "strict",
-        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
       },
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits.",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -5204,9 +5204,9 @@
         "atol": 0.0,
         "rtol": 0.0,
         "signed_zero": "strict",
-        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
       },
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits.",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -5312,9 +5312,9 @@
         "atol": 0.0,
         "rtol": 0.0,
         "signed_zero": "strict",
-        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
       },
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits.",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -5339,9 +5339,9 @@
         "atol": 0.0,
         "rtol": 0.0,
         "signed_zero": "strict",
-        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+        "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
       },
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits.",
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,

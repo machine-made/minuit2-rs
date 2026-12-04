@@ -428,7 +428,7 @@
     "reference_dir": "reports/verification/raw/ref",
     "second_dir": "reports/verification/raw/ref_native",
     "builds": {
-      "reference": "g++ 16.2.1, ROOT_OPT_FLAGS='-O3 -DNDEBUG', x86-64 baseline; its outputs equal the frozen reference files bit for bit, as do those of a -O0 build",
+      "reference": "g++ 16.2.1, ROOT_OPT_FLAGS='-O3 -DNDEBUG', x86-64 baseline; its outputs equal the frozen reference files bit for bit",
       "second": "g++ 16.2.1, ROOT_OPT_FLAGS='-O3 -march=native -DNDEBUG', AMD Ryzen 9 9900X, which allows fused multiply-add"
     }
   },
@@ -443,7 +443,7 @@
     },
     "same_operations": {
       "kind": "exact",
-      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. Both ROOT builds give identical bits."
+      "reason": "Simplex comparisons and vertex arithmetic, or one Newton step on an identity-scaled quadratic: minuit2-rs does the same operations in the same order. The one covariance under this rule is the identity matrix, which both inversions give exactly. Both ROOT builds give identical bits."
     },
     "rounding": {
       "kind": "measured",

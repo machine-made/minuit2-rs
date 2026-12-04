@@ -96,6 +96,13 @@ This ledger records currently observed differences from differential verificatio
 
 `parity/parity_ulp.json` covers 15 workloads and 218 fields: 80 under exact rules, 138 under measured tolerances.
 Two fields are registered divergences (D-001) and none fails.
+To write the report:
+
+```bash
+python3 -I scripts/parity_ulp.py --ref-dir reports/verification/raw/ref \
+  --rust-dir reports/verification/raw/rust --report parity/parity_ulp.json
+```
+
 Each rule and its reason is in `verification/workloads/root_minuit2_v6_36_08.json`.
 `verification/workloads/root_spread.json` records how far ROOT moves between two builds of the same source: one without and one with fused multiply-add (`-march=native`).
 The outputs of the second build are in `raw/ref_native/`. To rebuild it:
@@ -107,7 +114,8 @@ ROOT_OPT_FLAGS="-O3 -march=native -DNDEBUG" CXX=g++ \
   scripts/build_root_reference_runner.sh v6-36-08
 for f in reports/verification/raw/ref/*.json; do
   w=$(basename "$f" .json)
-  third_party/root_ref_build/native/ref_runner/ref_runner --workload "$w" > "reports/verification/raw/ref_native/$w.json"
+  third_party/root_ref_build/native/ref_runner/ref_runner --workload "$w" > /tmp/ref_native.json || break
+  mv /tmp/ref_native.json "reports/verification/raw/ref_native/$w.json"
 done
 python3 scripts/parity_ulp.py --write-spread
 ```

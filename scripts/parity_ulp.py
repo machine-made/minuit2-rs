@@ -89,18 +89,28 @@ def tolerance_for(
         return None, "no tolerance in the manifest; distance reported only"
     rule = object_dict(rules[key])
     kind, reason = rule.get("kind"), rule.get("reason")
-    if kind not in ("exact", "measured") or not isinstance(reason, str) or not reason:
+    if (
+        kind not in ("exact", "measured")
+        or not isinstance(reason, str)
+        or not reason.strip()
+    ):
         raise ValueError(f"Rule of {path} needs a kind and a reason")
     result: dict[str, object] = {"kind": kind, "atol": 0.0, "rtol": 0.0}
     for name in ("atol", "rtol", "bound"):
         if name not in rule:
             continue
         value = rule[name]
-        if not isinstance(value, (int, float)) or not 0 <= value < math.inf:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not 0 <= value < math.inf
+        ):
             raise ValueError(f"Invalid {name} for {path}")
-        if kind == "exact" and value:
+        if kind == "exact" and (name == "bound" or value):
             raise ValueError(f"Exact rule of {path} cannot set {name}")
         result[name] = float(value)
+    if kind == "measured" and not {"atol", "rtol", "bound"} & rule.keys():
+        raise ValueError(f"Measured rule of {path} needs a limit")
     result["signed_zero"] = "strict"
     result["reason"] = reason
     return result, reason
@@ -195,13 +205,14 @@ def compare_number(result: FieldResult, reference: Number, candidate: Number) ->
             result.worst_abs_index = result.path
         failed |= a == b == 0.0 and bool(result.sign_mismatch)
         if not exact and result.tolerance is not None:
-            if "bound" in result.tolerance:
-                bound = cast("float", result.tolerance["bound"])
-                failed |= not (0 <= a <= bound and 0 <= b <= bound)
-            else:
+            if "bound" not in result.tolerance:
                 atol = cast("float", result.tolerance["atol"])
                 rtol = cast("float", result.tolerance["rtol"])
                 failed |= error > max(atol, rtol * scale)
+    # A bound holds for each value, also for integers and nonfinite values.
+    if result.tolerance is not None and "bound" in result.tolerance:
+        bound = cast("float", result.tolerance["bound"])
+        failed |= not (0 <= a <= bound and 0 <= b <= bound)
     if failed:
         reason = (
             "integer or boolean mismatch"
@@ -229,7 +240,8 @@ def apply_divergence(result: FieldResult, divergence: dict[str, object]) -> None
         (failure.get("reference"), failure.get("candidate"))
         for failure in result.first_failures
     ]
-    if not result.structure and observed == [expected]:
+    # repr keeps the sign of a zero, which == drops.
+    if not result.structure and repr(observed) == repr([expected]):
         result.first_failures = []
         result.divergence = divergence
     else:
@@ -329,10 +341,11 @@ def build_report(ref_dir: Path, rust_dir: Path, manifest: Path) -> dict[str, obj
         ref_path, rust_path = ref_dir / f"{name}.json", rust_dir / f"{name}.json"
         reference_inputs.append(fingerprint(ref_path))
         candidate_inputs.append(fingerprint(rust_path))
-        rules = {
-            output: named_rules[cast("str", rule)]
-            for output, rule in object_dict(workload.get("parity", {})).items()
-        }
+        rules: dict[str, object] = {}
+        for output, rule in object_dict(workload.get("parity", {})).items():
+            if rule not in named_rules:
+                raise ValueError(f"Unknown rule of {name}.{output}: {rule}")
+            rules[output] = named_rules[cast("str", rule)]
         fields = compare_workload(
             name,
             read_object(ref_path),
@@ -340,6 +353,11 @@ def build_report(ref_dir: Path, rust_dir: Path, manifest: Path) -> dict[str, obj
             rules,
             object_dict(workload.get("divergences", {})),
         )
+        for result in fields:
+            if result.tolerance is None:
+                result.first_failures.append(
+                    {"index": result.path, "reason": "no tolerance rule"}
+                )
         results.extend(fields)
         workloads.append(
             {
@@ -382,11 +400,12 @@ def build_spread(manifest: Path) -> dict[str, object]:
         ):
             if (
                 result.structure
+                or result.first_failures
                 or result.max_abs_err is None
                 or result.max_rel_err is None
             ):
                 raise ValueError(
-                    f"The two ROOT builds disagree in shape: {result.name}"
+                    f"The two ROOT builds disagree in shape or exactly: {result.name}"
                 )
             worst = outputs.setdefault(
                 result.path.split("[", 1)[0], {"abs": 0.0, "rel": 0.0}

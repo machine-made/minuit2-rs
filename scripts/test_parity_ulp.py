@@ -153,12 +153,40 @@ class ComparisonTests(unittest.TestCase):
                 )[0]
                 self.assertEqual(bool(result.first_failures), failed)
 
+    def test_bound_holds_for_integers_and_infinities(self) -> None:
+        for value in (1, math.inf):
+            with self.subTest(value=value):
+                result = compare_workload(
+                    "sample",
+                    {"edm": value},
+                    {"edm": value},
+                    {"edm": measured(bound=0.25)},
+                )[0]
+                self.assertTrue(result.first_failures)
+
+    def test_divergence_keeps_the_sign_of_zero(self) -> None:
+        divergences: dict[str, object] = {
+            "edm": {"id": "D", "reference": 0.0, "candidate": 1.0}
+        }
+        result = compare_workload(
+            "sample",
+            {"edm": -0.0},
+            {"edm": 1.0},
+            {"edm": measured(atol=0.0)},
+            divergences,
+        )[0]
+        self.assertTrue(result.first_failures)
+
     def test_rule_without_reason_and_inexact_exact_rule_are_rejected(self) -> None:
         for rule in (
             {"kind": "measured", "atol": 1.0},
             {"kind": "measured", "atol": 1.0, "reason": ""},
             {"kind": "exact", "atol": 1.0, "reason": "test rule"},
             {"kind": "guess", "reason": "test rule"},
+            {"kind": "measured", "atol": 1.0, "reason": "  "},
+            {"kind": "measured", "atol": True, "reason": "test rule"},
+            {"kind": "measured", "reason": "test rule"},
+            {"kind": "exact", "bound": 0.0, "reason": "test rule"},
         ):
             with self.subTest(rule=rule), self.assertRaises(ValueError):
                 _ = compare_workload(
@@ -257,7 +285,14 @@ class ReportTests(unittest.TestCase):
                 json.dumps(
                     {
                         "parity_rules": {"same": {"kind": "exact", "reason": "r"}},
-                        "workloads": [{"id": "sample", "parity": {"edm": "same"}}],
+                        "workloads": [
+                            {
+                                "id": "sample",
+                                "parity": dict.fromkeys(
+                                    ("edm", "nfcn", "valid"), "same"
+                                ),
+                            }
+                        ],
                     }
                 )
             )
@@ -296,6 +331,25 @@ class ReportTests(unittest.TestCase):
                 self.assertEqual(main(arguments), 2)
 
 
+class RuleCoverageTests(unittest.TestCase):
+    def report(self, entry: dict[str, object]) -> dict[str, object]:
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            directory = Path(temporary)
+            _ = (directory / "sample.json").write_text('{"edm": 1.0}')
+            manifest = directory / "workloads.json"
+            _ = manifest.write_text(
+                json.dumps({"workloads": [{"id": "sample", **entry}]})
+            )
+            return build_report(directory, directory, manifest)
+
+    def test_an_output_without_a_rule_fails_the_report(self) -> None:
+        self.assertFalse(self.report({})["pass"])
+
+    def test_an_unknown_rule_name_is_a_configuration_error(self) -> None:
+        with self.assertRaises(ValueError):
+            _ = self.report({"parity": {"edm": "absent"}})
+
+
 class CommittedFileTests(unittest.TestCase):
     def committed(self, name: str) -> dict[str, object]:
         return cast("dict[str, object]", json.loads((ROOT / name).read_text()))
@@ -319,6 +373,19 @@ class CommittedFileTests(unittest.TestCase):
                 MANIFEST,
             ),
         )
+
+    def test_the_two_root_builds_pass_the_rules(self) -> None:
+        report = build_report(
+            ROOT / "reports/verification/raw/ref",
+            ROOT / "reports/verification/raw/ref_native",
+            MANIFEST,
+        )
+        failed = [
+            entry["name"]
+            for entry in cast("list[dict[str, object]]", report["fields"])
+            if entry["first_failures"] and entry["path"] != "nfcn"
+        ]
+        self.assertEqual(failed, [])
 
     def test_tolerances_are_wider_than_the_measured_root_spread(self) -> None:
         spread = self.committed("verification/workloads/root_spread.json")
