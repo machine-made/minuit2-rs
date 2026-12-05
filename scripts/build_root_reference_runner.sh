@@ -7,6 +7,8 @@ ROOT_BUILD_DIR="${ROOT_BUILD_DIR:-third_party/root_ref_build/minuit2}"
 RUNNER_BUILD_DIR="${RUNNER_BUILD_DIR:-third_party/root_ref_build/ref_runner}"
 ROOT_CMAKE_EXTRA_ARGS="${ROOT_CMAKE_EXTRA_ARGS:-}"
 RUNNER_CMAKE_EXTRA_ARGS="${RUNNER_CMAKE_EXTRA_ARGS:-}"
+# Release compiler flags of both builds. A second value measures ROOT's own spread.
+ROOT_OPT_FLAGS="${ROOT_OPT_FLAGS:--O3 -DNDEBUG}"
 
 REPO_URL="https://github.com/root-project/root.git"
 
@@ -32,13 +34,13 @@ git -C "$ROOT_REF_DIR" sparse-checkout set \
 git -C "$ROOT_REF_DIR" checkout -f "$ROOT_TAG"
 
 rm -rf "$ROOT_BUILD_DIR"
-cmake -S "$ROOT_REF_DIR/math/minuit2" -B "$ROOT_BUILD_DIR" -DCMAKE_BUILD_TYPE=Release -Dminuit2_inroot=ON -Dminuit2_standalone=ON ${ROOT_CMAKE_EXTRA_ARGS}
+cmake -S "$ROOT_REF_DIR/math/minuit2" -B "$ROOT_BUILD_DIR" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="$ROOT_OPT_FLAGS" -Dminuit2_inroot=ON -Dminuit2_standalone=ON ${ROOT_CMAKE_EXTRA_ARGS}
 cmake --build "$ROOT_BUILD_DIR" --target Minuit2 -j
 
 ROOT_BUILD_DIR_ABS="$(cd "$ROOT_BUILD_DIR" && pwd)"
 
 rm -rf "$RUNNER_BUILD_DIR"
-cmake -S tools/ref_runner_cpp -B "$RUNNER_BUILD_DIR" -DCMAKE_BUILD_TYPE=Release -DMinuit2_DIR="$ROOT_BUILD_DIR_ABS" ${RUNNER_CMAKE_EXTRA_ARGS}
+cmake -S tools/ref_runner_cpp -B "$RUNNER_BUILD_DIR" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="$ROOT_OPT_FLAGS" -DMinuit2_DIR="$ROOT_BUILD_DIR_ABS" ${RUNNER_CMAKE_EXTRA_ARGS}
 cmake --build "$RUNNER_BUILD_DIR" --target ref_runner -j
 
 echo "$RUNNER_BUILD_DIR/ref_runner"

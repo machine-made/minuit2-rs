@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Fixed The MINOS crossing search set its tolerance to 0.01. The search returned the first fit inside that tolerance. The lower and upper errors of `quadratic2_minos_p1` matched ROOT.
+- Fixed Zero off-diagonal covariance entries from an analytical Hessian are now `+0.0`, as in ROOT, where they were `-0.0`
+- Changed The parity report compares each output under an exact or a measured rule, each with a reason. Measured tolerances come from the spread between two builds of ROOT. Two call counts are registered divergences
 - Improved Every public item now has a doc comment. Compiling examples cover every public Rust type and algorithm entry point. Missing docs are denied
 
 - Fixed Migrad with upper limits now ends where ROOT ends, at (1.3014331554, -2.0490160374) in 61 calls, where it took 43. The seed uses ROOT's signed step at negative curvature, and the sine transform keeps the sign of its derivative. The comparison covers three more limited workloads
