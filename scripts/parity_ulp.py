@@ -319,6 +319,14 @@ def summary(results: list[FieldResult]) -> dict[str, object]:
     }
 
 
+def workload_id(workload: dict[str, object]) -> str:
+    """The id names files, so it cannot hold path components."""
+    name = workload.get("id")
+    if not isinstance(name, str) or not name or Path(name).name != name:
+        raise ValueError("Expected a workload id without path components")
+    return name
+
+
 def build_report(ref_dir: Path, rust_dir: Path, manifest: Path) -> dict[str, object]:
     spec = read_object(manifest)
     entries = spec.get("workloads")
@@ -332,9 +340,7 @@ def build_report(ref_dir: Path, rust_dir: Path, manifest: Path) -> dict[str, obj
     named_rules = object_dict(spec.get("parity_rules", {}))
     for entry in cast("list[object]", entries):
         workload = object_dict(entry)
-        name = workload.get("id")
-        if not isinstance(name, str) or not name or Path(name).name != name:
-            raise ValueError("Expected a workload id without path components")
+        name = workload_id(workload)
         if name in seen:
             raise ValueError(f"Duplicate workload: {name}")
         seen.add(name)
@@ -390,7 +396,7 @@ def build_spread(manifest: Path) -> dict[str, object]:
     second = ROOT / cast("str", config["second_dir"])
     workloads: dict[str, dict[str, dict[str, float]]] = {}
     for entry in cast("list[object]", spec["workloads"]):
-        name = cast("str", object_dict(entry)["id"])
+        name = workload_id(object_dict(entry))
         outputs: dict[str, dict[str, float]] = {}
         for result in compare_workload(
             name,
@@ -448,7 +454,7 @@ def main(argv: list[str] | None = None) -> int:
         report_path = cast("Path", args.report)
         report_path.parent.mkdir(parents=True, exist_ok=True)
         _ = report_path.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
-    except (OSError, TypeError, ValueError, OverflowError) as error:
+    except (KeyError, OSError, TypeError, ValueError, OverflowError) as error:
         print(f"parity: {error}", file=sys.stderr)
         return 2
     print(json.dumps(report["summary"]))

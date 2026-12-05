@@ -349,6 +349,27 @@ class RuleCoverageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _ = self.report({"parity": {"edm": "absent"}})
 
+    def spread(self, spec: dict[str, object]) -> int:
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            manifest = Path(temporary) / "workloads.json"
+            _ = manifest.write_text(json.dumps(spec))
+            with contextlib.redirect_stderr(io.StringIO()):
+                return main(["--workloads", str(manifest), "--write-spread"])
+
+    def test_a_missing_manifest_key_is_a_configuration_error(self) -> None:
+        self.assertEqual(self.spread({"workloads": []}), 2)
+
+    def test_the_spread_rejects_a_workload_id_with_a_path(self) -> None:
+        config = {"reference_dir": "absent", "second_dir": "absent", "file": "absent"}
+        with self.assertRaisesRegex(ValueError, "without path components"):
+            _ = self.report({"id": "../sample"})
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            manifest = Path(temporary) / "workloads.json"
+            spec = {"root_spread": config, "workloads": [{"id": "../sample"}]}
+            _ = manifest.write_text(json.dumps(spec))
+            with self.assertRaisesRegex(ValueError, "without path components"):
+                _ = build_spread(manifest)
+
 
 class CommittedFileTests(unittest.TestCase):
     def committed(self, name: str) -> dict[str, object]:
