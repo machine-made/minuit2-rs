@@ -4,7 +4,7 @@
 //! The seed stores a Hessian diagonal when a Hessian exists.
 //! The seed stores a user g2 when no Hessian exists.
 //! After a step, the escape prefers a finite user g2.
-//! A function with no g2 and no Hessian keeps the step-size estimate.
+//! For a function with no g2 and no Hessian the seed is numerical, as in ROOT.
 
 use nalgebra::DVector;
 

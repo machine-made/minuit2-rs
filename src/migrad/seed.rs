@@ -91,6 +91,14 @@ impl MigradSeedGenerator {
         trafo: &MnUserTransformation,
         strategy: &MnStrategy,
     ) -> MinimumSeed {
+        // ROOT (MnSeedGenerator, CallWithAnalyticalGradientCalculator): a function
+        // with neither g2 nor a Hessian gets the numerical seed, with the
+        // function evaluation and the central-difference probes counted.
+        if !AnalyticalGradientCalculator::can_compute_g2(fcn) {
+            let mn_fcn = MnFcn::new(fcn, trafo);
+            return Self::generate(&mn_fcn, trafo, strategy);
+        }
+
         let n = trafo.variable_parameters();
         let eps = trafo.precision().eps();
 

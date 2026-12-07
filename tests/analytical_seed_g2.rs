@@ -3,6 +3,7 @@
 use minuit2::fcn::{FCN, FCNGradient};
 use minuit2::migrad::seed::MigradSeedGenerator;
 use minuit2::minimum::seed::MinimumSeed;
+use minuit2::mn_fcn::MnFcn;
 use minuit2::{MinuitParameter, MnStrategy, MnUserTransformation};
 
 /// f = 3 x^2 + 5 y^2. The diagonal second derivative is 6 and 10.
@@ -313,14 +314,23 @@ fn seed_g2_source_for_each_supply() {
         );
         assert_matches_external(&both, &trafo, &SplitSupply::hessian_diag());
 
-        let neither = MigradSeedGenerator::generate_with_gradient(
-            &SplitSupply {
-                supply: Supply::Neither,
-            },
+        // ROOT v6-36-08 (MnSeedGenerator.cxx, `!gc.CanComputeG2()`) builds the
+        // numerical seed for a function with neither g2 nor a Hessian.
+        let function = SplitSupply {
+            supply: Supply::Neither,
+        };
+        let neither =
+            MigradSeedGenerator::generate_with_gradient(&function, &trafo, &MnStrategy::new(1));
+        let numerical = MigradSeedGenerator::generate(
+            &MnFcn::new(&function, &trafo),
             &trafo,
             &MnStrategy::new(1),
         );
-        assert_step_size(&neither, &trafo);
+        assert!(!neither.gradient().is_analytical());
+        assert_eq!(neither.nfcn(), numerical.nfcn());
+        assert!(neither.nfcn() > 1, "the numerical probes are counted");
+        assert_eq!(neither.gradient().grad(), numerical.gradient().grad());
+        assert_eq!(neither.gradient().g2(), numerical.gradient().g2());
     }
 }
 
