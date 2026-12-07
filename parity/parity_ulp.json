@@ -68,11 +68,11 @@
     "candidate": [
       {
         "path": "reports/verification/raw/rust/quadratic3_fixx_migrad.json",
-        "sha256": "ebc2a0797120f1c533904403729b1b725f4e15a78f947e5bb9aedefa0d05e71a"
+        "sha256": "3a726c96c303dbc9f20cb6f7ab8d8b384f9ec5601a1f663fbea43837c80e58e7"
       },
       {
         "path": "reports/verification/raw/rust/quadratic3_fixx_hesse.json",
-        "sha256": "d702aed99bcbead88a8e60dcec12577e2266fbf71f14601513b1296708ebafbe"
+        "sha256": "ff801443836f03463d1407583cf4cab0f5b8f6537af37b2c537852fbb5c2ad46"
       },
       {
         "path": "reports/verification/raw/rust/rosenbrock2_migrad.json",
@@ -129,19 +129,19 @@
     ],
     "config": {
       "path": "verification/workloads/root_minuit2_v6_36_08.json",
-      "sha256": "a50db160edd50038769af3e46e9d4e174fe423d90cabc7f464994d5f3676e5fa"
+      "sha256": "a8bb99eb5d0d77b32b606fdfff01753ef6a7b6fe7443d68ffdda928f53bc933f"
     }
   },
   "summary": {
     "tolerances_exact": 80,
     "tolerances_measured": 138,
-    "divergences": 2,
+    "divergences": 0,
     "fields": 218,
     "fields_failed": 0,
     "values": 218,
     "failures": 0,
     "max_rel_err": 1.0,
-    "max_ulp": 301375601036874150
+    "max_ulp": 4233552799422605349
   },
   "workloads": [
     {
@@ -150,13 +150,13 @@
       "summary": {
         "tolerances_exact": 4,
         "tolerances_measured": 12,
-        "divergences": 1,
+        "divergences": 0,
         "fields": 16,
         "fields_failed": 0,
         "values": 16,
         "failures": 0,
         "max_rel_err": 1.0,
-        "max_ulp": 301375601036874150
+        "max_ulp": 4233552799419733083
       },
       "fields": [
         "quadratic3_fixx_migrad.covariance[0][0]",
@@ -183,13 +183,13 @@
       "summary": {
         "tolerances_exact": 4,
         "tolerances_measured": 12,
-        "divergences": 1,
+        "divergences": 0,
         "fields": 16,
         "fields_failed": 0,
         "values": 16,
         "failures": 0,
         "max_rel_err": 1.0,
-        "max_ulp": 301375601036487029
+        "max_ulp": 4233552799422605349
       },
       "fields": [
         "quadratic3_fixx_hesse.covariance[0][0]",
@@ -634,9 +634,9 @@
         "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
       "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
-      "max_abs_err": 1.214636724533591e-11,
-      "max_rel_err": 1.1952025367983643e-10,
-      "max_ulp": 875238,
+      "max_abs_err": 1.3877787807814457e-17,
+      "max_rel_err": 1.3655743202891274e-16,
+      "max_ulp": 1,
       "worst_abs_index": "covariance[0][0]",
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
@@ -661,10 +661,10 @@
         "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
       "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
-      "max_abs_err": 8.31199692408191e-13,
-      "max_rel_err": 2.044751243290209e-10,
-      "max_ulp": 958308,
-      "worst_abs_index": "covariance[0][1]",
+      "max_abs_err": 0.0,
+      "max_rel_err": 0.0,
+      "max_ulp": 0,
+      "worst_abs_index": null,
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
       "subnormal_in_ref": 0,
@@ -688,10 +688,10 @@
         "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
       "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
-      "max_abs_err": 8.31199692408191e-13,
-      "max_rel_err": 2.044751243290209e-10,
-      "max_ulp": 958308,
-      "worst_abs_index": "covariance[1][0]",
+      "max_abs_err": 0.0,
+      "max_rel_err": 0.0,
+      "max_ulp": 0,
+      "worst_abs_index": null,
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
       "subnormal_in_ref": 0,
@@ -715,9 +715,9 @@
         "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
       "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
-      "max_abs_err": 1.0631565072749538e-12,
-      "max_rel_err": 1.0461460030801552e-10,
-      "max_ulp": 612868,
+      "max_abs_err": 3.469446951953614e-18,
+      "max_rel_err": 3.4139358004665107e-16,
+      "max_ulp": 2,
       "worst_abs_index": "covariance[1][1]",
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
@@ -740,12 +740,12 @@
         "rtol": 0.0,
         "bound": 0.0002,
         "signed_zero": "strict",
-        "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here the two stop at different points (fixed-parameter workloads), or edm is at the level of finite-difference noise (two-sided limits, edm near 7e-11)."
+        "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here edm is at the level of rounding noise (fixed-parameter workloads: 1.1e-25 in ROOT, 0 in minuit2-rs, and the two ROOT builds differ by 84 % of it) or of finite-difference noise (two-sided limits, edm near 7e-11)."
       },
-      "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here the two stop at different points (fixed-parameter workloads), or edm is at the level of finite-difference noise (two-sided limits, edm near 7e-11).",
-      "max_abs_err": 1.492603334573e-05,
+      "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here edm is at the level of rounding noise (fixed-parameter workloads: 1.1e-25 in ROOT, 0 in minuit2-rs, and the two ROOT builds differ by 84 % of it) or of finite-difference noise (two-sided limits, edm near 7e-11).",
+      "max_abs_err": 1.0728106302933562e-25,
       "max_rel_err": 1.0,
-      "max_ulp": 301375601036874150,
+      "max_ulp": 4233552799419733083,
       "worst_abs_index": "edm",
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
@@ -797,10 +797,10 @@
         "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
       "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
-      "max_abs_err": 1.9050871991055374e-11,
-      "max_rel_err": 5.976025033406647e-11,
-      "max_ulp": 343190,
-      "worst_abs_index": "errors[1]",
+      "max_abs_err": 0.0,
+      "max_rel_err": 0.0,
+      "max_ulp": 0,
+      "worst_abs_index": null,
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
       "subnormal_in_ref": 0,
@@ -824,10 +824,10 @@
         "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
       "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
-      "max_abs_err": 5.2731152777596435e-12,
-      "max_rel_err": 5.2307602520829636e-11,
-      "max_ulp": 379968,
-      "worst_abs_index": "errors[2]",
+      "max_abs_err": 0.0,
+      "max_rel_err": 0.0,
+      "max_ulp": 0,
+      "worst_abs_index": null,
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
       "subnormal_in_ref": 0,
@@ -845,16 +845,16 @@
       "failures": 0,
       "tolerance": {
         "kind": "measured",
-        "atol": 1.5e-05,
-        "rtol": 0.0,
+        "atol": 0.0,
+        "rtol": 1e-07,
         "signed_zero": "strict",
-        "reason": "The two runs stop at different points (D-001): edm 1.1e-25 in ROOT and 1.49e-5 in minuit2-rs. On a quadratic fval - minimum = edm, so the difference is bounded by the edm of minuit2-rs, 1.4926e-5, rounded up."
+        "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
-      "reason": "The two runs stop at different points (D-001): edm 1.1e-25 in ROOT and 1.49e-5 in minuit2-rs. On a quadratic fval - minimum = edm, so the difference is bounded by the edm of minuit2-rs, 1.4926e-5, rounded up.",
-      "max_abs_err": 1.4926033344964118e-05,
-      "max_rel_err": 1.7077867424538545e-05,
-      "max_ulp": 134441756421,
-      "worst_abs_index": "fval",
+      "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
+      "max_abs_err": 0.0,
+      "max_rel_err": 0.0,
+      "max_ulp": 0,
+      "worst_abs_index": null,
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
       "subnormal_in_ref": 0,
@@ -932,21 +932,17 @@
         "reason": "Number of function calls, an integer that ROOT defines. Both ROOT builds give the same count."
       },
       "reason": "Number of function calls, an integer that ROOT defines. Both ROOT builds give the same count.",
-      "max_abs_err": 5,
-      "max_rel_err": 0.1724137931034483,
+      "max_abs_err": 0,
+      "max_rel_err": 0.0,
       "max_ulp": 0,
-      "worst_abs_index": "nfcn",
+      "worst_abs_index": null,
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
       "subnormal_in_ref": 0,
-      "int_mismatch": 1,
+      "int_mismatch": 0,
       "structure": [],
       "first_failures": [],
-      "divergence": {
-        "id": "D-001",
-        "reference": 29,
-        "candidate": 24
-      }
+      "divergence": null
     },
     {
       "name": "quadratic3_fixx_migrad.params[0]",
@@ -957,12 +953,12 @@
       "failures": 0,
       "tolerance": {
         "kind": "measured",
-        "atol": 0.0004,
-        "rtol": 0.0,
+        "atol": 0.0,
+        "rtol": 1e-07,
         "signed_zero": "strict",
-        "reason": "The two runs stop at different points (D-001). On a quadratic a parameter lies within error * sqrt(edm / Up) of the minimum; for z that is 0.1008 * sqrt(1.4926e-5) = 3.9e-4, rounded up."
+        "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
-      "reason": "The two runs stop at different points (D-001). On a quadratic a parameter lies within error * sqrt(edm / Up) of the minimum; for z that is 0.1008 * sqrt(1.4926e-5) = 3.9e-4, rounded up.",
+      "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -984,16 +980,16 @@
       "failures": 0,
       "tolerance": {
         "kind": "measured",
-        "atol": 0.0004,
-        "rtol": 0.0,
+        "atol": 0.0,
+        "rtol": 1e-07,
         "signed_zero": "strict",
-        "reason": "The two runs stop at different points (D-001). On a quadratic a parameter lies within error * sqrt(edm / Up) of the minimum; for z that is 0.1008 * sqrt(1.4926e-5) = 3.9e-4, rounded up."
+        "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
-      "reason": "The two runs stop at different points (D-001). On a quadratic a parameter lies within error * sqrt(edm / Up) of the minimum; for z that is 0.1008 * sqrt(1.4926e-5) = 3.9e-4, rounded up.",
-      "max_abs_err": 7.625361380593498e-05,
-      "max_rel_err": 0.0008155821302723281,
-      "max_ulp": 5494651947553,
-      "worst_abs_index": "params[1]",
+      "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
+      "max_abs_err": 0.0,
+      "max_rel_err": 0.0,
+      "max_ulp": 0,
+      "worst_abs_index": null,
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
       "subnormal_in_ref": 0,
@@ -1011,16 +1007,16 @@
       "failures": 0,
       "tolerance": {
         "kind": "measured",
-        "atol": 0.0004,
-        "rtol": 0.0,
+        "atol": 0.0,
+        "rtol": 1e-07,
         "signed_zero": "strict",
-        "reason": "The two runs stop at different points (D-001). On a quadratic a parameter lies within error * sqrt(edm / Up) of the minimum; for z that is 0.1008 * sqrt(1.4926e-5) = 3.9e-4, rounded up."
+        "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
-      "reason": "The two runs stop at different points (D-001). On a quadratic a parameter lies within error * sqrt(edm / Up) of the minimum; for z that is 0.1008 * sqrt(1.4926e-5) = 3.9e-4, rounded up.",
-      "max_abs_err": 0.0003886512019707425,
-      "max_rel_err": 0.023344077635558968,
-      "max_ulp": 112021082135842,
-      "worst_abs_index": "params[2]",
+      "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
+      "max_abs_err": 0.0,
+      "max_rel_err": 0.0,
+      "max_ulp": 0,
+      "worst_abs_index": null,
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
       "subnormal_in_ref": 0,
@@ -1071,9 +1067,9 @@
         "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
       "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
-      "max_abs_err": 5.869852937046005e-10,
-      "max_rel_err": 5.7759352335569646e-09,
-      "max_ulp": 42296748,
+      "max_abs_err": 1.3877787807814457e-17,
+      "max_rel_err": 1.3655743069318153e-16,
+      "max_ulp": 1,
       "worst_abs_index": "covariance[0][0]",
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
@@ -1098,9 +1094,9 @@
         "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
       "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
-      "max_abs_err": 6.538530827882028e-11,
-      "max_rel_err": 1.6084785337201433e-08,
-      "max_ulp": 75384128,
+      "max_abs_err": 1.734723475976807e-18,
+      "max_rel_err": 4.267419618411299e-16,
+      "max_ulp": 2,
       "worst_abs_index": "covariance[0][1]",
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
@@ -1125,9 +1121,9 @@
         "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
       "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
-      "max_abs_err": 6.538530827882028e-11,
-      "max_rel_err": 1.6084785337201433e-08,
-      "max_ulp": 75384128,
+      "max_abs_err": 1.734723475976807e-18,
+      "max_rel_err": 4.267419618411299e-16,
+      "max_ulp": 2,
       "worst_abs_index": "covariance[1][0]",
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
@@ -1152,9 +1148,9 @@
         "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
       "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
-      "max_abs_err": 4.2916451642449616e-12,
-      "max_rel_err": 4.2229788358951345e-10,
-      "max_ulp": 2473965,
+      "max_abs_err": 5.204170427930421e-18,
+      "max_rel_err": 5.120903694144985e-16,
+      "max_ulp": 3,
       "worst_abs_index": "covariance[1][1]",
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
@@ -1177,12 +1173,12 @@
         "rtol": 0.0,
         "bound": 0.0002,
         "signed_zero": "strict",
-        "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here the two stop at different points (fixed-parameter workloads), or edm is at the level of finite-difference noise (two-sided limits, edm near 7e-11)."
+        "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here edm is at the level of rounding noise (fixed-parameter workloads: 1.1e-25 in ROOT, 0 in minuit2-rs, and the two ROOT builds differ by 84 % of it) or of finite-difference noise (two-sided limits, edm near 7e-11)."
       },
-      "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here the two stop at different points (fixed-parameter workloads), or edm is at the level of finite-difference noise (two-sided limits, edm near 7e-11).",
-      "max_abs_err": 1.492603334994e-05,
+      "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here edm is at the level of rounding noise (fixed-parameter workloads: 1.1e-25 in ROOT, 0 in minuit2-rs, and the two ROOT builds differ by 84 % of it) or of finite-difference noise (two-sided limits, edm near 7e-11).",
+      "max_abs_err": 1.0728106309527962e-25,
       "max_rel_err": 1.0,
-      "max_ulp": 301375601036487029,
+      "max_ulp": 4233552799422605349,
       "worst_abs_index": "edm",
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
@@ -1234,9 +1230,9 @@
         "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
       "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
-      "max_abs_err": 9.20650500280118e-10,
-      "max_rel_err": 2.887967759531604e-09,
-      "max_ulp": 16584965,
+      "max_abs_err": 5.551115123125783e-17,
+      "max_rel_err": 1.7413167646308592e-16,
+      "max_ulp": 1,
       "worst_abs_index": "errors[1]",
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
@@ -1261,10 +1257,10 @@
         "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
       "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
-      "max_abs_err": 2.1285889717503892e-11,
-      "max_rel_err": 2.1114915932690744e-10,
-      "max_ulp": 1533810,
-      "worst_abs_index": "errors[2]",
+      "max_abs_err": 0.0,
+      "max_rel_err": 0.0,
+      "max_ulp": 0,
+      "worst_abs_index": null,
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
       "subnormal_in_ref": 0,
@@ -1282,16 +1278,16 @@
       "failures": 0,
       "tolerance": {
         "kind": "measured",
-        "atol": 1.5e-05,
-        "rtol": 0.0,
+        "atol": 0.0,
+        "rtol": 1e-07,
         "signed_zero": "strict",
-        "reason": "The two runs stop at different points (D-001): edm 1.1e-25 in ROOT and 1.49e-5 in minuit2-rs. On a quadratic fval - minimum = edm, so the difference is bounded by the edm of minuit2-rs, 1.4926e-5, rounded up."
+        "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
-      "reason": "The two runs stop at different points (D-001): edm 1.1e-25 in ROOT and 1.49e-5 in minuit2-rs. On a quadratic fval - minimum = edm, so the difference is bounded by the edm of minuit2-rs, 1.4926e-5, rounded up.",
-      "max_abs_err": 1.4926033344964118e-05,
-      "max_rel_err": 1.7077867424538545e-05,
-      "max_ulp": 134441756421,
-      "worst_abs_index": "fval",
+      "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
+      "max_abs_err": 0.0,
+      "max_rel_err": 0.0,
+      "max_ulp": 0,
+      "worst_abs_index": null,
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
       "subnormal_in_ref": 0,
@@ -1369,21 +1365,17 @@
         "reason": "Number of function calls, an integer that ROOT defines. Both ROOT builds give the same count."
       },
       "reason": "Number of function calls, an integer that ROOT defines. Both ROOT builds give the same count.",
-      "max_abs_err": 5,
-      "max_rel_err": 0.1282051282051282,
+      "max_abs_err": 0,
+      "max_rel_err": 0.0,
       "max_ulp": 0,
-      "worst_abs_index": "nfcn",
+      "worst_abs_index": null,
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
       "subnormal_in_ref": 0,
-      "int_mismatch": 1,
+      "int_mismatch": 0,
       "structure": [],
       "first_failures": [],
-      "divergence": {
-        "id": "D-001",
-        "reference": 39,
-        "candidate": 34
-      }
+      "divergence": null
     },
     {
       "name": "quadratic3_fixx_hesse.params[0]",
@@ -1394,12 +1386,12 @@
       "failures": 0,
       "tolerance": {
         "kind": "measured",
-        "atol": 0.0004,
-        "rtol": 0.0,
+        "atol": 0.0,
+        "rtol": 1e-07,
         "signed_zero": "strict",
-        "reason": "The two runs stop at different points (D-001). On a quadratic a parameter lies within error * sqrt(edm / Up) of the minimum; for z that is 0.1008 * sqrt(1.4926e-5) = 3.9e-4, rounded up."
+        "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
-      "reason": "The two runs stop at different points (D-001). On a quadratic a parameter lies within error * sqrt(edm / Up) of the minimum; for z that is 0.1008 * sqrt(1.4926e-5) = 3.9e-4, rounded up.",
+      "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
       "max_abs_err": 0.0,
       "max_rel_err": 0.0,
       "max_ulp": 0,
@@ -1421,16 +1413,16 @@
       "failures": 0,
       "tolerance": {
         "kind": "measured",
-        "atol": 0.0004,
-        "rtol": 0.0,
+        "atol": 0.0,
+        "rtol": 1e-07,
         "signed_zero": "strict",
-        "reason": "The two runs stop at different points (D-001). On a quadratic a parameter lies within error * sqrt(edm / Up) of the minimum; for z that is 0.1008 * sqrt(1.4926e-5) = 3.9e-4, rounded up."
+        "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
-      "reason": "The two runs stop at different points (D-001). On a quadratic a parameter lies within error * sqrt(edm / Up) of the minimum; for z that is 0.1008 * sqrt(1.4926e-5) = 3.9e-4, rounded up.",
-      "max_abs_err": 7.625361380593498e-05,
-      "max_rel_err": 0.0008155821302723281,
-      "max_ulp": 5494651947553,
-      "worst_abs_index": "params[1]",
+      "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
+      "max_abs_err": 0.0,
+      "max_rel_err": 0.0,
+      "max_ulp": 0,
+      "worst_abs_index": null,
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
       "subnormal_in_ref": 0,
@@ -1448,16 +1440,16 @@
       "failures": 0,
       "tolerance": {
         "kind": "measured",
-        "atol": 0.0004,
-        "rtol": 0.0,
+        "atol": 0.0,
+        "rtol": 1e-07,
         "signed_zero": "strict",
-        "reason": "The two runs stop at different points (D-001). On a quadratic a parameter lies within error * sqrt(edm / Up) of the minimum; for z that is 0.1008 * sqrt(1.4926e-5) = 3.9e-4, rounded up."
+        "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
       },
-      "reason": "The two runs stop at different points (D-001). On a quadratic a parameter lies within error * sqrt(edm / Up) of the minimum; for z that is 0.1008 * sqrt(1.4926e-5) = 3.9e-4, rounded up.",
-      "max_abs_err": 0.0003886512019707425,
-      "max_rel_err": 0.023344077635558968,
-      "max_ulp": 112021082135842,
-      "worst_abs_index": "params[2]",
+      "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used.",
+      "max_abs_err": 0.0,
+      "max_rel_err": 0.0,
+      "max_ulp": 0,
+      "worst_abs_index": null,
       "nonfinite_mismatch": 0,
       "sign_mismatch": 0,
       "subnormal_in_ref": 0,
@@ -5502,9 +5494,9 @@
         "rtol": 0.0,
         "bound": 0.0002,
         "signed_zero": "strict",
-        "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here the two stop at different points (fixed-parameter workloads), or edm is at the level of finite-difference noise (two-sided limits, edm near 7e-11)."
+        "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here edm is at the level of rounding noise (fixed-parameter workloads: 1.1e-25 in ROOT, 0 in minuit2-rs, and the two ROOT builds differ by 84 % of it) or of finite-difference noise (two-sided limits, edm near 7e-11)."
       },
-      "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here the two stop at different points (fixed-parameter workloads), or edm is at the level of finite-difference noise (two-sided limits, edm near 7e-11).",
+      "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here edm is at the level of rounding noise (fixed-parameter workloads: 1.1e-25 in ROOT, 0 in minuit2-rs, and the two ROOT builds differ by 84 % of it) or of finite-difference noise (two-sided limits, edm near 7e-11).",
       "max_abs_err": 1.7943646058998854e-16,
       "max_rel_err": 2.7144807654385416e-06,
       "max_ulp": 13883223692,
@@ -6259,9 +6251,9 @@
         "rtol": 0.0,
         "bound": 0.0002,
         "signed_zero": "strict",
-        "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here the two stop at different points (fixed-parameter workloads), or edm is at the level of finite-difference noise (two-sided limits, edm near 7e-11)."
+        "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here edm is at the level of rounding noise (fixed-parameter workloads: 1.1e-25 in ROOT, 0 in minuit2-rs, and the two ROOT builds differ by 84 % of it) or of finite-difference noise (two-sided limits, edm near 7e-11)."
       },
-      "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here the two stop at different points (fixed-parameter workloads), or edm is at the level of finite-difference noise (two-sided limits, edm near 7e-11).",
+      "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here edm is at the level of rounding noise (fixed-parameter workloads: 1.1e-25 in ROOT, 0 in minuit2-rs, and the two ROOT builds differ by 84 % of it) or of finite-difference noise (two-sided limits, edm near 7e-11).",
       "max_abs_err": 1.7943646058998854e-16,
       "max_rel_err": 2.7144807654385416e-06,
       "max_ulp": 13883223692,

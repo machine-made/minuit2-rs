@@ -874,8 +874,8 @@ ROOT `v6-36-08` differential harness — the only apples-to-apples measurement):
 | Simplex | 19 | 19 | 0% |
 | Quadratic, analytical Hessian without g2 — Migrad | 2 | 2 | 0% |
 | Minos (p0) | 38 | 38 | 0% |
-| Quadratic (fixed param) — Hesse | 39 | 34 | -13% |
-| Quadratic (fixed param) — Migrad | 29 | 24 | -17% ([different stopping EDM](reports/verification/known_differences.md#d-001-waived-nfcn-divergence-on-quadratic-fixed-parameter-workloads): Rust 1.5e-5, ROOT 1e-25) |
+| Quadratic (fixed param) — Hesse | 39 | 39 | 0% |
+| Quadratic (fixed param) — Migrad | 29 | 29 | 0% |
 
 The Rosenbrock and lower-limited minimization workloads now match ROOT's call counts.
 The Hahn1 fit from start 2 uses 456 calls, matching ROOT, and stops at ROOT's point.
@@ -887,8 +887,6 @@ This count does not come from `compare_ref_vs_rust.py`.
 Counts after Hesse include Migrad and Hesse evaluations, including the centre evaluation used by ROOT's numerical Hesse.
 The Minos row reports that total before Minos runs.
 Both runners use four refinement calls in each of two Hesse passes, reaching 38 calls before Minos.
-The fixed-parameter Migrad rows and their different stopping EDM are explained in
-[`reports/verification/known_differences.md`](reports/verification/known_differences.md).
 The analytical workload without g2 now reports 2 calls, matching ROOT, because Hesse uses its supplied Hessian without function evaluations.
 
 **Wall-clock vs C++** is measured on the four scientific demo cases with a
@@ -1000,7 +998,7 @@ traceability/coverage rows are from the full-run manifest of 2026-02-11):
 | Executed-surface gaps | P0=0, P1=48, P2=425 |
 
 **What we can claim:**
-- [`parity/parity_ulp.json`](parity/parity_ulp.json): 218 fields, 80 under exact rules and 138 under measured tolerances, 2 registered divergences, 0 fields outside tolerance.
+- [`parity/parity_ulp.json`](parity/parity_ulp.json): 218 fields, 80 under exact rules and 138 under measured tolerances, 0 registered divergences, 0 fields outside tolerance.
 - Zero known P0 (high-severity) gaps in parity/traceability gates.
 
 **What we cannot yet claim:**
@@ -1017,17 +1015,13 @@ scripts/run_full_verification.sh v6-36-08
 
 ### High-Confidence Areas
 
-- Numerical correctness: [`parity/parity_ulp.json`](parity/parity_ulp.json) compares 218 fields: 80 exact, 138 measured, 2 registered divergences, 0 outside tolerance.
+- Numerical correctness: [`parity/parity_ulp.json`](parity/parity_ulp.json) compares 218 fields: 80 exact, 138 measured, 0 registered divergences, 0 outside tolerance.
 - Symbol-level parity: `reports/verification/traceability_summary.md` shows `unresolved=0`.
 - No P0 regressions: `reports/verification/scorecard.md`.
 
 ### Known Gaps
 
 - Executed-surface strict gate fails (P1=48). See `reports/verification/executed_surface_mapping.md`.
-- NFCN accounting differences in `quadratic3_fixx_migrad` and
-  `quadratic3_fixx_hesse` are waived with a documented mechanism (D-001 in
-  `reports/verification/known_differences.md`): ROOT counts seed
-  central-difference probes that the Rust seed path does not perform.
 - Intentional architectural differences: `MnPrint` (logging reshaped in Rust), `MnMatrix` (replaced by nalgebra), `span.hxx`/`MPIProcess` (out of scope).
 
 ### P1 Concentration (prioritize burn-down here)

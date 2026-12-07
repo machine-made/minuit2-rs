@@ -13,26 +13,18 @@
         "fval_abs": 2e-5,
         "edm_abs": 5e-5,
         "param_abs": 5e-4,
-        "nfcn_rel_warn": 0.5,
-        "nfcn_rel_waiver": "D-001: ROOT v6-36-08 seed generation counts central-difference FCN probes in Numerical2PGradientCalculator after MnSeedGenerator evaluates the starting point; minuit2-rs reaches the same fixed-parameter result without reproducing those extra seed probes."
+        "nfcn_rel_warn": 0.5
       },
       "parity": {
         "covariance": "rounding",
         "edm": "edm_goal",
         "errors": "rounding",
-        "fval": "stop_point_fval",
+        "fval": "rounding",
         "has_covariance": "flag",
         "has_minos": "flag",
         "nfcn": "count",
-        "params": "stop_point_params",
+        "params": "rounding",
         "valid": "flag"
-      },
-      "divergences": {
-        "nfcn": {
-          "id": "D-001",
-          "reference": 29,
-          "candidate": 24
-        }
       }
     },
     {
@@ -43,26 +35,18 @@
         "edm_abs": 5e-5,
         "param_abs": 5e-4,
         "cov_abs": 1e-4,
-        "nfcn_rel_warn": 0.5,
-        "nfcn_rel_waiver": "D-001: inherits the fixed-parameter Migrad seed NFCN accounting divergence; ROOT v6-36-08 counts the seed central-difference probes before Hesse, while minuit2-rs covariance remains within tolerance."
+        "nfcn_rel_warn": 0.5
       },
       "parity": {
         "covariance": "rounding",
         "edm": "edm_goal",
         "errors": "rounding",
-        "fval": "stop_point_fval",
+        "fval": "rounding",
         "has_covariance": "flag",
         "has_minos": "flag",
         "nfcn": "count",
-        "params": "stop_point_params",
+        "params": "rounding",
         "valid": "flag"
-      },
-      "divergences": {
-        "nfcn": {
-          "id": "D-001",
-          "reference": 39,
-          "candidate": 34
-        }
       }
     },
     {
@@ -453,17 +437,7 @@
     "edm_goal": {
       "kind": "measured",
       "bound": 0.0002,
-      "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here the two stop at different points (fixed-parameter workloads), or edm is at the level of finite-difference noise (two-sided limits, edm near 7e-11)."
-    },
-    "stop_point_fval": {
-      "kind": "measured",
-      "atol": 1.5e-05,
-      "reason": "The two runs stop at different points (D-001): edm 1.1e-25 in ROOT and 1.49e-5 in minuit2-rs. On a quadratic fval - minimum = edm, so the difference is bounded by the edm of minuit2-rs, 1.4926e-5, rounded up."
-    },
-    "stop_point_params": {
-      "kind": "measured",
-      "atol": 0.0004,
-      "reason": "The two runs stop at different points (D-001). On a quadratic a parameter lies within error * sqrt(edm / Up) of the minimum; for z that is 0.1008 * sqrt(1.4926e-5) = 3.9e-4, rounded up."
+      "reason": "edm is a stopping value. Both programs stop below the Migrad goal 0.002 * tolerance * Up = 2e-4 (VariableMetricBuilder.cxx:64), so only the bound is compared. Here edm is at the level of rounding noise (fixed-parameter workloads: 1.1e-25 in ROOT, 0 in minuit2-rs, and the two ROOT builds differ by 84 % of it) or of finite-difference noise (two-sided limits, edm near 7e-11)."
     }
   }
 }

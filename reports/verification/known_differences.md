@@ -2,37 +2,6 @@
 
 This ledger records currently observed differences from differential verification runs.
 
-## D-001: Registered NFCN divergence on quadratic fixed-parameter workloads
-
-- Workloads and call counts (ROOT / minuit2-rs):
-  - `quadratic3_fixx_migrad`: 29 / 24
-  - `quadratic3_fixx_hesse`: 39 / 34
-- Cause: ROOT counts the seed probes of `Numerical2PGradientCalculator`; the stopping points differ as well.
-- Classification: `algorithmic/path-efficiency`
-- Severity: `low` (call counts, and a different stopping point)
-- Expected: `yes`
-- Evidence:
-  - `reports/verification/diff_summary.md`
-  - `reports/verification/diff_results.csv`
-  - `verification/workloads/root_minuit2_v6_36_08.json` (`nfcn_rel_waiver` on the two workloads only)
-- ROOT v6-36-08 source cited:
-  - `third_party/root_ref/math/minuit2/src/MnSeedGenerator.cxx`: numerical seed generation first evaluates the starting point with `MnFcnCaller{fcn}(x)` and then calls `gc(pa)`.
-  - `third_party/root_ref/math/minuit2/src/Numerical2PGradientCalculator.cxx`: `operator()(par)` constructs an `InitialGradientCalculator` and then central-difference probes each variable parameter via `mfcnCaller(x)` at `xtf + step` and `xtf - step` for up to `GradientNCycles()` cycles.
-  - `third_party/root_ref/math/minuit2/src/InitialGradientCalculator.cxx`: the initial rough gradient itself is heuristic and does not call the FCN.
-- Details:
-  - The counter test in `tests/nfcn_accounting.rs` checks running totals on a synthetic fixed-parameter function.
-    It does not check this runner's 24-call and 34-call totals.
-  - Migrad uses 24 calls against ROOT's 29. Rust stops at EDM `1.492603e-05`; ROOT reaches `1.072811e-25`.
-  - Hesse uses 34 calls against ROOT's 39. The Rust count includes 24 Migrad calls and 10 Hesse calls.
-  - Analytical gradients now receive numerical curvature and steps before numerical Hesse, following `MnHesse.cxx:202-210`.
-  - The runner uses analytical gradients in Rust. The remaining gap includes different seed work and stopping EDM; the old counter reset does not explain it.
-  - Correctness metrics pass tolerances, including `quadratic3_fixx_migrad` parameter max abs diff `3.886512e-04` and `quadratic3_fixx_hesse` covariance max abs diff `5.869853e-10` in the current differential report.
-- Disposition: registered in the manifest under `divergences`. The parity report counts each as expected only while both counts are exactly these.
-  `fval` and `params` of the two workloads have their own measured tolerances for the different stopping point.
-  On this quadratic the `fval` difference, 1.4926033e-5, equals the difference of the two `edm` values.
-- Next step:
-  - Isolate the remaining seed and stopping differences before further changes.
-
 ## D-003: Residual Rosenbrock covariance differences
 
 - Workloads and measured maximum absolute covariance differences:
@@ -46,6 +15,12 @@ This ledger records currently observed differences from differential verificatio
 - Disposition: retain this entry for the measured residuals; their precise rounding source remains unisolated.
 
 ## Resolved since previous snapshot
+
+- D-001: `quadratic3_fixx_migrad` and `quadratic3_fixx_hesse` now report 29 and 39 calls, as ROOT does (formerly 24 and 34).
+  The runner's function supplies a gradient but neither g2 nor a Hessian.
+  ROOT then builds the numerical seed (`MnSeedGenerator.cxx`, `!gc.CanComputeG2()`), 7 calls here.
+  minuit2-rs used a step-size estimate of g2 and 1 call, so Migrad stopped at a different point (EDM 1.5e-5).
+  `fval` and `params` now equal ROOT's stored values; `tests/nfcn_accounting.rs` checks the counts 7, 29 and 39.
 
 - Upper-limited Migrad now follows ROOT's negative-curvature seed step at a zero gradient.
   `NegativeG2LineSearch.cxx:80-83` uses the signed gradient step when curvature is negative.
@@ -95,7 +70,7 @@ This ledger records currently observed differences from differential verificatio
 ## Parity report
 
 `parity/parity_ulp.json` covers 15 workloads and 218 fields: 80 under exact rules, 138 under measured tolerances.
-Two fields are registered divergences (D-001) and none fails.
+No field is a registered divergence and none fails.
 To write the report:
 
 ```bash

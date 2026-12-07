@@ -417,7 +417,7 @@ class CommittedFileTests(unittest.TestCase):
         failed = [
             entry["name"]
             for entry in cast("list[dict[str, object]]", report["fields"])
-            if entry["first_failures"] and entry["path"] != "nfcn"
+            if entry["first_failures"]
         ]
         self.assertEqual(failed, [])
 

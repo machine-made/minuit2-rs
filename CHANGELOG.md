@@ -2,9 +2,10 @@
 
 ## Unreleased
 
+- Fixed With an analytical gradient but neither g2 nor a Hessian, Migrad now builds ROOT's numerical seed. Results and call counts change; the fixed-parameter quadratic takes 29 calls, as ROOT does, where it took 24
 - Fixed The MINOS crossing search set its tolerance to 0.01. The search returned the first fit inside that tolerance. The lower and upper errors of `quadratic2_minos_p1` matched ROOT.
 - Fixed Zero off-diagonal covariance entries from an analytical Hessian are now `+0.0`, as in ROOT, where they were `-0.0`
-- Changed The parity report compares each output under an exact or a measured rule, each with a reason. Measured tolerances come from the spread between two builds of ROOT. Two call counts are registered divergences
+- Changed The parity report compares each output under an exact or a measured rule, each with a reason. Measured tolerances come from the spread between two builds of ROOT
 - Improved Every public item now has a doc comment. Compiling examples cover every public Rust type and algorithm entry point. Missing docs are denied
 
 - Fixed Migrad with upper limits now ends where ROOT ends, at (1.3014331554, -2.0490160374) in 61 calls, where it took 43. The seed uses ROOT's signed step at negative curvature, and the sine transform keeps the sign of its derivative. The comparison covers three more limited workloads
@@ -18,7 +19,7 @@
 - Fixed The covariance update now sums one triangle, counting each off-diagonal element once
 - Fixed The line search follows ROOT Minuit2 v6-36-08 when shortening trials, opening steps, bounding parabola vertices, and halving poor trials. Zero-coordinate step bounds, adaptive point spacing, and the shared twelve-trial counter also follow ROOT
 - Fixed With tolerance 0.1, the Hahn1 fit from start 2 now stops where ROOT Minuit2 stops. Relative errors against certified values are 1.347e-2 for b1 and 1.678e-2 for b4. Releases before this change ended within 1e-2 of the certified values because their line search differed from ROOT's
-- Fixed Analytical seeds use the Hessian diagonal when supplied, otherwise the function's finite g2, otherwise the step-size estimate. After a negative-curvature step, a finite user g2 takes precedence over the Hessian diagonal. Limited parameters scale second derivatives by the squared transformation derivative
+- Fixed Analytical seeds use the Hessian diagonal when supplied, otherwise the function's finite g2. A supplied g2 that is short or not finite leaves the step-size estimate. After a negative-curvature step, a finite user g2 takes precedence over the Hessian diagonal. Limited parameters scale second derivatives by the squared transformation derivative
 - Fixed Against released 0.5.5, the Rosenbrock strategy-1 run takes 140 calls, as ROOT does, where 0.5.5 took 152. The strategy-2 run takes 162 calls, as ROOT does, where 0.5.5 took 160
 - Fixed The Rosenbrock function values now agree with ROOT Minuit2 v6-36-08: 3.459747538517e-05 against 3.459747567501e-05 for strategy 1, and 2.97582264946e-06 against 2.975822646186e-06 for strategy 2
 - Fixed Maximum Rosenbrock covariance differences from ROOT are 1.8e-9 for strategy 1 and 1.1e-11 for strategy 2, down from 0.0981 and 0.0491 in 0.5.5
