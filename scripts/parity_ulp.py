@@ -111,6 +111,8 @@ def tolerance_for(
         result[name] = float(value)
     if kind == "measured" and not {"atol", "rtol", "bound"} & rule.keys():
         raise ValueError(f"Measured rule of {path} needs a limit")
+    if "bound" in rule and {"atol", "rtol"} & rule.keys():
+        raise ValueError(f"Rule of {path} mixes bound with atol or rtol")
     result["signed_zero"] = "strict"
     result["reason"] = reason
     return result, reason

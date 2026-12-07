@@ -187,11 +187,24 @@ class ComparisonTests(unittest.TestCase):
             {"kind": "measured", "atol": True, "reason": "test rule"},
             {"kind": "measured", "reason": "test rule"},
             {"kind": "exact", "bound": 0.0, "reason": "test rule"},
+            {"kind": "measured", "bound": 1.0, "atol": 0.001, "reason": "test rule"},
+            {"kind": "measured", "bound": 1.0, "rtol": 0.001, "reason": "test rule"},
         ):
             with self.subTest(rule=rule), self.assertRaises(ValueError):
                 _ = compare_workload(
                     "sample", {"edm": 1.0}, {"edm": 1.0}, {"edm": rule}
                 )
+
+    def test_a_mixed_rule_never_ignores_its_absolute_tolerance(self) -> None:
+        # With bound=1 alone, 0.1 and 0.9 both lie inside the bound and pass.
+        # atol=0.001 would fail them; the rule must be refused, not half applied.
+        rule = {"kind": "measured", "bound": 1.0, "atol": 0.001, "reason": "test rule"}
+        with self.assertRaises(ValueError):
+            _ = compare_workload("sample", {"edm": 0.1}, {"edm": 0.9}, {"edm": rule})
+        alone = compare_workload(
+            "sample", {"edm": 0.1}, {"edm": 0.9}, {"edm": measured(atol=0.001)}
+        )[0]
+        self.assertTrue(alone.first_failures)
 
     def test_no_tolerance_reports_distance_only(self) -> None:
         result = compare_workload("sample", {"errors": [1.0]}, {"errors": [2.0]}, {})[0]
