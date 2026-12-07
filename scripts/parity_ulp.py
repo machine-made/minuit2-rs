@@ -329,18 +329,23 @@ def workload_id(workload: dict[str, object]) -> str:
     return name
 
 
-def build_report(ref_dir: Path, rust_dir: Path, manifest: Path) -> dict[str, object]:
-    spec = read_object(manifest)
+def workload_entries(spec: dict[str, object]) -> list[object]:
     entries = spec.get("workloads")
     if not isinstance(entries, list) or not entries:
         raise ValueError("Expected a nonempty workload list")
+    return cast("list[object]", entries)
+
+
+def build_report(ref_dir: Path, rust_dir: Path, manifest: Path) -> dict[str, object]:
+    spec = read_object(manifest)
+    entries = workload_entries(spec)
     reference_inputs: list[dict[str, str]] = []
     candidate_inputs: list[dict[str, str]] = []
     workloads: list[dict[str, object]] = []
     results: list[FieldResult] = []
     seen: set[str] = set()
     named_rules = object_dict(spec.get("parity_rules", {}))
-    for entry in cast("list[object]", entries):
+    for entry in entries:
         workload = object_dict(entry)
         name = workload_id(workload)
         if name in seen:
@@ -397,7 +402,7 @@ def build_spread(manifest: Path) -> dict[str, object]:
     first = ROOT / cast("str", config["reference_dir"])
     second = ROOT / cast("str", config["second_dir"])
     workloads: dict[str, dict[str, dict[str, float]]] = {}
-    for entry in cast("list[object]", spec["workloads"]):
+    for entry in workload_entries(spec):
         name = workload_id(object_dict(entry))
         outputs: dict[str, dict[str, float]] = {}
         for result in compare_workload(

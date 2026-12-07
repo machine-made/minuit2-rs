@@ -372,6 +372,15 @@ class RuleCoverageTests(unittest.TestCase):
     def test_a_missing_manifest_key_is_a_configuration_error(self) -> None:
         self.assertEqual(self.spread({"workloads": []}), 2)
 
+    def test_the_spread_rejects_an_empty_workload_list(self) -> None:
+        config = {"reference_dir": "absent", "second_dir": "absent", "builds": {}}
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            manifest = Path(temporary) / "workloads.json"
+            spec: dict[str, object] = {"root_spread": config, "workloads": []}
+            _ = manifest.write_text(json.dumps(spec))
+            with self.assertRaisesRegex(ValueError, "nonempty workload list"):
+                _ = build_spread(manifest)
+
     def test_the_spread_rejects_a_workload_id_with_a_path(self) -> None:
         config = {"reference_dir": "absent", "second_dir": "absent", "file": "absent"}
         with self.assertRaisesRegex(ValueError, "without path components"):

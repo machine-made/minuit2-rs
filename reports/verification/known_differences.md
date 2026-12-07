@@ -83,16 +83,20 @@ Each rule and its reason is in `verification/workloads/root_minuit2_v6_36_08.jso
 The outputs of the second build are in `raw/ref_native/`. To rebuild it:
 
 ```bash
+(
+set -e  # stop at the first failure, before the spread file is rewritten
 ROOT_OPT_FLAGS="-O3 -march=native -DNDEBUG" CXX=g++ \
   ROOT_BUILD_DIR=third_party/root_ref_build/native/minuit2 \
   RUNNER_BUILD_DIR=third_party/root_ref_build/native/ref_runner \
   scripts/build_root_reference_runner.sh v6-36-08
+tmp=$(mktemp)
 for f in reports/verification/raw/ref/*.json; do
   w=$(basename "$f" .json)
-  third_party/root_ref_build/native/ref_runner/ref_runner --workload "$w" > /tmp/ref_native.json || break
-  mv /tmp/ref_native.json "reports/verification/raw/ref_native/$w.json"
+  third_party/root_ref_build/native/ref_runner/ref_runner --workload "$w" > "$tmp"
+  mv "$tmp" "reports/verification/raw/ref_native/$w.json"
 done
 python3 scripts/parity_ulp.py --write-spread
+)
 ```
 
 `quadratic2_no_g2_migrad` now gives `+0.0` off the covariance diagonal, as ROOT does.
