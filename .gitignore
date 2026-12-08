@@ -21,6 +21,8 @@ python/minuit2/*.so
 .sc/
 
 # Internal planning/process files — not part of the public repo
+.jac
+/AGENTS.md
 VISION.md
 plan.md
 docs/goals.md
