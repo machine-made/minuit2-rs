@@ -244,7 +244,7 @@ jobs:
         run: cargo install cargo-mutants --locked
 
       - name: Run cargo-mutants
-        run: cargo mutants --all-features --cap-lints=allow
+        run: cargo mutants --all-features --cap-lints=true
         env:
           PYO3_USE_ABI3_FORWARD_COMPATIBILITY: "1"
 
