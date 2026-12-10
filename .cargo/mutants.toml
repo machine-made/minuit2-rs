@@ -2,7 +2,13 @@
 #
 # src/bin/ref_compare_runner.rs is a parity harness, not library code. Its
 # mutants only lengthen the run and are never part of the public surface.
-exclude_re = ["src/bin/"]
+#
+# src/python.rs is behind `#[cfg(feature = "python")]`. The mutation job builds
+# with `--features parallel,trace` (no `python`), so none of python.rs is
+# compiled: every mutant there would be recorded as missed without a test ever
+# running. The Python bindings are covered by the `python` CI job (maturin +
+# pytest), so they are out of scope here.
+exclude_re = ["src/bin/", "src/python.rs"]
 
 # The full test suite finishes in about two seconds. These bounds are generous
 # and stop a hanging mutant from stalling the run. CI also passes `--timeout`.

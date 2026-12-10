@@ -261,7 +261,7 @@ jobs:
       - name: Run cargo-mutants (shard ${{ matrix.shard }}/8)
         run: |
           set +e
-          cargo mutants --shard ${{ matrix.shard }}/8 --timeout 30 --output mutants-out
+          cargo mutants --shard ${{ matrix.shard }}/8 --features parallel,trace --timeout 30 --output mutants-out
           code=$?
           set -e
           if [ "$code" -ne 0 ] && [ "$code" -ne 2 ] && [ "$code" -ne 3 ]; then
