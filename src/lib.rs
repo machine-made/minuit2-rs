@@ -58,6 +58,7 @@
 //! assert!(result.is_valid());
 //! assert!(result.params().iter().all(|x| (x - 1.0).abs() < 1e-3));
 //! ```
+#![forbid(unsafe_code)]
 
 /// Repository used as the numerical reference baseline for parity work.
 pub const REFERENCE_MINUIT2_REPOSITORY: &str = "https://github.com/root-project/root";
