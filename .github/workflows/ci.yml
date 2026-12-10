@@ -163,7 +163,7 @@ jobs:
           key: msrv
 
       - name: Check minimum Rust version
-        run: cargo check --all-features
+        run: cargo +${{ steps.msrv.outputs.version }} check --all-features
 
   security:
     name: Security audit
@@ -229,6 +229,7 @@ jobs:
   mutants:
     name: Mutation testing (cargo-mutants, shard ${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -297,12 +298,11 @@ jobs:
   fuzz:
     name: Fuzz testing (cargo-fuzz)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
       - name: Install Rust
         run: rustup toolchain install nightly --profile minimal
-
       - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266  # v2
         with:
           key: fuzz
@@ -312,7 +312,7 @@ jobs:
 
       - name: Run fuzz tests
         run: |
-          set -eu
+          set -euo pipefail
           cargo +nightly fuzz list | while IFS= read -r target; do
             cargo +nightly fuzz run "$target" -- -max_total_time=60
           done

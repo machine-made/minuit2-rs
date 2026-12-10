@@ -10,7 +10,9 @@ cargo-fuzz = true
 [[bin]]
 name = "parse_parameter"
 path = "parse_parameter.rs"
-
+test = false
+doc = false
+bench = false
 [dependencies]
 minuit2 = { path = "..", features = ["trace"] }
 libfuzzer-sys = "0.4"
