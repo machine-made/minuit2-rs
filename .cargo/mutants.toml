@@ -1,0 +1,10 @@
+# Scope for cargo-mutants, read locally and in CI.
+#
+# src/bin/ref_compare_runner.rs is a parity harness, not library code. Its
+# mutants only lengthen the run and are never part of the public surface.
+exclude_re = ["src/bin/"]
+
+# The full test suite finishes in about two seconds. These bounds are generous
+# and stop a hanging mutant from stalling the run. CI also passes `--timeout`.
+timeout_multiplier = 10
+minimum_test_timeout = 30

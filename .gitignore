@@ -15,6 +15,10 @@ __pycache__/
 # Local AI/editor tool config
 .antigravitycli/
 
+# cargo-mutants reports
+mutants.out*
+mutants-out*
+
 # Local maturin/PyO3 build outputs
 python/minuit2/*.so
 .beads/
