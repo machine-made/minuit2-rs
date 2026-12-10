@@ -288,6 +288,8 @@ jobs:
 
       - name: Install cargo-semver-checks
         run: cargo install cargo-semver-checks --locked
+      - name: Ensure main branch is available
+        run: git fetch origin main:main
 
       - name: Run cargo-semver-checks
         run: cargo semver-checks check-release --baseline-rev main
