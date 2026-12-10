@@ -2,7 +2,9 @@
 
 ## Unreleased
 
+- Fixed With an analytical gradient but neither g2 nor a Hessian, Migrad now builds ROOT's numerical seed. Results and call counts change; the fixed-parameter quadratic takes 29 calls, as ROOT does, where it took 24
 - Fixed The MINOS crossing search set its tolerance to 0.01. The search returned the first fit inside that tolerance. The lower and upper errors of `quadratic2_minos_p1` matched ROOT
+- Fixed Zero off-diagonal covariance entries from an analytical Hessian are now `+0.0`, as in ROOT, where they were `-0.0`
 - Fixed Migrad with upper limits now ends where ROOT ends, at (1.3014331554, -2.0490160374) in 61 calls, where it took 43. The seed uses ROOT's signed step at negative curvature, and the sine transform keeps the sign of its derivative. The comparison covers three more limited workloads
 - Fixed Simplex now reports ROOT's errors and no covariance, where it reported a unit-scale covariance. On the `quadratic2` Simplex fit, both errors were 1.414 and are now 0.447 and 0.402
 - Fixed Numerical gradient steps now keep ROOT's curvature floor, and Hesse gradient refinement follows ROOT's steps and stopping rule. Call counts and some covariance digits change
@@ -14,7 +16,7 @@
 - Fixed The covariance update now sums one triangle, counting each off-diagonal element once
 - Fixed The line search follows ROOT Minuit2 v6-36-08 when shortening trials, opening steps, bounding parabola vertices, and halving poor trials. Zero-coordinate step bounds, adaptive point spacing, and the shared twelve-trial counter also follow ROOT
 - Fixed With tolerance 0.1, the Hahn1 fit from start 2 now stops where ROOT Minuit2 stops. Relative errors against certified values are 1.347e-2 for b1 and 1.678e-2 for b4. Releases before this change ended within 1e-2 of the certified values because their line search differed from ROOT's
-- Fixed Analytical seeds use the Hessian diagonal when supplied, otherwise the function's finite g2, otherwise the step-size estimate. After a negative-curvature step, a finite user g2 takes precedence over the Hessian diagonal. Limited parameters scale second derivatives by the squared transformation derivative
+- Fixed Analytical seeds use the Hessian diagonal when supplied, otherwise the function's finite g2. Without a Hessian, a supplied g2 that is short or not finite leaves the step-size estimate. After a negative-curvature step, a finite user g2 takes precedence over the Hessian diagonal. Limited parameters scale second derivatives by the squared transformation derivative
 - Fixed Against released 0.5.5, the Rosenbrock strategy-1 run takes 140 calls, as ROOT does, where 0.5.5 took 152. The strategy-2 run takes 162 calls, as ROOT does, where 0.5.5 took 160
 - Fixed The Rosenbrock function values now agree with ROOT Minuit2 v6-36-08: 3.459747538517e-05 against 3.459747567501e-05 for strategy 1, and 2.97582264946e-06 against 2.975822646186e-06 for strategy 2
 - Fixed Maximum Rosenbrock covariance differences from ROOT are 1.8e-9 for strategy 1 and 1.1e-11 for strategy 2, down from 0.0981 and 0.0491 in 0.5.5
@@ -26,6 +28,7 @@
 - Changed Machine precision now matches ROOT: `eps` is four times `f64::EPSILON`, and `eps2` is twice its square root. `MnMachinePrecision::compute_precision` returns the same precision as `new()`
 - Changed Migrad traces start with one seed record at `iter: 0`. Accepted iterations start at 1 and keep increasing across continuation passes. Analytical trace call counts add subsequent evaluations to the stored seed count, so they cannot jump backward. Analytical seed calls now also appear in the reported minimum count
 - Changed The comparison report in `reports/compare/` is regenerated. Its Rosenbrock covariance error with a user gradient is now 0.0399, against 0.0382 for iminuit and 0.662 before the Hesse changes
+- Changed The parity report compares each output under an exact or a measured rule, each with a reason. Measured tolerances come from the spread between two builds of ROOT. For four `edm` fields, the rule checks each side against the stopping bound instead of comparing their difference
 
 ## 0.5.5
 

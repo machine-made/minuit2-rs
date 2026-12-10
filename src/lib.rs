@@ -15,11 +15,10 @@
 //! The `python` feature provides Python bindings, and `trace` enables iteration tracing.
 //!
 //! Not proven: bit-identity to ROOT is not claimed.
-//! Measured distances in `parity/parity_ulp.json` cover 15 workloads and 218 fields, with 4 failed fields.
-//! The maximum ULP distance is 301375601036874150.
-//! Of the failed fields, 2 are fixed-parameter call counts with manifest waivers; 2 are signed zeros in covariance entries.
-//! The large ULP distance comes from EDM in the two fixed-parameter workloads.
-//! ROOT reports about 1e-25 and Rust about 1.5e-5, within the manifest absolute tolerance of 5e-05.
+//! The passing report in `parity/parity_ulp.json` covers 15 workloads and 218 fields:
+//! 80 exact rules, 138 measured rules, no registered divergences and no failed fields.
+//! Each field has a tolerance and a reason. For four EDM stopping values, the rule
+//! checks that each result is below the stopping bound rather than comparing their difference.
 //! Assertions and unchecked indexing still panic on invalid caller input, as do some `unwrap` and `expect` calls.
 //! A typed error interface remains open, so the crate does not claim production kernel status.
 //!
