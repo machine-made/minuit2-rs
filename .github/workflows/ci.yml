@@ -247,21 +247,24 @@ jobs:
       - name: Install cargo-mutants
         run: cargo install cargo-mutants --locked
 
-      # The library has more than four thousand mutants, so the job is sharded:
-      # every shard runs in parallel and stays under about fifteen minutes.
+      # The library has more than four thousand mutants, so the job is sharded
+      # into eight parallel runs. A shard takes tens of minutes; the wall clock
+      # is bounded by the slowest shard.
       #
-      # A missed mutant is a finding, not a broken build. The repository is not
-      # at a 100 % mutation score yet, and the suite was built before mutation
-      # testing existed. cargo-mutants exits 2 when it reports missed mutants, so
-      # this step treats 2 as success and prints the score. Any other non-zero
-      # exit is a real failure (bad baseline, build or tool error).
+      # A missed mutant and a timed-out mutant are findings, not a broken
+      # build. The repository is not at a 100 % mutation score yet, and the
+      # suite was built before mutation testing existed.
+      # cargo-mutants exit codes (src/exit_code.rs): 0 all caught, 2 missed
+      # mutants, 3 one or more tests timed out (a mutant that loops forever is
+      # still a finding). Exit 4 means the unmutated baseline is already
+      # failing, which is a real failure, as are 1, 5, 6 and 70.
       - name: Run cargo-mutants (shard ${{ matrix.shard }}/8)
         run: |
           set +e
           cargo mutants --shard ${{ matrix.shard }}/8 --timeout 30 --output mutants-out
           code=$?
           set -e
-          if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then
+          if [ "$code" -ne 0 ] && [ "$code" -ne 2 ] && [ "$code" -ne 3 ]; then
             echo "cargo-mutants failed with exit code $code"
             exit "$code"
           fi
@@ -281,10 +284,14 @@ jobs:
           outcomes = json.loads(path.read_text())["outcomes"][1:]
           caught = sum(o["summary"] == "CaughtMutant" for o in outcomes)
           missed = sum(o["summary"] == "MissedMutant" for o in outcomes)
-          other = len(outcomes) - caught - missed
+          timeout = sum(o["summary"] == "Timeout" for o in outcomes)
+          other = len(outcomes) - caught - missed - timeout
           scored = caught + missed
           score = 100.0 * caught / scored if scored else 0.0
-          print(f"mutants: caught={caught} missed={missed} other={other} score={score:.1f}%")
+          print(
+              f"mutants: caught={caught} missed={missed} timeout={timeout} "
+              f"other={other} score={score:.1f}%"
+          )
           PY
 
   fuzz:
