@@ -68,7 +68,9 @@ pub(super) fn calculate(
     let (positive, made_pos_def) = make_pos_def(hessian, trafo.precision());
 
     // ROOT MnHesse.cxx:138-148 keeps the old EDM if inversion fails.
-    let Some(covariance) = invert(positive) else {
+    // The 2 x 2 inverse of nalgebra gives -0.0 for a zero off-diagonal entry.
+    // ROOT's mnvert sums each entry from +0.0 (MnMatrix.cxx), and adding 0.0 does the same here.
+    let Some(covariance) = invert(positive).map(|inverse| inverse.add_scalar(0.0)) else {
         let mut error =
             MinimumError::new(DMatrix::from_diagonal(&g2.map(|value| 1.0 / value)), 1.0);
         error.set_invert_failed(true);
@@ -291,6 +293,46 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// Two uncoupled parameters with a supplied gradient and diagonal Hessian.
+    struct Uncoupled;
+
+    impl FCN for Uncoupled {
+        fn value(&self, p: &[f64]) -> f64 {
+            (p[0] - 1.0).powi(2) + (p[1] + 2.0).powi(2)
+        }
+
+        fn has_gradient(&self) -> bool {
+            true
+        }
+
+        fn has_hessian(&self) -> bool {
+            true
+        }
+
+        fn hessian(&self, _: &[f64]) -> Vec<f64> {
+            vec![2.0, 0.0, 2.0]
+        }
+    }
+
+    impl crate::fcn::FCNGradient for Uncoupled {
+        fn gradient(&self, p: &[f64]) -> Vec<f64> {
+            vec![2.0 * (p[0] - 1.0), 2.0 * (p[1] + 2.0)]
+        }
+    }
+
+    #[test]
+    fn zero_covariance_entries_have_the_positive_sign_of_root() {
+        let minimum = crate::MnMigrad::new()
+            .add("x", 0.4, 0.1)
+            .add("y", -1.0, 0.1)
+            .tolerance(0.1)
+            .minimize_grad(&Uncoupled);
+        let covariance = minimum.user_state().covariance().expect("covariance");
+        for (row, col) in [(0, 1), (1, 0)] {
+            assert_eq!(covariance.get(row, col).to_bits(), 0.0_f64.to_bits());
         }
     }
 }

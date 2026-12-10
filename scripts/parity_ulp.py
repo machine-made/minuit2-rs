@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure binary64 distances against the frozen workload tolerances."""
+"""Compare each output with the frozen ROOT value under the rule the manifest states for it."""
 
 from __future__ import annotations
 
@@ -81,34 +81,40 @@ def flatten(value: object) -> tuple[dict[str, Number], dict[str, str]]:
 
 
 def tolerance_for(
-    path: str, workload: str, tolerances: dict[str, object], manifest_path: str
+    path: str, rules: dict[str, object]
 ) -> tuple[dict[str, object] | None, str]:
-    base = path.split("[", 1)[0]
-    key = {
-        "fval": "fval_abs",
-        "edm": "edm_abs",
-        "params": "param_abs",
-        "errors": "error_abs",
-        "covariance": "cov_abs",
-        "minos.lower": "minos_abs",
-        "minos.upper": "minos_abs",
-        "nfcn": "nfcn_rel_warn",
-    }.get(base)
-    value = tolerances.get(key) if key is not None else None
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
+    """Look up the rule of one output; array entries share the rule of their array."""
+    key = path.split("[", 1)[0]
+    if key not in rules:
         return None, "no tolerance in the manifest; distance reported only"
-    if not math.isfinite(value) or value < 0:
-        raise ValueError(f"Invalid tolerance for {workload}.{path}")
-    reason = f"tolerance of workload {workload} in {manifest_path}"
-    result: dict[str, object] = {
-        "atol": float(value) if key != "nfcn_rel_warn" else 0.0,
-        "rtol": float(value) if key == "nfcn_rel_warn" else 0.0,
-        "precision": "integer" if key == "nfcn_rel_warn" else "f64",
-        "signed_zero": "strict",
-        "reason": reason,
-    }
-    if key == "nfcn_rel_warn" and "nfcn_rel_waiver" in tolerances:
-        result["waiver"] = tolerances["nfcn_rel_waiver"]
+    rule = object_dict(rules[key])
+    kind, reason = rule.get("kind"), rule.get("reason")
+    if (
+        kind not in ("exact", "measured")
+        or not isinstance(reason, str)
+        or not reason.strip()
+    ):
+        raise ValueError(f"Rule of {path} needs a kind and a reason")
+    result: dict[str, object] = {"kind": kind, "atol": 0.0, "rtol": 0.0}
+    for name in ("atol", "rtol", "bound"):
+        if name not in rule:
+            continue
+        value = rule[name]
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not 0 <= value < math.inf
+        ):
+            raise ValueError(f"Invalid {name} for {path}")
+        if kind == "exact" and (name == "bound" or value):
+            raise ValueError(f"Exact rule of {path} cannot set {name}")
+        result[name] = float(value)
+    if kind == "measured" and not {"atol", "rtol", "bound"} & rule.keys():
+        raise ValueError(f"Measured rule of {path} needs a limit")
+    if "bound" in rule and {"atol", "rtol"} & rule.keys():
+        raise ValueError(f"Rule of {path} mixes bound with atol or rtol")
+    result["signed_zero"] = "strict"
+    result["reason"] = reason
     return result, reason
 
 
@@ -132,6 +138,7 @@ class FieldResult:
     int_mismatch: int = 0
     structure: list[dict[str, str]] = field(default_factory=list)
     first_failures: list[dict[str, object]] = field(default_factory=list)
+    divergence: dict[str, object] | None = None
 
     def as_json(self) -> dict[str, object]:
         return {
@@ -153,6 +160,7 @@ class FieldResult:
             "int_mismatch": self.int_mismatch,
             "structure": self.structure,
             "first_failures": self.first_failures,
+            "divergence": self.divergence,
         }
 
 
@@ -164,7 +172,10 @@ def display_number(value: Number) -> Number | str:
 
 
 def compare_number(result: FieldResult, reference: Number, candidate: Number) -> None:
-    """Require exact integers, booleans, zero signs, and nonfinite classes independently of numeric tolerances."""
+    """Require exact integers, booleans, zero signs, and nonfinite classes independently of numeric tolerances.
+
+    A bound rule compares each side with the bound instead of with the other side.
+    """
     result.count = 1
     a, b = float(reference), float(candidate)
     result.max_ulp = (
@@ -196,8 +207,14 @@ def compare_number(result: FieldResult, reference: Number, candidate: Number) ->
             result.worst_abs_index = result.path
         failed |= a == b == 0.0 and bool(result.sign_mismatch)
         if not exact and result.tolerance is not None:
-            atol = cast("float", result.tolerance["atol"])
-            failed |= error > atol
+            if "bound" not in result.tolerance:
+                atol = cast("float", result.tolerance["atol"])
+                rtol = cast("float", result.tolerance["rtol"])
+                failed |= error > max(atol, rtol * scale)
+    # A bound holds for each value, also for integers and nonfinite values.
+    if result.tolerance is not None and "bound" in result.tolerance:
+        bound = cast("float", result.tolerance["bound"])
+        failed |= not (0 <= a <= bound and 0 <= b <= bound)
     if failed:
         reason = (
             "integer or boolean mismatch"
@@ -206,7 +223,7 @@ def compare_number(result: FieldResult, reference: Number, candidate: Number) ->
             if result.nonfinite_mismatch
             else "signed zero mismatch"
             if a == b == 0.0 and result.sign_mismatch
-            else "absolute tolerance exceeded"
+            else "tolerance exceeded"
         )
         result.first_failures.append(
             {
@@ -218,12 +235,29 @@ def compare_number(result: FieldResult, reference: Number, candidate: Number) ->
         )
 
 
+def apply_divergence(result: FieldResult, divergence: dict[str, object]) -> None:
+    """Count a registered difference as expected only while both values are the registered ones."""
+    expected = (divergence.get("reference"), divergence.get("candidate"))
+    observed = [
+        (failure.get("reference"), failure.get("candidate"))
+        for failure in result.first_failures
+    ]
+    # repr keeps the sign of a zero, which == drops.
+    if not result.structure and repr(observed) == repr([expected]):
+        result.first_failures = []
+        result.divergence = divergence
+    else:
+        result.first_failures.append(
+            {"index": result.path, "reason": "registered divergence not observed"}
+        )
+
+
 def compare_workload(
     workload: str,
     reference: object,
     candidate: object,
-    tolerances: dict[str, object],
-    manifest_path: str = "verification/workloads/root_minuit2_v6_36_08.json",
+    rules: dict[str, object],
+    divergences: dict[str, object] | None = None,
 ) -> list[FieldResult]:
     left, left_nodes = flatten(reference)
     right, right_nodes = flatten(candidate)
@@ -234,7 +268,7 @@ def compare_workload(
     }
     results: list[FieldResult] = []
     for path in sorted(left.keys() | right.keys() | changed):
-        tolerance, reason = tolerance_for(path, workload, tolerances, manifest_path)
+        tolerance, reason = tolerance_for(path, rules)
         result = FieldResult(f"{workload}.{path}", workload, path, tolerance, reason)
         if path in changed:
             mismatch = {
@@ -249,6 +283,11 @@ def compare_workload(
         if path in left and path in right:
             compare_number(result, left[path], right[path])
         results.append(result)
+    for path, divergence in (divergences or {}).items():
+        matches = [result for result in results if result.path == path]
+        if not matches:
+            raise ValueError(f"Divergence of unknown output: {workload}.{path}")
+        apply_divergence(matches[0], object_dict(divergence))
     return results
 
 
@@ -260,7 +299,11 @@ def fingerprint(path: Path) -> dict[str, str]:
 
 
 def summary(results: list[FieldResult]) -> dict[str, object]:
+    kinds = [(result.tolerance or {}).get("kind") for result in results]
     return {
+        "tolerances_exact": kinds.count("exact"),
+        "tolerances_measured": kinds.count("measured"),
+        "divergences": sum(result.divergence is not None for result in results),
         "fields": len(results),
         "fields_failed": sum(bool(result.first_failures) for result in results),
         "values": sum(result.count for result in results),
@@ -278,35 +321,56 @@ def summary(results: list[FieldResult]) -> dict[str, object]:
     }
 
 
-def build_report(ref_dir: Path, rust_dir: Path, manifest: Path) -> dict[str, object]:
-    spec = read_object(manifest)
+def workload_id(workload: dict[str, object]) -> str:
+    """The id names files, so it cannot hold path components."""
+    name = workload.get("id")
+    if not isinstance(name, str) or not name or Path(name).name != name:
+        raise ValueError("Expected a workload id without path components")
+    return name
+
+
+def workload_entries(spec: dict[str, object]) -> list[object]:
     entries = spec.get("workloads")
     if not isinstance(entries, list) or not entries:
         raise ValueError("Expected a nonempty workload list")
+    return cast("list[object]", entries)
+
+
+def build_report(ref_dir: Path, rust_dir: Path, manifest: Path) -> dict[str, object]:
+    spec = read_object(manifest)
+    entries = workload_entries(spec)
     reference_inputs: list[dict[str, str]] = []
     candidate_inputs: list[dict[str, str]] = []
     workloads: list[dict[str, object]] = []
     results: list[FieldResult] = []
     seen: set[str] = set()
-    manifest_path = manifest.resolve().relative_to(ROOT).as_posix()
-    for entry in cast("list[object]", entries):
+    named_rules = object_dict(spec.get("parity_rules", {}))
+    for entry in entries:
         workload = object_dict(entry)
-        name = workload.get("id")
-        if not isinstance(name, str) or not name or Path(name).name != name:
-            raise ValueError("Expected a workload id without path components")
+        name = workload_id(workload)
         if name in seen:
             raise ValueError(f"Duplicate workload: {name}")
         seen.add(name)
         ref_path, rust_path = ref_dir / f"{name}.json", rust_dir / f"{name}.json"
         reference_inputs.append(fingerprint(ref_path))
         candidate_inputs.append(fingerprint(rust_path))
+        rules: dict[str, object] = {}
+        for output, rule in object_dict(workload.get("parity", {})).items():
+            if rule not in named_rules:
+                raise ValueError(f"Unknown rule of {name}.{output}: {rule}")
+            rules[output] = named_rules[cast("str", rule)]
         fields = compare_workload(
             name,
             read_object(ref_path),
             read_object(rust_path),
-            object_dict(workload.get("tolerances", {})),
-            manifest_path,
+            rules,
+            object_dict(workload.get("divergences", {})),
         )
+        for result in fields:
+            if result.tolerance is None:
+                result.first_failures.append(
+                    {"index": result.path, "reason": "no tolerance rule"}
+                )
         results.extend(fields)
         workloads.append(
             {
@@ -331,16 +395,64 @@ def build_report(ref_dir: Path, rust_dir: Path, manifest: Path) -> dict[str, obj
     }
 
 
+def build_spread(manifest: Path) -> dict[str, object]:
+    """Measure how far ROOT moves between its two builds, per workload and output."""
+    spec = read_object(manifest)
+    config = object_dict(spec["root_spread"])
+    first = ROOT / cast("str", config["reference_dir"])
+    second = ROOT / cast("str", config["second_dir"])
+    workloads: dict[str, dict[str, dict[str, float]]] = {}
+    for entry in workload_entries(spec):
+        name = workload_id(object_dict(entry))
+        outputs: dict[str, dict[str, float]] = {}
+        for result in compare_workload(
+            name,
+            read_object(first / f"{name}.json"),
+            read_object(second / f"{name}.json"),
+            {},
+        ):
+            if (
+                result.structure
+                or result.first_failures
+                or result.max_abs_err is None
+                or result.max_rel_err is None
+            ):
+                raise ValueError(
+                    f"The two ROOT builds disagree in shape or exactly: {result.name}"
+                )
+            worst = outputs.setdefault(
+                result.path.split("[", 1)[0], {"abs": 0.0, "rel": 0.0}
+            )
+            worst["abs"] = max(worst["abs"], float(result.max_abs_err))
+            worst["rel"] = max(worst["rel"], result.max_rel_err)
+        workloads[name] = outputs
+    return {"builds": config["builds"], "workloads": workloads}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    _ = parser.add_argument("--ref-dir", type=Path, required=True)
-    _ = parser.add_argument("--rust-dir", type=Path, required=True)
+    _ = parser.add_argument("--ref-dir", type=Path)
+    _ = parser.add_argument("--rust-dir", type=Path)
     _ = parser.add_argument("--workloads", type=Path, default=MANIFEST)
     _ = parser.add_argument(
         "--report", type=Path, default=ROOT / "parity/parity_ulp.json"
     )
+    _ = parser.add_argument(
+        "--write-spread",
+        action="store_true",
+        help="rewrite the ROOT spread file from the two reference folders and exit",
+    )
     args = parser.parse_args(argv)
+    write_spread = cast("bool", args.write_spread)
+    if not write_spread and (args.ref_dir is None or args.rust_dir is None):
+        parser.error("--ref-dir and --rust-dir are required")
     try:
+        if write_spread:
+            manifest = cast("Path", args.workloads)
+            spec = read_object(manifest)
+            path = ROOT / cast("str", object_dict(spec["root_spread"])["file"])
+            _ = path.write_text(json.dumps(build_spread(manifest), indent=2) + "\n")
+            return 0
         report = build_report(
             cast("Path", args.ref_dir),
             cast("Path", args.rust_dir),
@@ -349,7 +461,7 @@ def main(argv: list[str] | None = None) -> int:
         report_path = cast("Path", args.report)
         report_path.parent.mkdir(parents=True, exist_ok=True)
         _ = report_path.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
-    except (OSError, TypeError, ValueError, OverflowError) as error:
+    except (KeyError, OSError, TypeError, ValueError, OverflowError) as error:
         print(f"parity: {error}", file=sys.stderr)
         return 2
     print(json.dumps(report["summary"]))

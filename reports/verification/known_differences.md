@@ -2,34 +2,6 @@
 
 This ledger records currently observed differences from differential verification runs.
 
-## D-001: Waived NFCN divergence on quadratic fixed-parameter workloads
-
-- Workloads:
-  - `quadratic3_fixx_migrad`
-  - `quadratic3_fixx_hesse`
-- Classification: `algorithmic/path-efficiency`
-- Severity: `low` (correctness metrics pass; NFCN-only waiver)
-- Expected: `yes`
-- Evidence:
-  - `reports/verification/diff_summary.md`
-  - `reports/verification/diff_results.csv`
-  - `verification/workloads/root_minuit2_v6_36_08.json` (`nfcn_rel_waiver` on the two workloads only)
-- ROOT v6-36-08 source cited:
-  - `third_party/root_ref/math/minuit2/src/MnSeedGenerator.cxx`: numerical seed generation first evaluates the starting point with `MnFcnCaller{fcn}(x)` and then calls `gc(pa)`.
-  - `third_party/root_ref/math/minuit2/src/Numerical2PGradientCalculator.cxx`: `operator()(par)` constructs an `InitialGradientCalculator` and then central-difference probes each variable parameter via `mfcnCaller(x)` at `xtf + step` and `xtf - step` for up to `GradientNCycles()` cycles.
-  - `third_party/root_ref/math/minuit2/src/InitialGradientCalculator.cxx`: the initial rough gradient itself is heuristic and does not call the FCN.
-- Details:
-  - The counter test in `tests/nfcn_accounting.rs` checks running totals on a synthetic fixed-parameter function.
-    It does not check this runner's 24-call and 34-call totals.
-  - Migrad uses 24 calls against ROOT's 29. Rust stops at EDM `1.492603e-05`; ROOT reaches `1.072811e-25`.
-  - Hesse uses 34 calls against ROOT's 39. The Rust count includes 24 Migrad calls and 10 Hesse calls.
-  - Analytical gradients now receive numerical curvature and steps before numerical Hesse, following `MnHesse.cxx:202-210`.
-  - The runner uses analytical gradients in Rust. The remaining gap includes different seed work and stopping EDM; the old counter reset does not explain it.
-  - Correctness metrics pass tolerances, including `quadratic3_fixx_migrad` parameter max abs diff `3.886512e-04` and `quadratic3_fixx_hesse` covariance max abs diff `5.869853e-10` in the current differential report.
-- Disposition: explicit per-workload waiver; no global NFCN threshold change.
-- Next step:
-  - Retain the existing manifest waivers. Isolate the remaining seed and stopping differences before further changes.
-
 ## D-003: Residual Rosenbrock covariance differences
 
 - Workloads and measured maximum absolute covariance differences:
@@ -37,12 +9,18 @@ This ledger records currently observed differences from differential verificatio
   - `rosenbrock2_minimize`: `1.771473e-09`
   - `rosenbrock2_migrad_strategy2`: `1.106493e-11`
 - Classification: `numerical/residual`
-- Severity: `low`; all covariance differences remain below the configured limit of 0.5.
+- Severity: `low`; all covariance differences are within the relative parity tolerance of 1e-7.
 - Evidence: `reports/verification/diff_results.csv` and the stored outputs in `reports/verification/raw/ref/` and `reports/verification/raw/rust/`.
 - Details: the strategy-2 seed Hesse, triangular covariance-update sum, and line-search corrections closed the former 0.13–0.18 gap.
 - Disposition: retain this entry for the measured residuals; their precise rounding source remains unisolated.
 
 ## Resolved since previous snapshot
+
+- D-001: `quadratic3_fixx_migrad` and `quadratic3_fixx_hesse` now report 29 and 39 calls, as ROOT does (formerly 24 and 34).
+  The runner's function supplies a gradient but neither g2 nor a Hessian.
+  ROOT then builds the numerical seed (`MnSeedGenerator.cxx`, `!gc.CanComputeG2()`), 7 calls here.
+  minuit2-rs used a step-size estimate of g2 and 1 call, so Migrad stopped at a different point (EDM 1.5e-5).
+  `fval` and `params` now equal ROOT's stored values; `tests/nfcn_accounting.rs` checks the counts 7, 29 and 39.
 
 - Upper-limited Migrad now follows ROOT's negative-curvature seed step at a zero gradient.
   `NegativeG2LineSearch.cxx:80-83` uses the signed gradient step when curvature is negative.
@@ -89,11 +67,37 @@ This ledger records currently observed differences from differential verificatio
   The stored start, direction, and directional derivative reproduce lambda `10.39095385821868` and fval `-2191.6554284992781`.
   Both records use the existing reference Minuit2 library.
 
-## Strict ULP report
+## Parity report
 
-The report covers 15 workloads; all three added workloads pass.
-Four strict mismatches also appear in the previous report, which covered 12 workloads.
-The fixed-parameter call counts are ROOT/Rust `29/24` and `39/34`, within their existing manifest warning thresholds.
-The other two mismatches are covariance entries `0` versus `-0.0` in `quadratic2_no_g2_migrad`.
-The report requires exact integer equality and matching zero signs independently of numerical tolerances.
-The differential comparison passes all 15 workloads; the strict ULP command still exits with status 1.
+`parity/parity_ulp.json` covers 15 workloads and 218 fields: 80 under exact rules, 138 under measured tolerances.
+No field is a registered divergence and none fails.
+To write the report:
+
+```bash
+python3 -I scripts/parity_ulp.py --ref-dir reports/verification/raw/ref \
+  --rust-dir reports/verification/raw/rust --report parity/parity_ulp.json
+```
+
+Each rule and its reason is in `verification/workloads/root_minuit2_v6_36_08.json`.
+`verification/workloads/root_spread.json` records how far ROOT moves between two builds of the same source: one without and one with fused multiply-add (`-march=native`).
+The outputs of the second build are in `raw/ref_native/`. To rebuild it:
+
+```bash
+(
+set -e  # stop at the first failure, before the spread file is rewritten
+ROOT_OPT_FLAGS="-O3 -march=native -DNDEBUG" CXX=g++ \
+  ROOT_BUILD_DIR=third_party/root_ref_build/native/minuit2 \
+  RUNNER_BUILD_DIR=third_party/root_ref_build/native/ref_runner \
+  scripts/build_root_reference_runner.sh v6-36-08
+tmp=$(mktemp)
+for f in reports/verification/raw/ref/*.json; do
+  w=$(basename "$f" .json)
+  third_party/root_ref_build/native/ref_runner/ref_runner --workload "$w" > "$tmp"
+  mv "$tmp" "reports/verification/raw/ref_native/$w.json"
+done
+python3 scripts/parity_ulp.py --write-spread
+)
+```
+
+`quadratic2_no_g2_migrad` now gives `+0.0` off the covariance diagonal, as ROOT does.
+The 2 x 2 inverse of `nalgebra` returned `-0.0` there.

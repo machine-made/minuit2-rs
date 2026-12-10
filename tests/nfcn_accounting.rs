@@ -163,9 +163,14 @@ fn fixed_parameter_hesse_reports_user_calls() {
         .tolerance(0.1)
         .minimize_grad(&f);
     assert_eq!(minimum.nfcn(), f.0.get());
+    // ROOT v6-36-08 reports 29 calls here. The function has neither g2 nor a
+    // Hessian, so the seed uses numerical probes (7 calls), as ROOT does.
+    assert_eq!(minimum.seed().nfcn(), 7);
+    assert_eq!(minimum.nfcn(), 29);
     let minimum = MnHesse::new().calculate(&f, &minimum);
     assert!(minimum.is_valid());
     assert_eq!(minimum.nfcn(), f.0.get());
+    assert_eq!(minimum.nfcn(), 39);
 }
 
 #[test]
