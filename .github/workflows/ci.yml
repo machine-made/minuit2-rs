@@ -313,9 +313,11 @@ jobs:
       - name: Run fuzz tests
         run: |
           set -euo pipefail
-          cargo +nightly fuzz list | while IFS= read -r target; do
+          targets=$(cargo +nightly fuzz list)
+          test -n "$targets"
+          while IFS= read -r target; do
             cargo +nightly fuzz run "$target" -- -max_total_time=60
-          done
+          done <<< "$targets"
 
   semver:
     name: SemVer check (cargo-semver-checks)

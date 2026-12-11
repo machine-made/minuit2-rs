@@ -134,6 +134,8 @@ fuzz_target!(|input: FuzzInput| {
     }
 
     // Fixed state should match expected
+    assert_eq!(param.number(), 0);
+    assert_eq!(param.name(), input.name);
     assert_eq!(param.is_fixed(), expected_fixed);
     assert_eq!(param.is_const(), expected_const);
 
