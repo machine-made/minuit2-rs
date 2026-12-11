@@ -21,6 +21,7 @@ include = [
     "/src/**/*.rs",
     "/benches/benchmarks.rs",
     "/examples/**/main.rs",
+    "/examples/data/nist/*.dat",
     "/README.md",
     "/CHANGELOG.md",
     "/LICENSE",

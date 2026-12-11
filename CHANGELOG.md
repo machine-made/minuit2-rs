@@ -3,11 +3,8 @@
 ## Unreleased
 
 - Fixed With an analytical gradient but neither g2 nor a Hessian, Migrad now builds ROOT's numerical seed. Results and call counts change; the fixed-parameter quadratic takes 29 calls, as ROOT does, where it took 24
-- Fixed The MINOS crossing search set its tolerance to 0.01. The search returned the first fit inside that tolerance. The lower and upper errors of `quadratic2_minos_p1` matched ROOT.
+- Fixed The MINOS crossing search set its tolerance to 0.01. The search returned the first fit inside that tolerance. The lower and upper errors of `quadratic2_minos_p1` matched ROOT
 - Fixed Zero off-diagonal covariance entries from an analytical Hessian are now `+0.0`, as in ROOT, where they were `-0.0`
-- Changed The parity report compares each output under an exact or a measured rule, each with a reason. Measured tolerances come from the spread between two builds of ROOT. For four `edm` fields, the rule checks each side against the stopping bound instead of comparing their difference
-- Improved Every public item now has a doc comment. Compiling examples cover every public Rust type and algorithm entry point. Missing docs are denied
-
 - Fixed Migrad with upper limits now ends where ROOT ends, at (1.3014331554, -2.0490160374) in 61 calls, where it took 43. The seed uses ROOT's signed step at negative curvature, and the sine transform keeps the sign of its derivative. The comparison covers three more limited workloads
 - Fixed Simplex now reports ROOT's errors and no covariance, where it reported a unit-scale covariance. On the `quadratic2` Simplex fit, both errors were 1.414 and are now 0.447 and 0.402
 - Fixed Numerical gradient steps now keep ROOT's curvature floor, and Hesse gradient refinement follows ROOT's steps and stopping rule. Call counts and some covariance digits change
@@ -25,10 +22,13 @@
 - Fixed Maximum Rosenbrock covariance differences from ROOT are 1.8e-9 for strategy 1 and 1.1e-11 for strategy 2, down from 0.0981 and 0.0491 in 0.5.5
 - Fixed Numerical results remain within their tolerances for all twelve reference workloads, and no workload warns about call counts. Full parameters, errors, covariance, and smaller changes on the other workloads are recorded in [reports/verification/](reports/verification/)
 - Fixed The errors of parameters with limits now follow ROOT, which averages the two one-sided changes of the external value. The covariance was already equal to ROOT's. On the three limited `quadratic2` test fits, five of the six errors are smaller than before and one is larger
+- Improved Every public item now has a doc comment. Compiling examples cover every public Rust type and algorithm entry point. Missing docs are denied
+- Changed The crate forbids unsafe code at the module level, and CI runs cargo-mutants, cargo-fuzz and cargo-semver-checks. Mutation testing shards the library across eight jobs. The library's runtime behavior does not change
 - Changed The minimum supported Rust version is 1.86, the oldest version that compiles the crate. Releases up to 0.5.5 did not build on 1.85 either
 - Changed Machine precision now matches ROOT: `eps` is four times `f64::EPSILON`, and `eps2` is twice its square root. `MnMachinePrecision::compute_precision` returns the same precision as `new()`
 - Changed Migrad traces start with one seed record at `iter: 0`. Accepted iterations start at 1 and keep increasing across continuation passes. Analytical trace call counts add subsequent evaluations to the stored seed count, so they cannot jump backward. Analytical seed calls now also appear in the reported minimum count
 - Changed The comparison report in `reports/compare/` is regenerated. Its Rosenbrock covariance error with a user gradient is now 0.0399, against 0.0382 for iminuit and 0.662 before the Hesse changes
+- Changed The parity report compares each output under an exact or a measured rule, each with a reason. Measured tolerances come from the spread between two builds of ROOT. For four `edm` fields, the rule checks each side against the stopping bound instead of comparing their difference
 
 ## 0.5.5
 
@@ -54,7 +54,7 @@
 
 ## 0.5.2
 
-- Fixed Migrad now performs ROOT's Hesse-verified convergence check (strategy ≥ 2, or strategy 1 with `dcovar > 0.05`) and continues minimization from the Hesse state with an enlarged call budget when Hesse raises EDM above tolerance, mirroring `VariableMetricBuilder.cxx`. The NIST Hahn1 dataset now reaches the certified solution from the standard starting values with plain strategy-1 Migrad — previously it returned `valid=False` (`above_max_edm`). Includes MnHesse parity fixes (cross-term `yy` caching, sag-failure failed state), a NaN/negative-EDM guard in the inner loop, and correct call-limit reporting for fits that converge inside the extended verification budget.
+- Fixed Migrad now performs ROOT's Hesse-verified convergence check (strategy ≥ 2, or strategy 1 with `dcovar > 0.05`) and continues minimization from the Hesse state with an enlarged call budget when Hesse raises EDM above tolerance, mirroring `VariableMetricBuilder.cxx`. The NIST Hahn1 dataset now reaches the certified solution from the standard starting values with plain strategy-1 Migrad — previously it returned `valid=False` (`above_max_edm`). Includes MnHesse parity fixes (cross-term `yy` caching, sag-failure failed state), a NaN/negative-EDM guard in the inner loop, and correct call-limit reporting for fits that converge inside the extended verification budget
 
 ## 0.5.1
 

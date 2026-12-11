@@ -163,7 +163,7 @@ jobs:
           key: msrv
 
       - name: Check minimum Rust version
-        run: cargo check --all-features
+        run: cargo +${{ steps.msrv.outputs.version }} check --all-features
 
   security:
     name: Security audit
@@ -225,3 +225,119 @@ jobs:
         with:
           files: lcov.info
           fail_ci_if_error: false
+
+  mutants:
+    name: Mutation testing (cargo-mutants, shard ${{ matrix.shard }}/8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # cargo-mutants numbers shards from 0, so n shards are 0/(n-1).
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal
+
+      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266  # v2
+        with:
+          key: mutants-${{ matrix.shard }}
+
+      - name: Install cargo-mutants
+        run: cargo install cargo-mutants --locked
+
+      # The library has more than four thousand mutants, so the job is sharded
+      # into eight parallel runs. A shard takes tens of minutes; the wall clock
+      # is bounded by the slowest shard.
+      #
+      # A missed mutant and a timed-out mutant are findings, not a broken
+      # build. The repository is not at a 100 % mutation score yet, and the
+      # suite was built before mutation testing existed.
+      # cargo-mutants exit codes (src/exit_code.rs): 0 all caught, 2 missed
+      # mutants, 3 one or more tests timed out (a mutant that loops forever is
+      # still a finding). Exit 4 means the unmutated baseline is already
+      # failing, which is a real failure, as are 1, 5, 6 and 70.
+      - name: Run cargo-mutants (shard ${{ matrix.shard }}/8)
+        run: |
+          set +e
+          cargo mutants --shard ${{ matrix.shard }}/8 --features parallel,trace --timeout 30 --output mutants-out
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ] && [ "$code" -ne 2 ] && [ "$code" -ne 3 ]; then
+            echo "cargo-mutants failed with exit code $code"
+            exit "$code"
+          fi
+
+      - name: Summarize results
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json
+          import pathlib
+
+          path = pathlib.Path("mutants-out/mutants.out/outcomes.json")
+          if not path.exists():
+              print("mutants: no outcomes.json; the run did not reach the test phase")
+              raise SystemExit(0)
+
+          outcomes = json.loads(path.read_text())["outcomes"][1:]
+          caught = sum(o["summary"] == "CaughtMutant" for o in outcomes)
+          missed = sum(o["summary"] == "MissedMutant" for o in outcomes)
+          timeout = sum(o["summary"] == "Timeout" for o in outcomes)
+          other = len(outcomes) - caught - missed - timeout
+          scored = caught + missed + timeout
+          score = 100.0 * caught / scored if scored else 0.0
+          print(
+              f"mutants: caught={caught} missed={missed} timeout={timeout} "
+              f"other={other} score={score:.1f}%"
+          )
+          PY
+
+  fuzz:
+    name: Fuzz testing (cargo-fuzz)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Install Rust
+        run: rustup toolchain install nightly --profile minimal
+      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266  # v2
+        with:
+          key: fuzz
+
+      - name: Install cargo-fuzz
+        run: cargo +stable install cargo-fuzz --locked
+
+      - name: Run fuzz tests
+        run: |
+          set -euo pipefail
+          targets=$(cargo +nightly fuzz list)
+          test -n "$targets"
+          while IFS= read -r target; do
+            cargo +nightly fuzz run "$target" -- -max_total_time=60
+          done <<< "$targets"
+
+  semver:
+    name: SemVer check (cargo-semver-checks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal
+
+      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266  # v2
+        with:
+          key: semver
+
+      - name: Install cargo-semver-checks
+        run: cargo install cargo-semver-checks --locked
+      - name: Fetch SemVer baseline
+        run: git fetch origin main:refs/remotes/origin/main
+
+      - name: Run cargo-semver-checks
+        run: cargo semver-checks check-release --all-features --baseline-rev origin/main --release-type patch
