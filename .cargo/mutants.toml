@@ -10,7 +10,7 @@
 # pytest), so they are out of scope here.
 exclude_re = ["src/bin/", "src/python.rs"]
 
-# The full test suite finishes in about two seconds. These bounds are generous
-# and stop a hanging mutant from stalling the run. CI also passes `--timeout`.
+# Local runs use these bounds to stop a hanging mutant. CI overrides them with
+# `--timeout 30`.
 timeout_multiplier = 10
 minimum_test_timeout = 30

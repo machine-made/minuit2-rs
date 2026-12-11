@@ -287,7 +287,7 @@ jobs:
           missed = sum(o["summary"] == "MissedMutant" for o in outcomes)
           timeout = sum(o["summary"] == "Timeout" for o in outcomes)
           other = len(outcomes) - caught - missed - timeout
-          scored = caught + missed
+          scored = caught + missed + timeout
           score = 100.0 * caught / scored if scored else 0.0
           print(
               f"mutants: caught={caught} missed={missed} timeout={timeout} "
@@ -336,8 +336,8 @@ jobs:
 
       - name: Install cargo-semver-checks
         run: cargo install cargo-semver-checks --locked
-      - name: Ensure main branch is available
-        run: git fetch origin main:main
+      - name: Fetch SemVer baseline
+        run: git fetch origin main:refs/remotes/origin/main
 
       - name: Run cargo-semver-checks
-        run: cargo semver-checks check-release --baseline-rev main
+        run: cargo semver-checks check-release --all-features --baseline-rev origin/main --release-type patch
