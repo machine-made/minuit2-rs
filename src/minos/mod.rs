@@ -61,7 +61,12 @@ impl<'a> MnMinos<'a> {
         self
     }
 
-    /// Set tolerance for crossing convergence (default 0.1).
+    /// Set the tolerance for the nuisance-parameter refits (default 0.1).
+    ///
+    /// Each refit uses half this value as its MIGRAD tolerance. The crossing
+    /// search uses a fixed tolerance of 0.01, scaled by the error definition
+    /// for objective-value comparisons.
+    /// Values below 0.01 do not tighten the crossing search.
     #[must_use]
     pub fn with_tolerance(mut self, tol: f64) -> Self {
         self.tolerance = tol;
