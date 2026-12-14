@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed The sine transform keeps doubly bounded starts near a limit at their supplied values whenever ROOT would use the inverse sine. Exactly bounded starts still move slightly inward for derivative evaluation.
+
 - Fixed With an analytical gradient but neither g2 nor a Hessian, Migrad now builds ROOT's numerical seed. Results and call counts change; the fixed-parameter quadratic takes 29 calls, as ROOT does, where it took 24
 - Fixed The MINOS crossing search set its tolerance to 0.01. The search returned the first fit inside that tolerance. The lower and upper errors of `quadratic2_minos_p1` matched ROOT.
 - Fixed Zero off-diagonal covariance entries from an analytical Hessian are now `+0.0`, as in ROOT, where they were `-0.0`
