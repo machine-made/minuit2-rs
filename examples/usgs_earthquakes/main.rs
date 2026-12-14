@@ -164,7 +164,7 @@ fn build_cumulative_curve(mags: &[f64], m_min: f64, m_max: f64, dm: f64) -> (Vec
     (thresholds, counts)
 }
 
-fn solve_once(fcn: &GRChi2) -> bool {
+fn solve_once(fcn: &GRChi2) -> Option<usize> {
     let min = MnMigrad::new()
         .add("a", 5.0, 0.1)
         .add("b", 1.0, 0.05)
@@ -173,21 +173,18 @@ fn solve_once(fcn: &GRChi2) -> bool {
         .max_fcn(20_000)
         .minimize(fcn);
     let hesse = MnHesse::new().calculate(fcn, &min);
-    hesse.is_valid()
+    hesse.is_valid().then_some(hesse.nfcn())
 }
 
 fn bench_solve_times(fcn: &GRChi2, repeats: usize, warmups: usize) -> Result<(), String> {
     for _ in 0..warmups {
-        if !solve_once(fcn) {
-            return Err("warmup fit failed".to_string());
-        }
+        solve_once(fcn).ok_or("warmup fit failed")?;
     }
     let mut times = Vec::with_capacity(repeats);
+    let mut calls = 0;
     for _ in 0..repeats {
         let t0 = Instant::now();
-        if !solve_once(fcn) {
-            return Err("measured fit failed".to_string());
-        }
+        calls = solve_once(fcn).ok_or("measured fit failed")?;
         times.push(t0.elapsed().as_secs_f64());
     }
     let samples = times
@@ -196,6 +193,7 @@ fn bench_solve_times(fcn: &GRChi2, repeats: usize, warmups: usize) -> Result<(),
         .collect::<Vec<_>>()
         .join(",");
     println!("BENCH_TIMES_S:{samples}");
+    println!("BENCH_CALLS:{calls}");
     Ok(())
 }
 

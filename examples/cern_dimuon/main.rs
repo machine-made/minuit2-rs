@@ -306,7 +306,7 @@ fn fit_histogram(
     sigma_start: f64,
     output_path: &str,
     emit_output: bool,
-) -> Result<(Vec<f64>, Vec<f64>), String> {
+) -> Result<(Vec<f64>, Vec<f64>, usize), String> {
     let sigma: Vec<f64> = y.iter().map(|&c| c.max(1.0).sqrt()).collect();
     let max_count = y
         .iter()
@@ -383,7 +383,7 @@ fn fit_histogram(
         }
     }
 
-    Ok((p, sigma))
+    Ok((p, sigma, hesse.nfcn()))
 }
 
 fn solve_once(
@@ -391,8 +391,8 @@ fn solve_once(
     y_murun: &[f64],
     x_zmumu: &[f64],
     y_zmumu: &[f64],
-) -> Result<(), String> {
-    let _ = fit_histogram(
+) -> Result<usize, String> {
+    let (_, _, murun_calls) = fit_histogram(
         "MuRun2010B_0 (J/psi region)",
         x_murun,
         y_murun,
@@ -401,7 +401,7 @@ fn solve_once(
         OUTPUT_MURUN,
         false,
     )?;
-    let _ = fit_histogram(
+    let (_, _, zmumu_calls) = fit_histogram(
         "Zmumu (reconstructed mass)",
         x_zmumu,
         y_zmumu,
@@ -410,7 +410,7 @@ fn solve_once(
         OUTPUT_ZMUMU,
         false,
     )?;
-    Ok(())
+    Ok(murun_calls + zmumu_calls)
 }
 
 fn bench_solve_times(
@@ -425,9 +425,10 @@ fn bench_solve_times(
         solve_once(x_murun, y_murun, x_zmumu, y_zmumu)?;
     }
     let mut times = Vec::with_capacity(repeats);
+    let mut calls = 0;
     for _ in 0..repeats {
         let t0 = Instant::now();
-        solve_once(x_murun, y_murun, x_zmumu, y_zmumu)?;
+        calls = solve_once(x_murun, y_murun, x_zmumu, y_zmumu)?;
         times.push(t0.elapsed().as_secs_f64());
     }
     let samples = times
@@ -436,6 +437,7 @@ fn bench_solve_times(
         .collect::<Vec<_>>()
         .join(",");
     println!("BENCH_TIMES_S:{samples}");
+    println!("BENCH_CALLS:{calls}");
     Ok(())
 }
 

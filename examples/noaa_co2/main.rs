@@ -190,7 +190,7 @@ fn parse_noaa_csv(path: &str) -> Result<NoaaSeries, String> {
     Ok((t, y, sigma))
 }
 
-fn solve_once(fcn: &NoaaCo2Chi2, y0: f64) -> bool {
+fn solve_once(fcn: &NoaaCo2Chi2, y0: f64) -> Option<usize> {
     let min = MnMigrad::new()
         .add("a0", y0, 0.5)
         .add("a1", 2.0, 0.2)
@@ -206,7 +206,7 @@ fn solve_once(fcn: &NoaaCo2Chi2, y0: f64) -> bool {
         .minimize(fcn);
 
     let hesse = MnHesse::new().calculate(fcn, &min);
-    hesse.is_valid()
+    hesse.is_valid().then_some(hesse.nfcn())
 }
 
 fn bench_solve_times(
@@ -216,16 +216,13 @@ fn bench_solve_times(
     warmups: usize,
 ) -> Result<(), String> {
     for _ in 0..warmups {
-        if !solve_once(fcn, y0) {
-            return Err("warmup fit failed".to_string());
-        }
+        solve_once(fcn, y0).ok_or("warmup fit failed")?;
     }
     let mut times = Vec::with_capacity(repeats);
+    let mut calls = 0;
     for _ in 0..repeats {
         let t0 = Instant::now();
-        if !solve_once(fcn, y0) {
-            return Err("measured fit failed".to_string());
-        }
+        calls = solve_once(fcn, y0).ok_or("measured fit failed")?;
         times.push(t0.elapsed().as_secs_f64());
     }
     let samples = times
@@ -234,6 +231,7 @@ fn bench_solve_times(
         .collect::<Vec<_>>()
         .join(",");
     println!("BENCH_TIMES_S:{samples}");
+    println!("BENCH_CALLS:{calls}");
     Ok(())
 }
 

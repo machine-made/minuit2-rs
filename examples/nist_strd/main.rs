@@ -8,6 +8,7 @@
 //! Run:
 //!   `cargo run --example nist_strd`
 
+use std::cell::Cell;
 use std::fs::{File, create_dir_all};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -131,6 +132,22 @@ impl FCN for LeastSquaresFCN {
 
     fn error_def(&self) -> f64 {
         1.0
+    }
+}
+
+struct CountingFCN<'a> {
+    inner: &'a LeastSquaresFCN,
+    calls: Cell<usize>,
+}
+
+impl FCN for CountingFCN<'_> {
+    fn value(&self, p: &[f64]) -> f64 {
+        self.calls.set(self.calls.get() + 1);
+        self.inner.value(p)
+    }
+
+    fn error_def(&self) -> f64 {
+        self.inner.error_def()
     }
 }
 
@@ -333,19 +350,13 @@ fn model_rat43(p: &[f64], x: f64) -> f64 {
     p[0] / base.powf(1.0 / p[3])
 }
 
-fn fit_dataset(
+fn fit_dataset_inner<F: FCN>(
+    fcn: &F,
     ds: &NistDataset,
-    model: fn(&[f64], f64) -> f64,
     starts: &[f64],
     limit_b4_positive: bool,
     use_minimize: bool,
 ) -> Result<(Vec<f64>, Vec<f64>, f64, usize), String> {
-    let fcn = LeastSquaresFCN {
-        x: ds.x.clone(),
-        y: ds.y.clone(),
-        model,
-    };
-
     let min = if use_minimize {
         let mut minimize = MnMinimize::new();
         for (i, start) in starts.iter().enumerate() {
@@ -361,7 +372,7 @@ fn fit_dataset(
             .with_strategy(2)
             .tolerance(0.001)
             .max_fcn(600_000)
-            .minimize(&fcn)
+            .minimize(fcn)
     } else {
         let mut migrad = MnMigrad::new();
         for (i, start) in starts.iter().enumerate() {
@@ -377,9 +388,9 @@ fn fit_dataset(
             .with_strategy(2)
             .tolerance(0.01)
             .max_fcn(300_000)
-            .minimize(&fcn)
+            .minimize(fcn)
     };
-    let hesse = MnHesse::new().calculate(&fcn, &min);
+    let hesse = MnHesse::new().calculate(fcn, &min);
 
     let mut errors = Vec::new();
     for i in 0..starts.len() {
@@ -394,11 +405,40 @@ fn fit_dataset(
     Ok((hesse.params(), errors, hesse.fval(), hesse.nfcn()))
 }
 
+fn fit_dataset(
+    ds: &NistDataset,
+    model: fn(&[f64], f64) -> f64,
+    starts: &[f64],
+    limit_b4_positive: bool,
+    use_minimize: bool,
+    count_calls: bool,
+    total_calls: &mut usize,
+) -> Result<(Vec<f64>, Vec<f64>, f64, usize), String> {
+    let fcn = LeastSquaresFCN {
+        x: ds.x.clone(),
+        y: ds.y.clone(),
+        model,
+    };
+    if count_calls {
+        let counted = CountingFCN {
+            inner: &fcn,
+            calls: Cell::new(0),
+        };
+        let result = fit_dataset_inner(&counted, ds, starts, limit_b4_positive, use_minimize);
+        *total_calls += counted.calls.get();
+        result
+    } else {
+        fit_dataset_inner(&fcn, ds, starts, limit_b4_positive, use_minimize)
+    }
+}
+
 fn fit_dataset_best(
     ds: &NistDataset,
     model: fn(&[f64], f64) -> f64,
     limit_b4_positive: bool,
-) -> Result<(Vec<f64>, Vec<f64>, f64, usize), String> {
+    count_calls: bool,
+) -> Result<(Vec<f64>, Vec<f64>, f64, usize, usize), String> {
+    let mut total_calls = 0;
     let mut starts: Vec<Vec<f64>> = vec![ds.start1.clone(), ds.start2.clone()];
     if ds.name.eq_ignore_ascii_case("Hahn1") {
         let mid: Vec<f64> = ds
@@ -428,9 +468,15 @@ fn fit_dataset_best(
         for s in &starts {
             let s_scaled = hahn_to_scaled(s);
             for use_minimize in [false, true] {
-                if let Ok((q, qerr, rss, nfcn)) =
-                    fit_dataset(ds, model_hahn1_scaled, &s_scaled, false, use_minimize)
-                {
+                if let Ok((q, qerr, rss, nfcn)) = fit_dataset(
+                    ds,
+                    model_hahn1_scaled,
+                    &s_scaled,
+                    false,
+                    use_minimize,
+                    count_calls,
+                    &mut total_calls,
+                ) {
                     let candidate = (hahn_from_scaled(&q), hahn_err_from_scaled(&qerr), rss, nfcn);
                     match &best {
                         None => best = Some(candidate),
@@ -440,13 +486,23 @@ fn fit_dataset_best(
                 }
             }
         }
-        return best.ok_or_else(|| format!("{}: no successful fit found", ds.name));
+        return best
+            .map(|(p, e, f, n)| (p, e, f, n, total_calls))
+            .ok_or_else(|| format!("{}: no successful fit found", ds.name));
     }
 
     let mut best: Option<(Vec<f64>, Vec<f64>, f64, usize)> = None;
     for s in &starts {
         for use_minimize in [false, true] {
-            if let Ok(candidate) = fit_dataset(ds, model, s, limit_b4_positive, use_minimize) {
+            if let Ok(candidate) = fit_dataset(
+                ds,
+                model,
+                s,
+                limit_b4_positive,
+                use_minimize,
+                count_calls,
+                &mut total_calls,
+            ) {
                 match &best {
                     None => best = Some(candidate),
                     Some(current) if candidate.2 < current.2 => best = Some(candidate),
@@ -455,7 +511,8 @@ fn fit_dataset_best(
             }
         }
     }
-    best.ok_or_else(|| format!("{}: no successful fit found", ds.name))
+    best.map(|(p, e, f, n)| (p, e, f, n, total_calls))
+        .ok_or_else(|| format!("{}: no successful fit found", ds.name))
 }
 
 fn write_curve(
@@ -588,12 +645,19 @@ fn append_summary_csv(
     Ok(())
 }
 
-fn solve_once(misra: &NistDataset, hahn: &NistDataset, rat43: &NistDataset) -> Result<(), String> {
-    let (_misra_p, _misra_e, _misra_rss, _misra_nfcn) =
-        fit_dataset_best(misra, model_misra1a, false)?;
-    let (_hahn_p, _hahn_e, _hahn_rss, _hahn_nfcn) = fit_dataset_best(hahn, model_hahn1, false)?;
-    let (_rat_p, _rat_e, _rat_rss, _rat_nfcn) = fit_dataset_best(rat43, model_rat43, true)?;
-    Ok(())
+fn solve_once(
+    misra: &NistDataset,
+    hahn: &NistDataset,
+    rat43: &NistDataset,
+    count_calls: bool,
+) -> Result<usize, String> {
+    let (_misra_p, _misra_e, _misra_rss, _misra_nfcn, misra_calls) =
+        fit_dataset_best(misra, model_misra1a, false, count_calls)?;
+    let (_hahn_p, _hahn_e, _hahn_rss, _hahn_nfcn, hahn_calls) =
+        fit_dataset_best(hahn, model_hahn1, false, count_calls)?;
+    let (_rat_p, _rat_e, _rat_rss, _rat_nfcn, rat_calls) =
+        fit_dataset_best(rat43, model_rat43, true, count_calls)?;
+    Ok(misra_calls + hahn_calls + rat_calls)
 }
 
 fn bench_solve_times(
@@ -604,20 +668,22 @@ fn bench_solve_times(
     warmups: usize,
 ) -> Result<(), String> {
     for _ in 0..warmups {
-        solve_once(misra, hahn, rat43)?;
+        solve_once(misra, hahn, rat43, false)?;
     }
     let mut times = Vec::with_capacity(repeats);
     for _ in 0..repeats {
         let t0 = Instant::now();
-        solve_once(misra, hahn, rat43)?;
+        solve_once(misra, hahn, rat43, false)?;
         times.push(t0.elapsed().as_secs_f64());
     }
+    let calls = solve_once(misra, hahn, rat43, true)?;
     let samples = times
         .iter()
         .map(|v| format!("{v:.9}"))
         .collect::<Vec<_>>()
         .join(",");
     println!("BENCH_TIMES_S:{samples}");
+    println!("BENCH_CALLS:{calls}");
     Ok(())
 }
 
@@ -637,9 +703,11 @@ fn main() -> Result<(), String> {
         return bench_solve_times(&misra, &hahn, &rat43, cli.bench_repeats, cli.bench_warmups);
     }
 
-    let (misra_p, misra_e, misra_rss, misra_nfcn) = fit_dataset_best(&misra, model_misra1a, false)?;
-    let (hahn_p, hahn_e, hahn_rss, hahn_nfcn) = fit_dataset_best(&hahn, model_hahn1, false)?;
-    let (rat_p, rat_e, rat_rss, rat_nfcn) = fit_dataset_best(&rat43, model_rat43, true)?;
+    let (misra_p, misra_e, misra_rss, misra_nfcn, _) =
+        fit_dataset_best(&misra, model_misra1a, false, false)?;
+    let (hahn_p, hahn_e, hahn_rss, hahn_nfcn, _) =
+        fit_dataset_best(&hahn, model_hahn1, false, false)?;
+    let (rat_p, rat_e, rat_rss, rat_nfcn, _) = fit_dataset_best(&rat43, model_rat43, true, false)?;
 
     if cli.mode == RunMode::SolveOnly {
         return Ok(());

@@ -98,9 +98,11 @@ struct LeastSquaresFCN final : public FCNBase {
    std::vector<double> x;
    std::vector<double> y;
    ModelFn model;
+   mutable std::size_t calls = 0;
 
    double operator()(std::vector<double> const &p) const override
    {
+      ++calls;
       double rss = 0.0;
       for (std::size_t i = 0; i < x.size(); ++i) {
          double pred = model(p, x[i]);
@@ -430,7 +432,8 @@ FunctionMinimum run_migrad(FCNBase const &fcn, MnUserParameters const &upars, un
    return migrad(maxfcn, tolerance);
 }
 
-template <typename SolveFn> bool bench_solve_times(SolveFn &&solve_once, int repeats, int warmups)
+template <typename SolveFn>
+bool bench_solve_times(SolveFn &&solve_once, int repeats, int warmups, std::size_t &calls)
 {
    for (int i = 0; i < warmups; ++i) {
       if (!solve_once()) {
@@ -459,6 +462,7 @@ template <typename SolveFn> bool bench_solve_times(SolveFn &&solve_once, int rep
       oss << times[i];
    }
    std::cout << "BENCH_TIMES_S:" << oss.str() << "\n";
+   std::cout << "BENCH_CALLS:" << calls << "\n";
    return true;
 }
 
@@ -483,22 +487,24 @@ bool run_case_noaa(RunMode mode, int bench_repeats, int bench_warmups)
    u.Add("c2", 0.0, 0.1);
    u.Add("d1", 0.0, 0.01);
 
+   std::size_t calls = 0;
    auto solve_once = [&]() -> bool {
       auto min = run_migrad(fcn, u, 100000, 0.05);
       MnHesse hesse;
       hesse(fcn, min);
+      calls = static_cast<std::size_t>(min.NFcn());
       return min.IsValid();
    };
 
    if (bench_repeats > 0) {
-      return bench_solve_times(solve_once, bench_repeats, bench_warmups);
+      return bench_solve_times(solve_once, bench_repeats, bench_warmups, calls);
    }
    return solve_once();
 }
 
 std::tuple<std::vector<double>, double>
 fit_nist_dataset_with_starts(NistDataset const &ds, LeastSquaresFCN::ModelFn const &model, bool b4_positive,
-                             std::vector<std::vector<double>> const &starts)
+                             std::vector<std::vector<double>> const &starts, std::size_t &calls)
 {
    LeastSquaresFCN fcn;
    fcn.x = ds.x;
@@ -515,10 +521,12 @@ fit_nist_dataset_with_starts(NistDataset const &ds, LeastSquaresFCN::ModelFn con
       if (b4_positive && start.size() > 3) {
          u.SetLowerLimit(3, 1e-6);
       }
+      std::size_t const before = fcn.calls;
       FunctionMinimum min = use_minimize ? ROOT::Minuit2::MnMinimize(fcn, u, MnStrategy(2))(600000, 0.001)
                                          : run_migrad(fcn, u, 300000, 0.01);
       MnHesse hesse;
       hesse(fcn, min);
+      calls += fcn.calls - before;
       return std::make_tuple(min.UserState().Params(), min.Fval());
    };
 
@@ -540,13 +548,14 @@ fit_nist_dataset_with_starts(NistDataset const &ds, LeastSquaresFCN::ModelFn con
 }
 
 std::tuple<std::vector<double>, double> fit_nist_dataset(NistDataset const &ds, LeastSquaresFCN::ModelFn const &model,
-                                                          bool b4_positive)
+                                                          bool b4_positive, std::size_t &calls)
 {
    std::vector<std::vector<double>> starts{ds.start1, ds.start2};
-   return fit_nist_dataset_with_starts(ds, model, b4_positive, starts);
+   return fit_nist_dataset_with_starts(ds, model, b4_positive, starts, calls);
 }
 
-std::tuple<std::vector<double>, double> fit_hahn_dataset(NistDataset const &ds, LeastSquaresFCN::ModelFn const &model)
+std::tuple<std::vector<double>, double> fit_hahn_dataset(NistDataset const &ds, LeastSquaresFCN::ModelFn const &model,
+                                                         std::size_t &calls)
 {
    std::vector<std::vector<double>> starts{ds.start1, ds.start2};
    std::vector<double> mid(ds.start1.size(), 0.0);
@@ -582,7 +591,7 @@ std::tuple<std::vector<double>, double> fit_hahn_dataset(NistDataset const &ds, 
          start[i] *= scales[i];
       }
    }
-   return fit_nist_dataset_with_starts(ds, model, false, starts);
+   return fit_nist_dataset_with_starts(ds, model, false, starts, calls);
 }
 
 bool run_case_nist(RunMode mode, int bench_repeats, int bench_warmups)
@@ -629,19 +638,22 @@ bool run_case_nist(RunMode mode, int bench_repeats, int bench_warmups)
       return p[0] / std::pow(base, 1.0 / p[3]);
    };
 
+   std::size_t calls = 0;
    auto solve_once = [&]() -> bool {
-      auto [_, f_m] = fit_nist_dataset(misra, misra_model, false);
-      auto [__, f_h] = fit_hahn_dataset(hahn, hahn_model);
-      auto [___, f_r] = fit_nist_dataset(rat, rat_model, true);
+      calls = 0;
+      auto [_, f_m] = fit_nist_dataset(misra, misra_model, false, calls);
+      auto [__, f_h] = fit_hahn_dataset(hahn, hahn_model, calls);
+      auto [___, f_r] = fit_nist_dataset(rat, rat_model, true, calls);
       return std::isfinite(f_m) && std::isfinite(f_h) && std::isfinite(f_r);
    };
    if (bench_repeats > 0) {
-      return bench_solve_times(solve_once, bench_repeats, bench_warmups);
+      return bench_solve_times(solve_once, bench_repeats, bench_warmups, calls);
    }
    return solve_once();
 }
 
-bool fit_hist(std::vector<double> const &x, std::vector<double> const &y, double mu0, double sig0)
+bool fit_hist(std::vector<double> const &x, std::vector<double> const &y, double mu0, double sig0,
+              std::size_t &calls)
 {
    HistFCN fcn;
    fcn.x = x;
@@ -671,6 +683,7 @@ bool fit_hist(std::vector<double> const &x, std::vector<double> const &y, double
    auto min = run_migrad(fcn, u, 100000, 0.01);
    MnHesse hesse;
    hesse(fcn, min);
+   calls = static_cast<std::size_t>(min.NFcn());
    return min.IsValid();
 }
 
@@ -707,13 +720,17 @@ bool run_case_cern(RunMode mode, int bench_repeats, int bench_warmups)
       return true;
    }
 
+   std::size_t calls = 0;
    auto solve_once = [&]() -> bool {
-      bool ok1 = fit_hist(x1, y1, 3.10, 0.12);
-      bool ok2 = fit_hist(x2, y2, 91.0, 2.5);
+      std::size_t calls1 = 0;
+      std::size_t calls2 = 0;
+      bool ok1 = fit_hist(x1, y1, 3.10, 0.12, calls1);
+      bool ok2 = fit_hist(x2, y2, 91.0, 2.5, calls2);
+      calls = calls1 + calls2;
       return ok1 && ok2;
    };
    if (bench_repeats > 0) {
-      return bench_solve_times(solve_once, bench_repeats, bench_warmups);
+      return bench_solve_times(solve_once, bench_repeats, bench_warmups, calls);
    }
    return solve_once();
 }
@@ -768,14 +785,16 @@ bool run_case_usgs(RunMode mode, int bench_repeats, int bench_warmups)
    u.Add("a", 5.0, 0.1);
    u.Add("b", 1.0, 0.05);
 
+   std::size_t calls = 0;
    auto solve_once = [&]() -> bool {
       auto min = run_migrad(fcn, u, 20000, 0.01);
       MnHesse hesse;
       hesse(fcn, min);
+      calls = static_cast<std::size_t>(min.NFcn());
       return min.IsValid();
    };
    if (bench_repeats > 0) {
-      return bench_solve_times(solve_once, bench_repeats, bench_warmups);
+      return bench_solve_times(solve_once, bench_repeats, bench_warmups, calls);
    }
    return solve_once();
 }

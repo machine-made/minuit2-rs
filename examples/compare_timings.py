@@ -121,6 +121,13 @@ def parse_bench_times(stdout: str, stderr: str, cmd: list[str]) -> list[float]:
     raise RuntimeError(f"benchmark output missing BENCH_TIMES_S line for command: {' '.join(cmd)}")
 
 
+def parse_bench_calls(stdout: str, stderr: str, cmd: list[str]) -> int:
+    for line in f"{stdout}\n{stderr}".splitlines():
+        if line.startswith("BENCH_CALLS:"):
+            return int(line.split(":", 1)[1].strip())
+    raise RuntimeError(f"benchmark output missing BENCH_CALLS line for command: {' '.join(cmd)}")
+
+
 def run_capture(cmd: list[str]) -> tuple[int, str, str]:
     p = subprocess.run(cmd, capture_output=True, text=True)
     return p.returncode, p.stdout, p.stderr
@@ -262,13 +269,13 @@ def collect_environment(cpu_core: int | None, strict_env: bool) -> tuple[dict[st
     return env, warnings, critical, taskset_available
 
 
-def run_bench(cmd: list[str], cwd: Path, cpu_core: int | None, taskset_available: bool) -> list[float]:
+def run_bench(cmd: list[str], cwd: Path, cpu_core: int | None, taskset_available: bool) -> tuple[list[float], int]:
     wrapped = cmd
     if cpu_core is not None and platform.system() == "Linux" and taskset_available:
         wrapped = ["taskset", "-c", str(cpu_core), *cmd]
 
     p = subprocess.run(wrapped, cwd=cwd, check=True, capture_output=True, text=True)
-    return parse_bench_times(p.stdout, p.stderr, wrapped)
+    return parse_bench_times(p.stdout, p.stderr, wrapped), parse_bench_calls(p.stdout, p.stderr, wrapped)
 
 
 def main() -> None:
@@ -338,6 +345,8 @@ def main() -> None:
             raise FileNotFoundError(f"Rust timing binary not found: {rust_bins[case]}")
 
     samples: dict[str, dict[str, list[float]]] = {case: {"rust": [], "cpp": []} for case, _ in CASES}
+    batch_medians: dict[str, dict[str, list[float]]] = {case: {"rust": [], "cpp": []} for case, _ in CASES}
+    calls: dict[str, dict[str, int]] = {case: {} for case, _ in CASES}
     raw_rows: list[dict[str, str]] = []
 
     schedule: list[tuple[str, str, int]] = []
@@ -371,7 +380,10 @@ def main() -> None:
                 str(warmups),
             ]
 
-        vals = run_bench(cmd, repo, args.cpu_core, taskset_available)
+        vals, call_count = run_bench(cmd, repo, args.cpu_core, taskset_available)
+        if impl in calls[case] and calls[case][impl] != call_count:
+            raise RuntimeError(f"function-call total changed across batches for {case} {impl}")
+        calls[case][impl] = call_count
         if len(vals) != repeats:
             raise RuntimeError(
                 f"expected {repeats} benchmark samples, got {len(vals)} for case={case} impl={impl} batch={batch_id}"
@@ -424,6 +436,8 @@ def main() -> None:
                 "batches": str(batches),
                 "repeats_per_batch": str(repeats),
                 "warmups_per_batch": str(warmups),
+                "rust_calls": str(calls[case]["rust"]),
+                "cpp_calls": str(calls[case]["cpp"]),
                 "samples_per_impl": str(len(rust_times)),
                 "trim_fraction": f"{trim_fraction:.4f}",
                 "rust_median_s": f"{rust_med:.9f}",
@@ -458,6 +472,8 @@ def main() -> None:
                 "batches",
                 "repeats_per_batch",
                 "warmups_per_batch",
+                "rust_calls",
+                "cpp_calls",
                 "samples_per_impl",
                 "trim_fraction",
                 "rust_median_s",
@@ -573,6 +589,12 @@ def main() -> None:
         print("Benchmark environment warnings:")
         for w in warnings:
             print(f"- {w}")
+
+    for case, _ in CASES:
+        rust_calls = calls[case]["rust"]
+        cpp_calls = calls[case]["cpp"]
+        if cpp_calls == 0 or abs(rust_calls - cpp_calls) / cpp_calls > 0.05:
+            raise RuntimeError(f"function-call totals differ by more than 5% for {case}: Rust={rust_calls}, C++={cpp_calls}")
 
 
 if __name__ == "__main__":
