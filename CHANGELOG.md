@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Changed The scientific C++ comparison now runs the same fit sequence as the Rust examples and rejects call totals more than 5% apart. Timing ratios and 95% confidence intervals use independent batch medians. The earlier NIST figure compared unequal work. The CO2 and CERN objective loops avoid repeated parameter bounds checks while preserving results bit for bit.
 - Fixed Numerical gradients apply the roundoff floor after the step-growth cap, as ROOT does. A floor above the cap no longer causes a panic. By Christoph Deil (@cdeil), #51
 - Fixed The sine transform keeps doubly bounded starts near a limit at their supplied values whenever ROOT would use the inverse sine. Exactly bounded starts still move slightly inward for derivative evaluation. By Christoph Deil (@cdeil), #50
 

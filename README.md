@@ -890,14 +890,16 @@ Both runners use four refinement calls in each of two Hesse passes, reaching 38 
 The analytical workload without g2 now reports 2 calls, matching ROOT, because Hesse uses its supplied Hessian without function evaluations.
 
 **Wall-clock vs C++** is measured on the four scientific demo cases with a
-same-harness, in-process timing protocol (interleaved batches, trimmed medians,
-95% bootstrap CIs — see the figure in [Real-World Examples](#real-world-examples)
-and `examples/run_comparison.sh`). As of v0.5.2 on a Linux desktop the result is
-mixed: Rust is faster on USGS EQ (0.79×) and CERN dimuon (0.78×), and slower on
-NOAA CO2 (1.6×) and NIST StRD (2.6×). Runs are pinned to one core
-(`taskset`); a pinned and an unpinned run agree within the CIs. Per-call arithmetic is comparable native
-code; the gaps come from convergence-path and per-iteration overhead
-differences, not the algorithm.
+same-harness, in-process timing protocol. The figure below uses 25 interleaved
+batches, with 41 timed solves per batch and 95% confidence intervals from
+resampling batch medians. Runs are pinned to one core. The Rust/C++ ratios are
+1.019 [1.015, 1.022] for NOAA CO2, 0.861 [0.860, 0.863] for NIST StRD,
+0.607 [0.601, 0.609] for USGS EQ, and 0.898 [0.895, 0.900] for CERN dimuon.
+Both runners now perform the same fit sequence; their objective-call totals
+agree within 5%. The earlier NIST figure compared unequal work because C++
+omitted fits and Hesse steps. CO2 retains a 1.9% gap: its objective still
+computes trigonometric terms for every data point, so removing array bounds
+checks has limited effect there.
 
 Within this crate, `0.5.1` made the hot paths (2-point gradient, line search)
 allocation-light by reusing preallocated scratch buffers — a **bit-identical**
