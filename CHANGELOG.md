@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fixed Numerical gradients apply the roundoff floor after the step-growth cap, as ROOT does. A floor above the cap no longer causes a panic. By Christoph Deil (@cdeil), #51
+- Fixed The sine transform keeps doubly bounded starts near a limit at their supplied values whenever ROOT would use the inverse sine. Exactly bounded starts still move slightly inward for derivative evaluation. By Christoph Deil (@cdeil), #50
 
 ## 0.6.0
 

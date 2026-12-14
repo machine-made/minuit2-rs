@@ -58,3 +58,27 @@ fn doubly_limited_started_at_upper_bound_escapes() {
         r.params()[0]
     );
 }
+
+#[test]
+fn doubly_limited_near_bound_samples_the_user_start() {
+    use std::cell::Cell;
+
+    for start in [0.5, 999.5] {
+        let first = Cell::new(None);
+        let objective = |p: &[f64]| {
+            if first.get().is_none() {
+                first.set(Some(p[0]));
+            }
+            (p[0] - start).powi(2)
+        };
+        let result = MnMigrad::new()
+            .add_limited("x", start, 0.015, 0.0, 1000.0)
+            .minimize(&objective);
+        let sample = first.get().expect("Migrad evaluates the objective");
+        assert!(
+            (sample - start).abs() < 1e-10,
+            "first objective sample {sample} should equal start {start} up to roundoff"
+        );
+        assert!(result.is_valid());
+    }
+}

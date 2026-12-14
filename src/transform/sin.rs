@@ -41,14 +41,12 @@ impl ParameterTransform for SinTransform {
         let width = upper - lower;
         let normalized = 2.0 * (value - lower) / width - 1.0;
 
-        let boundary_margin = 8.0 * prec.eps2().sqrt();
-        let max_angle = FRAC_PI_2 - boundary_margin;
-        let min_angle = -FRAC_PI_2 + boundary_margin;
-
-        match normalized {
-            n if n <= -1.0 + boundary_margin => min_angle,
-            n if n >= 1.0 - boundary_margin => max_angle,
-            n => n.asin(),
+        // ROOT tests the squared sine coordinate. The safety margin is an angle.
+        if normalized * normalized > 1.0 - prec.eps2() {
+            let boundary_margin = 8.0 * prec.eps2().sqrt();
+            (FRAC_PI_2 - boundary_margin).copysign(normalized)
+        } else {
+            normalized.asin()
         }
     }
 
