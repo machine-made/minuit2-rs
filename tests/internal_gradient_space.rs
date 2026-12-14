@@ -153,6 +153,7 @@ fn analytical_builder_accepts_a_separate_external_gradient_provider() {
     assert!(minimum.is_valid());
     let internal = Quadratic::new(GradientParameterSpace::Internal, true);
     let fcn = MnFcn::new(&internal, minimum.seed().trafo());
+    external.gradient_calls.set(0);
     let states = VariableMetricBuilder::minimum_with_gradient(
         &fcn,
         &external,
@@ -162,7 +163,10 @@ fn analytical_builder_accepts_a_separate_external_gradient_provider() {
         1e-4,
     );
     assert!(!states.is_empty());
-    assert_eq!(internal.gradient_calls.get(), 0);
+    assert!(
+        external.gradient_calls.get() > 0,
+        "the external provider supplies the derivatives"
+    );
 }
 
 #[test]
@@ -247,6 +251,10 @@ fn a_rejected_seed_cannot_be_used_to_start_hesse_or_migrad() {
     let errors = hesse.calculate(&external, &rejected);
     assert!(!errors.is_valid());
     assert!(errors.state().error().hesse_failed());
+    assert!(
+        !errors.is_above_max_edm(),
+        "the gradient was rejected; no EDM was computed"
+    );
 
     let fcn = MnFcn::new(&external, rejected.seed().trafo());
     let strategy = MnStrategy::default();

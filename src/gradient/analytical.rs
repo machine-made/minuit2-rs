@@ -67,7 +67,6 @@ impl AnalyticalGradientCalculator {
 
         // Call user's analytical gradient (returns gradient in external space)
         let ext_gradient = fcn.gradient(&external_vals);
-        let external_derivatives = fcn.grad_parameter_space() == GradientParameterSpace::External;
 
         // operator() stores a user g2 only when no Hessian exists.
         // A short vector or a non-finite entry is not a supplied g2.
@@ -136,11 +135,7 @@ impl AnalyticalGradientCalculator {
             // The step-size estimate stays when no g2 is stored.
             let g2i = if let Some(ext_g2) = &supplied_g2 {
                 let jacobian_term = dext_dint * dext_dint * ext_g2[ext_idx];
-                if external_derivatives {
-                    trafo.internal_curvature(ext_idx, int_val, jacobian_term, g_ext)
-                } else {
-                    jacobian_term
-                }
+                trafo.internal_curvature(ext_idx, int_val, jacobian_term, g_ext)
             } else {
                 2.0 * error_def / (dirin * dirin)
             };
@@ -160,19 +155,13 @@ impl AnalyticalGradientCalculator {
         let mut result = FunctionGradient::new(grad, g2, gstep);
         result.set_analytical(true);
         if has_limited_parameter && Self::can_compute_g2(fcn) {
-            if external_derivatives {
-                result.set_external_gradient(ext_gradient);
-            } else {
-                // The existing FCNGradient path assumes external derivatives.
-                // An internal-space callback needs a separate calculator.
-                result.set_unsupported_parameter_space();
-            }
+            result.set_external_gradient(ext_gradient);
         }
         result
     }
 
     pub(crate) fn supports_derivative_space(fcn: &dyn FCN) -> bool {
-        fcn.grad_parameter_space() == crate::fcn::GradientParameterSpace::External
+        fcn.grad_parameter_space() == GradientParameterSpace::External
     }
 
     /// Return whether the function advertises diagonal second derivatives.

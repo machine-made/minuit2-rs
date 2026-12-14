@@ -44,7 +44,7 @@ pub(super) fn calculate(
             let jac_j = trafo.dint2ext(ext_j, state.parameters().vec()[j]);
             let (row, col) = (ext_i.min(ext_j), ext_i.max(ext_j));
             let jacobian_term = jac_i * supplied[col * (col + 1) / 2 + row] * jac_j;
-            let value = if i == j && saved_gradient.can_use_external_gradient() {
+            let value = if i == j {
                 let gradient = if let Some(external) = external_gradient {
                     external[ext_i]
                 } else {
