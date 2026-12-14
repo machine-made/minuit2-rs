@@ -66,7 +66,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-minuit2 = "0.5"
+minuit2 = "0.6"
 ```
 
 Minimize the Rosenbrock function:
@@ -604,7 +604,7 @@ Enabled with the `parallel` feature flag. Uses [`rayon`](https://docs.rs/rayon) 
 
 ```toml
 [dependencies]
-minuit2 = { version = "0.4", features = ["parallel"] }
+minuit2 = { version = "0.6", features = ["parallel"] }
 ```
 
 ```rust
@@ -631,7 +631,7 @@ let points = scan.scan_parallel(0, 1000, -10.0, 10.0);
 ```toml
 # Enable both features
 [dependencies]
-minuit2 = { version = "0.4", features = ["python", "parallel"] }
+minuit2 = { version = "0.6", features = ["python", "parallel"] }
 ```
 
 ---
