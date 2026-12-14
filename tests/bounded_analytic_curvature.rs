@@ -78,8 +78,14 @@ fn migrad_accepts_boundary_minimum_with_analytical_hessian() {
             minimum.is_valid()
         );
         assert!(minimum.is_valid(), "{mode}: x={x}, f={fval}, EDM={edm}");
+        // The fit lands within about 1.2e-9 of x = 1. Allow room for
+        // changes in the stopping point near the constrained minimum.
         assert!((x - 1.0).abs() < 1e-6, "{mode}: x={x}");
+        // The local objective slope is -2, giving twice the point tolerance.
         assert!((fval - 1.0).abs() < 2e-6, "{mode}: f={fval}");
+        // Migrad scales this tolerance to an EDM goal of 1e-7. The
+        // patched analytical Hessian gives about 5.12e-12 where the
+        // Jacobian-only Hessian gives about 1 at essentially the same x.
         assert!(edm < 1e-7, "{mode}: EDM={edm}");
     }
 }
@@ -97,6 +103,7 @@ fn seed_escape_recomputes_supplied_curvature_at_its_new_position() {
         let x = seed.trafo().int2ext(0, seed.parameters().vec()[0]);
         let expected = 2.0 * x * (1.0 - x) + (0.5 - x) * 2.0 * (x - 2.0);
         let actual = seed.gradient().g2()[0];
+        // Allow roundoff in the sine-map derivatives at unit-scale curvature.
         assert!(
             (actual - expected).abs() < 1e-12,
             "{mode}: {actual} vs {expected}"
@@ -114,6 +121,7 @@ fn analytical_hesse_retains_curvature_at_one_sided_limits() {
         // Both square root maps have J = 0 at the limit and x'' = ±1.
         // For this objective the external gradients are ±2, so the complete
         // second derivative is 2 even though the Jacobian term vanishes.
+        // A 1e-12 margin allows roundoff in the curvature and its inverse.
         let minimum = migrad.with_strategy(0).minimize_grad(&fcn);
         assert!(minimum.is_valid());
         assert!((minimum.seed().gradient().g2()[0] - 2.0).abs() < 1e-12);

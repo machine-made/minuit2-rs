@@ -47,13 +47,21 @@ pub(super) fn calculate(
             let value = if i == j && saved_gradient.can_use_external_gradient() {
                 let gradient = if let Some(external) = external_gradient {
                     external[ext_i]
-                } else if jac_i != 0.0 {
-                    // A manually built state supplies only the internal derivative.
-                    saved_gradient.grad()[i] / jac_i
                 } else {
-                    // At a singular transform the saved internal derivative does
-                    // not determine the external derivative required by Hesse.
-                    return hesse_failed(state);
+                    // At a sine turning point the rounded angle can have
+                    // a nonzero cosine. Scale angle roundoff by the maximum
+                    // Jacobian so narrow external units remain usable.
+                    let eps = trafo.precision().eps().max(f64::EPSILON);
+                    let cutoff = if trafo.parameter(ext_i).has_limits() {
+                        let angle_scale = state.parameters().vec()[i].abs().max(1.0);
+                        eps * angle_scale * trafo.dint2ext(ext_i, 0.0)
+                    } else {
+                        eps
+                    };
+                    if !jac_i.is_finite() || jac_i.abs() <= cutoff {
+                        return hesse_failed(state);
+                    }
+                    saved_gradient.grad()[i] / jac_i
                 };
                 trafo.internal_curvature(
                     ext_i,

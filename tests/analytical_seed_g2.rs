@@ -628,13 +628,16 @@ fn strategy2_seed_uses_external_hessian_indices_across_a_fixed_parameter() {
     assert!(seed.error().is_valid());
     assert_eq!(seed.state().nfcn(), 1);
 
-    // ROOT v6-42-00 and the closed-form Hessian agree. At x = 0, J^2 = 3
-    // and x'' = 1, making H_xx = 3 * 4 + 8. The active off-diagonal is
+    // At x = 0 the sine map gives J^2 = 3 and x'' = 1. The Hessian
+    // therefore has H_xx = 3 * 4 + 8. The active off-diagonal is
     // H_xz = sqrt(3) * 5, so det(H) = 20 * 26 - 75 = 445.
     let g2 = seed.gradient().g2();
+    // The sine Jacobian introduces a few ulps of roundoff at this scale.
     assert!((g2[0] - 20.0).abs() < 1e-12);
     assert_eq!(g2[1], 26.0);
     let inverse = seed.error().matrix();
+    // At this well-conditioned matrix scale, 1e-14 allows roundoff in
+    // the transformed and inverted matrix entries.
     for (i, j, expected) in [(0, 0, 26.0), (0, 1, -5.0 * 3.0_f64.sqrt()), (1, 1, 20.0)] {
         assert!((inverse[(i, j)] - expected / 445.0).abs() < 1e-14);
     }
