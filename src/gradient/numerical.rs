@@ -9,6 +9,7 @@
 //! start from the supplied heuristic/previous gradient, include ROOT's
 //! `epspri = eps2 + abs(grd * eps2)` curvature floor, use `8*eps*eps` as the
 //! very-small step floor, and test step convergence before spending FCN calls.
+//! The roundoff floor is applied after the step-growth cap, as in ROOT.
 
 use crate::minimum::gradient::FunctionGradient;
 use crate::minimum::parameters::MinimumParameters;
@@ -48,7 +49,6 @@ impl Numerical2PGradientCalculator {
     ///
     /// # Panics
     /// Panics if parameter or derivative vectors are shorter than the variable parameter count.
-    /// Panics if a numerical step has an invalid clamp range.
     pub fn compute(
         &self,
         fcn: &MnFcn,
@@ -98,10 +98,9 @@ impl Numerical2PGradientCalculator {
                     step = step.min(0.5);
                 }
 
-                // Clamp step
                 let stpmax = 10.0 * gstepi.abs();
                 let stpmin = vrysml.max(8.0 * eps2 * xi.abs());
-                step = step.clamp(stpmin, stpmax);
+                step = step.min(stpmax).max(stpmin);
 
                 if ((step - stepb4) / step).abs() < step_tol {
                     break;
@@ -144,7 +143,6 @@ impl Numerical2PGradientCalculator {
     ///
     /// # Panics
     /// Panics if parameter or derivative vectors are shorter than the variable parameter count.
-    /// Panics if a numerical step has an invalid clamp range.
     pub fn compute_with_previous(
         &self,
         fcn: &MnFcn,
@@ -193,7 +191,7 @@ impl Numerical2PGradientCalculator {
 
                 let stpmax = 10.0 * gstepi.abs();
                 let stpmin = vrysml.max(8.0 * eps2 * xi.abs());
-                step = step.clamp(stpmin, stpmax);
+                step = step.min(stpmax).max(stpmin);
 
                 if ((step - stepb4) / step).abs() < step_tol {
                     break;
@@ -243,6 +241,32 @@ mod tests {
         fn value(&self, p: &[f64]) -> f64 {
             // f(x,y) = x² + 4y²
             p[0] * p[0] + 4.0 * p[1] * p[1]
+        }
+    }
+
+    #[test]
+    fn numerical_gradient_keeps_roundoff_floor_when_growth_cap_is_smaller() {
+        let x = 2e-6;
+        let f = |p: &[f64]| (p[0] / x).powi(2);
+        let trafo = MnUserTransformation::new(vec![MinuitParameter::new(0, "x", x, 1e-14)]);
+        let fcn = MnFcn::new(&f, &trafo);
+        let params = MinimumParameters::new(DVector::from_element(1, x), 1.0);
+        let gradient = FunctionGradient::new(
+            DVector::from_element(1, 2.0 / x),
+            DVector::from_element(1, 2.0 / (x * x)),
+            DVector::from_element(1, 1e-14),
+        );
+        let step_floor = 8.0 * trafo.precision().eps2() * x;
+        let mut strategy = MnStrategy::default();
+        strategy.set_gradient_ncycles(1);
+        let calc = Numerical2PGradientCalculator::new(strategy);
+
+        for result in [
+            calc.compute(&fcn, &params, &trafo, &gradient),
+            calc.compute_with_previous(&fcn, &params, &trafo, &gradient),
+        ] {
+            assert_eq!(result.gstep()[0], step_floor);
+            assert!((result.grad()[0] * x / 2.0 - 1.0).abs() < 1e-8);
         }
     }
 

@@ -67,6 +67,9 @@ pub trait FCN {
     }
 
     /// Defines whether supplied derivatives live in internal or external space.
+    ///
+    /// The analytical [`MnMigrad::minimize_grad`](crate::MnMigrad::minimize_grad)
+    /// path expects derivatives in external coordinates.
     fn grad_parameter_space(&self) -> GradientParameterSpace {
         GradientParameterSpace::External
     }
