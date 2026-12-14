@@ -174,11 +174,10 @@ impl<'a> MnContours<'a> {
             pars[par_y] = mid_y;
             let f_mid = self.fcn.value(&pars);
 
-            // Adjust: scale to hit the contour F = fmin + up
+            // Scale the midpoint's objective increment to Up.
             let fmin = self.minimum.fval();
-            let target = fmin + up;
             let ratio = if (f_mid - fmin).abs() > 1e-15 {
-                (target / (f_mid - fmin)).sqrt()
+                (up / (f_mid - fmin)).sqrt()
             } else {
                 1.0
             };
