@@ -56,7 +56,7 @@ No hand-written `unsafe`. No ROOT, GSL, C, or C++ dependency.
 - **Python bindings.** [PyO3](https://pyo3.rs/) bindings exposing a measured `iminuit.Minuit`-compatible subset. Build with [maturin](https://www.maturin.rs/).
 - **Parallel scans.** Optional [`rayon`](https://docs.rs/rayon) support for 1D parameter scans.
 - **Numerical stability.** Tests cover FCNs that return NaN or infinity near invalid regions, and non-positive-definite covariance matrices are corrected via eigenvalue shift.
-- **Checked against ROOT.** Differential testing against ROOT `v6-36-08`: 12 workloads, 415 traced symbols, automated CI gates.
+- **Checked against ROOT.** Differential testing against ROOT `v6-36-08`: 15 workloads and 415 traced symbols. CI checks the traced symbols and runs tests against stored ROOT results. The full comparison is run by hand before a release.
 
 ---
 
@@ -66,7 +66,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-minuit2 = "0.5"
+minuit2 = "0.6"
 ```
 
 Minimize the Rosenbrock function:
@@ -604,7 +604,7 @@ Enabled with the `parallel` feature flag. Uses [`rayon`](https://docs.rs/rayon) 
 
 ```toml
 [dependencies]
-minuit2 = { version = "0.4", features = ["parallel"] }
+minuit2 = { version = "0.6", features = ["parallel"] }
 ```
 
 ```rust
@@ -631,7 +631,7 @@ let points = scan.scan_parallel(0, 1000, -10.0, 10.0);
 ```toml
 # Enable both features
 [dependencies]
-minuit2 = { version = "0.4", features = ["python", "parallel"] }
+minuit2 = { version = "0.6", features = ["python", "parallel"] }
 ```
 
 ---
@@ -974,7 +974,7 @@ files — `cargo test --all-features`):
 - **Property-based metamorphic tests** (`tests/proptest_metamorphic.rs`) —
   randomized translation / scaling / permutation / start-point invariances via
   `proptest`; oracle-free, over many sampled inputs.
-- **ROOT differential parity** — 12 workloads compared numerically against ROOT
+- **ROOT differential parity** — 15 workloads compared numerically against ROOT
   Minuit2 `v6-36-08` (see below).
 - **iminuit drop-in harness** (`python/compat/diff_iminuit.py`) — 27 checks run
   identical user code against `iminuit.Minuit` and `minuit2.Minuit` and compare
@@ -984,15 +984,15 @@ files — `cargo test --all-features`):
 
 ## Verification (ROOT Parity)
 
-This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). Verification is automated and runs in CI.
+This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). `scripts/compare_ref_vs_rust.py` runs the 15-workload comparison, and the full verification script calls it. `scripts/parity_ulp.py` is a separate manual step that compares the raw output field by field. CI checks the traced symbols and runs tests against stored ROOT results; it does not run the 15-workload comparison, which needs a ROOT build.
 
 **Verification snapshot in this checkout** (differential counts from
-`reports/verification/diff_summary.md`, regenerated with v0.5.2; the
+`reports/verification/diff_summary.md`, checked again for v0.6.1; the
 traceability/coverage rows are from the full-run manifest of 2026-02-11):
 
 | Metric | Value |
 |--------|-------|
-| Differential workloads | 12 (pass=12, warn=0, fail=0) |
+| Differential workloads | 15 (pass=15, warn=0, fail=0) |
 | Traceability matrix | 415 symbols (implemented=303, waived=112, unresolved=0) |
 | Rust line coverage | 73% (no-default-features), 70% (all-features) |
 | Executed-surface gaps | P0=0, P1=48, P2=425 |
