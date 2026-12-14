@@ -1,10 +1,9 @@
 //! Covariance from the Hessian supplied by the function.
 
-use nalgebra::{DMatrix, DVector};
+use nalgebra::DMatrix;
 
 use crate::fcn::FCN;
 use crate::minimum::error::MinimumError;
-use crate::minimum::gradient::FunctionGradient;
 use crate::minimum::state::MinimumState;
 use crate::precision::MnMachinePrecision;
 use crate::user_transformation::MnUserTransformation;
@@ -30,9 +29,12 @@ pub(super) fn calculate(
         return hesse_failed(state);
     }
 
-    // ROOT AnalyticalGradientCalculator.cxx:75-89 uses external parameters and J_i H_ij J_j.
-    // ExternalInternalGradientCalculator inherits this Hessian method, including the transformation.
+    // The second-order chain rule gives J_i H_ij J_j and a gradient term on
+    // the diagonal for nonlinear parameter maps. See ROOT v6-42-00,
+    // math/minuit2/src/AnalyticalGradientCalculator.cxx, Hessian() and G2().
     // Rust stores the upper triangle by columns instead of ROOT's full matrix.
+    let saved_gradient = state.gradient();
+    let external_gradient = saved_gradient.external_gradient();
     let mut hessian = DMatrix::zeros(n, n);
     for i in 0..n {
         let ext_i = trafo.ext_of_int(i);
@@ -41,7 +43,27 @@ pub(super) fn calculate(
             let ext_j = trafo.ext_of_int(j);
             let jac_j = trafo.dint2ext(ext_j, state.parameters().vec()[j]);
             let (row, col) = (ext_i.min(ext_j), ext_i.max(ext_j));
-            let value = jac_i * supplied[col * (col + 1) / 2 + row] * jac_j;
+            let jacobian_term = jac_i * supplied[col * (col + 1) / 2 + row] * jac_j;
+            let value = if i == j && saved_gradient.can_use_external_gradient() {
+                let gradient = if let Some(external) = external_gradient {
+                    external[ext_i]
+                } else if jac_i != 0.0 {
+                    // A manually built state supplies only the internal derivative.
+                    saved_gradient.grad()[i] / jac_i
+                } else {
+                    // At a singular transform the saved internal derivative does
+                    // not determine the external derivative required by Hesse.
+                    return hesse_failed(state);
+                };
+                trafo.internal_curvature(
+                    ext_i,
+                    state.parameters().vec()[i],
+                    jacobian_term,
+                    gradient,
+                )
+            } else {
+                jacobian_term
+            };
             hessian[(i, j)] = value;
             hessian[(j, i)] = value;
         }
@@ -58,13 +80,10 @@ pub(super) fn calculate(
     let g2 = hessian.diagonal();
     // ROOT MnHesse.cxx:128 builds this gradient from two vectors only (FunctionGradient.h:35-38).
     // The saved step is dropped there, and the step vector is empty. Zeros of length n are the nearest defined value.
-    let mut gradient = FunctionGradient::new(
-        state.gradient().grad().clone(),
-        g2.clone(),
-        DVector::zeros(n),
-    );
-    // ROOT FunctionGradient.h:35-36 keeps this two-vector gradient analytical.
-    gradient.set_analytical(true);
+    let mut gradient = saved_gradient.clone();
+    gradient.set_g2(g2.clone());
+    gradient.reset_steps(n);
+    gradient.set_valid(true);
     let (positive, made_pos_def) = make_pos_def(hessian, trafo.precision());
 
     // ROOT MnHesse.cxx:138-148 keeps the old EDM if inversion fails.
