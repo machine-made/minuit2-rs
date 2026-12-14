@@ -1,0 +1,17 @@
+# `mise run check` runs the commands of .github/workflows/ci.yml that need no Python build.
+# The WebAssembly builds need `rustup target add wasm32-unknown-unknown` once.
+[tasks.check]
+description = "Run the gate: formatting, clippy, tests, docs, dependency policy, WebAssembly builds, traceability"
+env = { PYO3_USE_ABI3_FORWARD_COMPATIBILITY = "1" }
+run = [
+  "cargo fmt --all -- --check",
+  "cargo clippy --all-targets --all-features -- -D warnings",
+  "cargo test --all-features",
+  "cargo test --no-default-features",
+  "RUSTDOCFLAGS='-D warnings' cargo doc --no-deps --all-features",
+  "cargo deny check",
+  "cargo build --target wasm32-unknown-unknown --no-default-features",
+  "cargo build --target wasm32-unknown-unknown",
+  "python3 scripts/generate_traceability_matrix.py",
+  "python3 scripts/check_traceability_gate.py --mode non-regression",
+]
