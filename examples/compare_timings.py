@@ -69,6 +69,15 @@ def bootstrap_median_ci(samples: list[float], iters: int, alpha: float, rng: ran
     return (low, high)
 
 
+def bootstrap_ratio_ci(a: list[float], b: list[float], iters: int, rng: random.Random) -> tuple[float, float]:
+    ratios: list[float] = []
+    for _ in range(iters):
+        a_med = statistics.median(rng.choices(a, k=len(a)))
+        b_med = statistics.median(rng.choices(b, k=len(b)))
+        ratios.append(a_med / b_med)
+    return quantile(ratios, 0.025), quantile(ratios, 0.975)
+
+
 def permutation_pvalue_median(a: list[float], b: list[float], iters: int, rng: random.Random) -> float:
     if len(a) < 2 or len(b) < 2:
         return float("nan")
@@ -390,6 +399,7 @@ def main() -> None:
             )
 
         samples[case][impl].extend(vals)
+        batch_medians[case][impl].append(statistics.median(vals))
         for i, v in enumerate(vals):
             raw_rows.append(
                 {
@@ -418,16 +428,19 @@ def main() -> None:
     for case, label in CASES:
         rust_times = samples[case]["rust"]
         cpp_times = samples[case]["cpp"]
+        rust_batches = batch_medians[case]["rust"]
+        cpp_batches = batch_medians[case]["cpp"]
 
-        rust_med = statistics.median(rust_times)
-        cpp_med = statistics.median(cpp_times)
-        rust_ci_lo, rust_ci_hi = bootstrap_median_ci(rust_times, bootstrap_iters, 0.05, rng)
-        cpp_ci_lo, cpp_ci_hi = bootstrap_median_ci(cpp_times, bootstrap_iters, 0.05, rng)
+        rust_med = statistics.median(rust_batches)
+        cpp_med = statistics.median(cpp_batches)
+        rust_ci_lo, rust_ci_hi = bootstrap_median_ci(rust_batches, bootstrap_iters, 0.05, rng)
+        cpp_ci_lo, cpp_ci_hi = bootstrap_median_ci(cpp_batches, bootstrap_iters, 0.05, rng)
+        ratio_ci_lo, ratio_ci_hi = bootstrap_ratio_ci(rust_batches, cpp_batches, bootstrap_iters, rng)
         rust_trim_med = trimmed_median(rust_times, trim_fraction)
         cpp_trim_med = trimmed_median(cpp_times, trim_fraction)
-        rust_mad = median_abs_deviation(rust_times)
-        cpp_mad = median_abs_deviation(cpp_times)
-        p_perm = permutation_pvalue_median(rust_times, cpp_times, permutation_iters, rng)
+        rust_mad = median_abs_deviation(rust_batches)
+        cpp_mad = median_abs_deviation(cpp_batches)
+        p_perm = permutation_pvalue_median(rust_batches, cpp_batches, permutation_iters, rng)
 
         rows.append(
             {
@@ -451,6 +464,8 @@ def main() -> None:
                 "cpp_ci95_low_s": f"{cpp_ci_lo:.9f}",
                 "cpp_ci95_high_s": f"{cpp_ci_hi:.9f}",
                 "speedup_cpp_over_rust": f"{(rust_med / cpp_med):.6f}" if cpp_med > 0 else "inf",
+                "ratio_ci95_low": f"{ratio_ci_lo:.6f}",
+                "ratio_ci95_high": f"{ratio_ci_hi:.6f}",
                 "speedup_cpp_over_rust_trimmed": f"{(rust_trim_med / cpp_trim_med):.6f}" if cpp_trim_med > 0 else "inf",
                 "permutation_pvalue_median": f"{p_perm:.6g}",
             }
@@ -487,6 +502,8 @@ def main() -> None:
                 "cpp_ci95_low_s",
                 "cpp_ci95_high_s",
                 "speedup_cpp_over_rust",
+                "ratio_ci95_low",
+                "ratio_ci95_high",
                 "speedup_cpp_over_rust_trimmed",
                 "permutation_pvalue_median",
             ],
@@ -557,7 +574,7 @@ def main() -> None:
         ax.annotate(
             (
                 f"p={row['permutation_pvalue_median']}\n"
-                f"R/C={row['speedup_cpp_over_rust']}x\n"
+                f"R/C={row['speedup_cpp_over_rust']}x [{row['ratio_ci95_low']}, {row['ratio_ci95_high']}]\n"
                 f"MAD R={float(row['rust_mad_s']):.2e}, C={float(row['cpp_mad_s']):.2e}"
             ),
             xy=(x[i], max(medians_rust[i], medians_cpp[i])),
