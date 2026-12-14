@@ -4,7 +4,7 @@
 
 ## 0.6.1
 
-- Added CI now builds the crate for WebAssembly (`wasm32-unknown-unknown`), and `mise run check` runs the same gate locally
+- Added a CI job that builds the crate for WebAssembly (`wasm32-unknown-unknown`), and `mise run check`, which runs the main CI checks on one machine
 - Fixed Numerical gradients apply the roundoff floor after the step-growth cap, as ROOT does. A floor above the cap no longer causes a panic. By Christoph Deil (@cdeil), #51
 - Fixed The sine transform keeps doubly bounded starts near a limit at their supplied values whenever ROOT would use the inverse sine. Exactly bounded starts still move slightly inward for derivative evaluation. By Christoph Deil (@cdeil), #50
 - Improved The documentation of `MnMinos::with_tolerance` now states its scope. Since 0.6.0 the value sets only the nuisance-parameter refits, at half the supplied value. The crossing search uses a fixed tolerance of 0.01, scaled by the error definition for objective-value comparisons. By Christoph Deil (@cdeil), #52
