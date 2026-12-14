@@ -75,7 +75,7 @@ struct StoredMError {
 }
 
 /// Fit value, objective distance, call count, and validity flags exposed to Python.
-#[pyclass(frozen, skip_from_py_object)]
+#[pyclass(frozen)]
 #[derive(Clone)]
 #[expect(
     clippy::struct_excessive_bools,

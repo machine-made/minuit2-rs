@@ -78,6 +78,14 @@ def test_scan_finds_best_hypercube_point_from_bad_start():
         print("minuit2 scan values", m.values.to_dict(), "fval", m.fval)
         raise
 
+    snapshot = m.fmin
+    assert snapshot is not None
+    scan_fval, scan_nfcn = m.fval, m.nfcn
+    assert (snapshot.fval, snapshot.nfcn) == (scan_fval, scan_nfcn)
+    m.migrad()
+    assert m.fval < scan_fval
+    assert (snapshot.fval, snapshot.nfcn) == (scan_fval, scan_nfcn)
+
 
 def test_scan_uses_limits_and_includes_boundaries():
     m = Minuit(quad, x=-4.0, y=7.0)
