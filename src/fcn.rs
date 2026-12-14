@@ -1,4 +1,6 @@
-/// Coordinate space used for supplied derivatives.
+/// Coordinate space of the supplied analytical gradient.
+///
+/// G2 and Hessian callbacks use external coordinates.
 /// # Examples
 ///
 /// ```
@@ -10,6 +12,8 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GradientParameterSpace {
     /// Derivatives with respect to variable internal coordinates.
+    ///
+    /// MIGRAD and the analytical first-derivative calculator reject this mode.
     Internal,
     /// Derivatives with respect to all external parameters.
     External,

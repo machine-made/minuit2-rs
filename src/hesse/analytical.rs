@@ -110,7 +110,7 @@ pub(super) fn calculate(
 /// Return the failed-Hessian state of ROOT MnHesse.cxx:118-122.
 ///
 /// The matrix is zero. Parameters, gradient, EDM and call count are those of the input state.
-fn hesse_failed(state: &MinimumState) -> HesseResult {
+pub(super) fn hesse_failed(state: &MinimumState) -> HesseResult {
     let n = state.parameters().vec().len();
     let mut error = MinimumError::new(DMatrix::zeros(n, n), 1.0);
     error.set_hesse_failed(true);

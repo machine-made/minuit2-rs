@@ -85,8 +85,13 @@ impl FunctionMinimum {
     fn build_user_state(seed: &MinimumSeed, last: &MinimumState, up: f64) -> MnUserParameterState {
         let trafo = seed.trafo();
         let internal = last.parameters().vec().as_slice();
-        let external = trafo.transform(internal);
-        let cov_is_valid = last.error().is_valid();
+        let valid = last.is_valid();
+        let external = if valid {
+            trafo.transform(internal)
+        } else {
+            trafo.params()
+        };
+        let cov_is_valid = valid && last.error().is_valid();
         let mut ext_cov_opt = if cov_is_valid {
             let mut cov = trafo.int2ext_covariance(internal, last.error().matrix());
             for v in cov.data_mut().iter_mut() {
@@ -113,6 +118,8 @@ impl FunctionMinimum {
 
             let err = if cov_is_valid {
                 Self::transformed_error(trafo, i, internal, last, up)
+            } else if !valid {
+                p.error()
             } else if let (ErrorMatrixStatus::NotAvailable, Some(int_i)) =
                 (last.error().status(), trafo.int_of_ext(i))
             {
@@ -129,7 +136,7 @@ impl FunctionMinimum {
         state.set_fval(last.fval());
         state.set_edm(last.edm());
         state.set_nfcn(last.nfcn());
-        state.set_valid(true);
+        state.set_valid(valid);
 
         if let Some(ext_cov) = ext_cov_opt.take() {
             state.set_covariance(ext_cov.clone());
@@ -243,10 +250,10 @@ impl FunctionMinimum {
         self.state().is_valid() && !self.is_above_max_edm && !self.reached_call_limit
     }
 
-    /// Return whether the final state contains parameters.
+    /// Return whether the final parameters are marked valid.
     #[must_use]
     pub fn has_valid_parameters(&self) -> bool {
-        self.state().has_parameters()
+        self.state().parameters().is_valid()
     }
 
     /// Return whether the final inverse Hessian was forced positive definite.
@@ -270,9 +277,13 @@ impl FunctionMinimum {
     /// Parameter values in external (user) space.
     #[must_use]
     pub fn params(&self) -> Vec<f64> {
-        self.seed
-            .trafo()
-            .transform(self.state().parameters().vec().as_slice())
+        let state = self.state();
+        let trafo = self.seed.trafo();
+        if state.is_valid() {
+            trafo.transform(state.parameters().vec().as_slice())
+        } else {
+            trafo.params()
+        }
     }
 
     /// Number of variable parameters.

@@ -103,6 +103,10 @@ pub fn calculate(
     strategy: &MnStrategy,
     maxcalls: usize,
 ) -> HesseResult {
+    if !state.is_valid() {
+        return super::analytical::hesse_failed(state);
+    }
+
     // ROOT MnHesse.cxx:87-95 selects the analytical path before any function call.
     if state.gradient().is_analytical() && fcn.fcn().has_gradient() && fcn.fcn().has_hessian() {
         return super::analytical::calculate(fcn.fcn(), state, trafo);

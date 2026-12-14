@@ -154,7 +154,11 @@ impl MnMigrad {
 
     /// Run the minimization with user-provided analytical gradients.
     ///
-    /// Uses the analytical gradients provided by `FCNGradient::gradient()`.
+    /// Uses externally supplied derivatives from `FCNGradient`. An input
+    /// declaring internal derivatives returns an invalid minimum without
+    /// evaluating the objective or its derivatives. The result retains the
+    /// starting values and reports `NaN` for the unevaluated objective.
+    /// Use [`Self::minimize`] to fit using numerical gradients.
     /// # Examples
     ///
     /// ```

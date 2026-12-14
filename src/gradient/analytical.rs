@@ -42,6 +42,7 @@ impl AnalyticalGradientCalculator {
     /// A user g2 is stored only when the function has no Hessian.
     /// A short or non-finite g2 is not stored.
     /// The step-size estimate stays in that case.
+    /// An internal-derivative callback yields an invalid gradient without an evaluation.
     ///
     /// # Panics
     /// Panics if the parameter vector or returned external gradient is too short for the configured parameters.
@@ -55,6 +56,9 @@ impl AnalyticalGradientCalculator {
         params: &MinimumParameters,
     ) -> FunctionGradient {
         let n = trafo.variable_parameters();
+        if !Self::supports_derivative_space(fcn) {
+            return FunctionGradient::invalid_analytical(n);
+        }
         let eps2 = trafo.precision().eps2();
 
         // Get the external parameter values
@@ -148,6 +152,10 @@ impl AnalyticalGradientCalculator {
         let mut result = FunctionGradient::new(grad, g2, gstep);
         result.set_analytical(true);
         result
+    }
+
+    pub(crate) fn supports_derivative_space(fcn: &dyn FCN) -> bool {
+        fcn.grad_parameter_space() == crate::fcn::GradientParameterSpace::External
     }
 
     /// Return whether the function advertises diagonal second derivatives.

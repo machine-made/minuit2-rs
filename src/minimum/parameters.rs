@@ -43,6 +43,13 @@ impl MinimumParameters {
         }
     }
 
+    /// Keep a starting point for which no objective value was evaluated.
+    pub(crate) fn unevaluated(vec: DVector<f64>) -> Self {
+        let mut parameters = Self::new(vec, f64::NAN);
+        parameters.valid = false;
+        parameters
+    }
+
     /// Create with parameter values, step direction, and function value.
     #[must_use]
     pub fn with_step(vec: DVector<f64>, step: DVector<f64>, fval: f64) -> Self {

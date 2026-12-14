@@ -55,6 +55,13 @@ impl FunctionGradient {
         }
     }
 
+    /// Represent rejected analytical derivatives without a usable gradient.
+    pub(crate) fn invalid_analytical(n: usize) -> Self {
+        let mut gradient = Self::analytical(DVector::zeros(n));
+        gradient.set_valid(false);
+        gradient
+    }
+
     /// Return first derivatives with respect to internal parameters.
     #[must_use]
     pub fn grad(&self) -> &DVector<f64> {
