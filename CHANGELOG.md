@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed Numerical gradients apply the roundoff floor after the step-growth cap, as ROOT does. A floor above the cap no longer causes a panic. By Christoph Deil (@cdeil), #51
+
 ## 0.6.0
 
 - Fixed With an analytical gradient but neither g2 nor a Hessian, Migrad now builds ROOT's numerical seed. Results and call counts change; the fixed-parameter quadratic takes 29 calls, as ROOT does, where it took 24
