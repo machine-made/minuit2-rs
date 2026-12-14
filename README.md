@@ -56,7 +56,7 @@ No hand-written `unsafe`. No ROOT, GSL, C, or C++ dependency.
 - **Python bindings.** [PyO3](https://pyo3.rs/) bindings exposing a measured `iminuit.Minuit`-compatible subset. Build with [maturin](https://www.maturin.rs/).
 - **Parallel scans.** Optional [`rayon`](https://docs.rs/rayon) support for 1D parameter scans.
 - **Numerical stability.** Tests cover FCNs that return NaN or infinity near invalid regions, and non-positive-definite covariance matrices are corrected via eigenvalue shift.
-- **Checked against ROOT.** Differential testing against ROOT `v6-36-08`: 12 workloads, 415 traced symbols, automated CI gates.
+- **Checked against ROOT.** Differential testing against ROOT `v6-36-08`: 15 workloads, 415 traced symbols, automated CI gates.
 
 ---
 
@@ -974,7 +974,7 @@ files — `cargo test --all-features`):
 - **Property-based metamorphic tests** (`tests/proptest_metamorphic.rs`) —
   randomized translation / scaling / permutation / start-point invariances via
   `proptest`; oracle-free, over many sampled inputs.
-- **ROOT differential parity** — 12 workloads compared numerically against ROOT
+- **ROOT differential parity** — 15 workloads compared numerically against ROOT
   Minuit2 `v6-36-08` (see below).
 - **iminuit drop-in harness** (`python/compat/diff_iminuit.py`) — 27 checks run
   identical user code against `iminuit.Minuit` and `minuit2.Minuit` and compare
@@ -987,12 +987,12 @@ files — `cargo test --all-features`):
 This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). Verification is automated and runs in CI.
 
 **Verification snapshot in this checkout** (differential counts from
-`reports/verification/diff_summary.md`, regenerated with v0.5.2; the
+`reports/verification/diff_summary.md`, checked again for v0.6.0; the
 traceability/coverage rows are from the full-run manifest of 2026-02-11):
 
 | Metric | Value |
 |--------|-------|
-| Differential workloads | 12 (pass=12, warn=0, fail=0) |
+| Differential workloads | 15 (pass=15, warn=0, fail=0) |
 | Traceability matrix | 415 symbols (implemented=303, waived=112, unresolved=0) |
 | Rust line coverage | 73% (no-default-features), 70% (all-features) |
 | Executed-surface gaps | P0=0, P1=48, P2=425 |
