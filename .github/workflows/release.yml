@@ -39,15 +39,16 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           VERSION="${TAG#v}"
-          # `awk -v` binds `target` as data, never program text; `index(...) == 1`
-          # is a literal prefix match (no regex interpretation of VERSION).
-          awk -v target="## [${VERSION}]" '
-            index($0, target) == 1 { found = 1; next }
-            /^## \[/               { if (found) exit }
+          # `awk -v` binds `target` as data, never program text; the comparison
+          # is literal (no regex interpretation of VERSION).
+          awk -v target="## ${VERSION}" '
+            $0 == target { found = 1; next }
+            /^## /       { if (found) exit }
             found
           ' CHANGELOG.md > RELEASE_NOTES.md
-          if [ ! -s RELEASE_NOTES.md ]; then
-            echo "No CHANGELOG entry for ${VERSION}, falling back to auto-generated notes." > RELEASE_NOTES.md
+          if ! grep -q '^- ' RELEASE_NOTES.md; then
+            echo "::error::CHANGELOG.md has no entries under '## ${VERSION}'"
+            exit 1
           fi
 
       - name: Create Release
