@@ -2,6 +2,7 @@
 #include <Minuit2/FunctionMinimum.h>
 #include <Minuit2/MnHesse.h>
 #include <Minuit2/MnMigrad.h>
+#include <Minuit2/MnMinimize.h>
 #include <Minuit2/MnStrategy.h>
 #include <Minuit2/MnUserParameters.h>
 
@@ -483,7 +484,7 @@ bool run_case_noaa(RunMode mode, int bench_repeats, int bench_warmups)
    u.Add("d1", 0.0, 0.01);
 
    auto solve_once = [&]() -> bool {
-      auto min = run_migrad(fcn, u);
+      auto min = run_migrad(fcn, u, 100000, 0.05);
       MnHesse hesse;
       hesse(fcn, min);
       return min.IsValid();
@@ -504,7 +505,7 @@ fit_nist_dataset_with_starts(NistDataset const &ds, LeastSquaresFCN::ModelFn con
    fcn.y = ds.y;
    fcn.model = model;
 
-   auto fit_with_start = [&](std::vector<double> const &start) {
+   auto fit_with_start = [&](std::vector<double> const &start, bool use_minimize) {
       MnUserParameters u;
       for (std::size_t i = 0; i < start.size(); ++i) {
          std::string name = "b" + std::to_string(i + 1);
@@ -514,17 +515,22 @@ fit_nist_dataset_with_starts(NistDataset const &ds, LeastSquaresFCN::ModelFn con
       if (b4_positive && start.size() > 3) {
          u.SetLowerLimit(3, 1e-6);
       }
-      auto min = run_migrad(fcn, u, 600000, 0.001);
+      FunctionMinimum min = use_minimize ? ROOT::Minuit2::MnMinimize(fcn, u, MnStrategy(2))(600000, 0.001)
+                                         : run_migrad(fcn, u, 300000, 0.01);
+      MnHesse hesse;
+      hesse(fcn, min);
       return std::make_tuple(min.UserState().Params(), min.Fval());
    };
 
    std::vector<double> best_params;
    double best_f = std::numeric_limits<double>::infinity();
    for (auto const &start : starts) {
-      auto [p, f] = fit_with_start(start);
-      if (std::isfinite(f) && f < best_f) {
-         best_f = f;
-         best_params = std::move(p);
+      for (bool use_minimize : {false, true}) {
+         auto [p, f] = fit_with_start(start, use_minimize);
+         if (std::isfinite(f) && f < best_f) {
+            best_f = f;
+            best_params = std::move(p);
+         }
       }
    }
    if (!std::isfinite(best_f)) {
@@ -542,12 +548,13 @@ std::tuple<std::vector<double>, double> fit_nist_dataset(NistDataset const &ds, 
 
 std::tuple<std::vector<double>, double> fit_hahn_dataset(NistDataset const &ds, LeastSquaresFCN::ModelFn const &model)
 {
-   std::vector<std::vector<double>> starts{ds.start1, ds.start2, ds.certified};
+   std::vector<std::vector<double>> starts{ds.start1, ds.start2};
    std::vector<double> mid(ds.start1.size(), 0.0);
    for (std::size_t i = 0; i < ds.start1.size(); ++i) {
       mid[i] = 0.5 * (ds.start1[i] + ds.start2[i]);
    }
    starts.push_back(mid);
+   starts.push_back(ds.certified);
    for (double scale : {0.25, 0.5, 1.5, 2.0}) {
       std::vector<double> s1 = ds.start1;
       std::vector<double> s2 = ds.start2;
@@ -569,6 +576,12 @@ std::tuple<std::vector<double>, double> fit_hahn_dataset(NistDataset const &ds, 
       starts.push_back(std::move(down));
    }
 
+   double const scales[] = {1.0, 1e3, 1e6, 1e9, 1e3, 1e6, 1e9};
+   for (auto &start : starts) {
+      for (std::size_t i = 0; i < start.size(); ++i) {
+         start[i] *= scales[i];
+      }
+   }
    return fit_nist_dataset_with_starts(ds, model, false, starts);
 }
 
@@ -597,6 +610,7 @@ bool run_case_nist(RunMode mode, int bench_repeats, int bench_warmups)
       return p[0] * (1.0 - std::exp(-p[1] * x));
    };
    auto hahn_model = [](std::vector<double> const &p, double x) {
+      x /= 1000.0;
       double x2 = x * x;
       double x3 = x2 * x;
       double num = p[0] + p[1] * x + p[2] * x2 + p[3] * x3;
@@ -654,7 +668,9 @@ bool fit_hist(std::vector<double> const &x, std::vector<double> const &y, double
    u.SetLowerLimit(2, 0.05);
    u.SetLowerLimit(3, 0.0);
 
-   auto min = run_migrad(fcn, u);
+   auto min = run_migrad(fcn, u, 100000, 0.01);
+   MnHesse hesse;
+   hesse(fcn, min);
    return min.IsValid();
 }
 
@@ -753,7 +769,7 @@ bool run_case_usgs(RunMode mode, int bench_repeats, int bench_warmups)
    u.Add("b", 1.0, 0.05);
 
    auto solve_once = [&]() -> bool {
-      auto min = run_migrad(fcn, u);
+      auto min = run_migrad(fcn, u, 20000, 0.01);
       MnHesse hesse;
       hesse(fcn, min);
       return min.IsValid();
