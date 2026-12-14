@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed MINOS profiling evaluates feasible coordinates and returns valid displacements for intervals capped by a parameter limit. Exhausted refits retain their call-limit flag. By Christoph Deil (@cdeil), #59
+
 ## 0.7.1
 
 - Added A browser package, `minuit2-wasm`, with synchronous JavaScript cost functions, Migrad, Simplex, Minimize, Hesse, MINOS, contours and scans. Results are bit-identical to native Rust on the 15 reference workloads. It is built locally and is not published to npm
