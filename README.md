@@ -56,7 +56,7 @@ No hand-written `unsafe`. No ROOT, GSL, C, or C++ dependency.
 - **Python bindings.** [PyO3](https://pyo3.rs/) bindings exposing a measured `iminuit.Minuit`-compatible subset. Build with [maturin](https://www.maturin.rs/).
 - **Parallel scans.** Optional [`rayon`](https://docs.rs/rayon) support for 1D parameter scans.
 - **Numerical stability.** Tests cover FCNs that return NaN or infinity near invalid regions, and non-positive-definite covariance matrices are corrected via eigenvalue shift.
-- **Checked against ROOT.** Differential testing against ROOT `v6-36-08`: 15 workloads, 415 traced symbols, automated CI gates.
+- **Checked against ROOT.** Differential testing against ROOT `v6-36-08`: 15 workloads and 415 traced symbols. CI checks the traced symbols and runs tests against stored ROOT results. The full comparison is run by hand before a release.
 
 ---
 
@@ -984,7 +984,7 @@ files — `cargo test --all-features`):
 
 ## Verification (ROOT Parity)
 
-This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). Verification is automated and runs in CI.
+This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). One script runs the whole verification. CI checks the traced symbols and runs tests against stored ROOT results; it does not run the 15-workload comparison, which needs a ROOT build.
 
 **Verification snapshot in this checkout** (differential counts from
 `reports/verification/diff_summary.md`, checked again for v0.6.0; the
