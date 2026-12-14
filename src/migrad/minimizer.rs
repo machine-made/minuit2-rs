@@ -91,12 +91,12 @@ impl VariableMetricMinimizer {
         // Generate seed: FCN eval + analytical gradient + V₀
         let seed = MigradSeedGenerator::generate_with_gradient(fcn, trafo, strategy);
 
-        if seed.nfcn() >= maxfcn {
-            return FunctionMinimum::with_call_limit(seed, Vec::new(), up);
-        }
-
         if !seed.is_valid() {
             return FunctionMinimum::new(seed, Vec::new(), up);
+        }
+
+        if seed.nfcn() >= maxfcn {
+            return FunctionMinimum::with_call_limit(seed, Vec::new(), up);
         }
 
         // EDM tolerance: F77 Minuit compatibility factor

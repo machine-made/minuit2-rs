@@ -44,7 +44,7 @@ pub(super) fn calculate(
             let jac_j = trafo.dint2ext(ext_j, state.parameters().vec()[j]);
             let (row, col) = (ext_i.min(ext_j), ext_i.max(ext_j));
             let jacobian_term = jac_i * supplied[col * (col + 1) / 2 + row] * jac_j;
-            let value = if i == j && saved_gradient.can_use_external_gradient() {
+            let value = if i == j {
                 let gradient = if let Some(external) = external_gradient {
                     external[ext_i]
                 } else {
@@ -137,7 +137,7 @@ pub(super) fn calculate(
 /// Return the failed-Hessian state of ROOT MnHesse.cxx:118-122.
 ///
 /// The matrix is zero. Parameters, gradient, EDM and call count are those of the input state.
-fn hesse_failed(state: &MinimumState) -> HesseResult {
+pub(super) fn hesse_failed(state: &MinimumState) -> HesseResult {
     let n = state.parameters().vec().len();
     let mut error = MinimumError::new(DMatrix::zeros(n, n), 1.0);
     error.set_hesse_failed(true);

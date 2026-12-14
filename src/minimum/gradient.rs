@@ -5,13 +5,6 @@
 
 use nalgebra::DVector;
 
-#[derive(Debug, Clone)]
-enum ExternalGradient {
-    RecoverFromInternal,
-    Stored(Vec<f64>),
-    UnsupportedParameterSpace,
-}
-
 /// Internal first derivatives, diagonal second derivatives, and numerical differentiation steps.
 /// # Examples
 ///
@@ -27,7 +20,8 @@ pub struct FunctionGradient {
     /// First derivatives ∂`f/∂p_i`.
     grad: DVector<f64>,
     /// Retained for bounded analytical Hesse, which accepts `&dyn FCN`.
-    external_gradient: ExternalGradient,
+    /// When absent, Hesse recovers it from the internal gradient.
+    external_gradient: Option<Vec<f64>>,
     /// Second derivative estimates ∂`²f/∂p_i²`.
     g2: DVector<f64>,
     /// Step sizes used to compute the gradient.
@@ -48,7 +42,7 @@ impl FunctionGradient {
             gstep,
             valid: true,
             analytical: false,
-            external_gradient: ExternalGradient::RecoverFromInternal,
+            external_gradient: None,
         }
     }
 
@@ -62,8 +56,15 @@ impl FunctionGradient {
             gstep: DVector::zeros(n),
             valid: true,
             analytical: true,
-            external_gradient: ExternalGradient::RecoverFromInternal,
+            external_gradient: None,
         }
+    }
+
+    /// Represent rejected analytical derivatives without a usable gradient.
+    pub(crate) fn invalid_analytical(n: usize) -> Self {
+        let mut gradient = Self::analytical(DVector::zeros(n));
+        gradient.set_valid(false);
+        gradient
     }
 
     /// Return first derivatives with respect to internal parameters.
@@ -85,26 +86,11 @@ impl FunctionGradient {
     }
 
     pub(crate) fn external_gradient(&self) -> Option<&[f64]> {
-        if let ExternalGradient::Stored(gradient) = &self.external_gradient {
-            Some(gradient)
-        } else {
-            None
-        }
+        self.external_gradient.as_deref()
     }
 
     pub(crate) fn set_external_gradient(&mut self, gradient: Vec<f64>) {
-        self.external_gradient = ExternalGradient::Stored(gradient);
-    }
-
-    pub(crate) fn set_unsupported_parameter_space(&mut self) {
-        self.external_gradient = ExternalGradient::UnsupportedParameterSpace;
-    }
-
-    pub(crate) fn can_use_external_gradient(&self) -> bool {
-        !matches!(
-            self.external_gradient,
-            ExternalGradient::UnsupportedParameterSpace
-        )
+        self.external_gradient = Some(gradient);
     }
 
     pub(crate) fn set_g2(&mut self, g2: DVector<f64>) {

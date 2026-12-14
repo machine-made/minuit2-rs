@@ -85,12 +85,28 @@ impl MigradSeedGenerator {
         MinimumSeed::new(state, trafo.clone())
     }
 
-    /// Generate seed using analytical gradients from user.
+    /// Generate a seed using external analytical gradients from the user.
+    ///
+    /// Internal derivatives produce an invalid seed without evaluating the function.
     pub fn generate_with_gradient(
         fcn: &dyn FCNGradient,
         trafo: &MnUserTransformation,
         strategy: &MnStrategy,
     ) -> MinimumSeed {
+        if !AnalyticalGradientCalculator::supports_derivative_space(fcn) {
+            let parameters =
+                MinimumParameters::unevaluated(DVector::from_vec(trafo.initial_internal_values()));
+            let n = trafo.variable_parameters();
+            let state = MinimumState::new(
+                parameters,
+                MinimumError::not_available(n),
+                FunctionGradient::invalid_analytical(n),
+                f64::INFINITY,
+                0,
+            );
+            return MinimumSeed::new(state, trafo.clone());
+        }
+
         // ROOT (MnSeedGenerator, CallWithAnalyticalGradientCalculator): a function
         // with neither g2 nor a Hessian gets the numerical seed, with the
         // function evaluation and the central-difference probes counted.
