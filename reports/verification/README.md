@@ -75,9 +75,14 @@ python3 scripts/generate_verification_scorecard.py
 - `verification/traceability/executed_surface_gaps_baseline.csv`
 - `verification/traceability/waivers.csv`
 
-## Last generated snapshot
+## Current differential result
 
-From `reports/verification/manifest.json`, generated at
+`diff_summary.md` holds the current comparison: 15 workloads, 15 pass, 0 warn, 0 fail.
+
+## Last full-run snapshot
+
+This older snapshot also covers coverage and benchmarks. It predates three workloads and
+the call-count fixes. From `reports/verification/manifest.json`, generated at
 `2026-02-11T13:57:34Z`:
 - pass: 10
 - warn: 2
