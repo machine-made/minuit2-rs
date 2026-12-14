@@ -432,12 +432,14 @@ fn fit_dataset(
     }
 }
 
+type FitWithCalls = (Vec<f64>, Vec<f64>, f64, usize, usize);
+
 fn fit_dataset_best(
     ds: &NistDataset,
     model: fn(&[f64], f64) -> f64,
     limit_b4_positive: bool,
     count_calls: bool,
-) -> Result<(Vec<f64>, Vec<f64>, f64, usize, usize), String> {
+) -> Result<FitWithCalls, String> {
     let mut total_calls = 0;
     let mut starts: Vec<Vec<f64>> = vec![ds.start1.clone(), ds.start2.clone()];
     if ds.name.eq_ignore_ascii_case("Hahn1") {
