@@ -1013,6 +1013,14 @@ scripts/run_full_verification.sh v6-36-08
 <details>
 <summary>Developer verification guide (click to expand)</summary>
 
+The transformation of supplied external curvature at parameter limits follows
+[ROOT v6-42-00](https://github.com/root-project/root/blob/ee60383227ba1b4eae87494b483c1c274c06b204/math/minuit2/src/AnalyticalGradientCalculator.cxx#L68-L165).
+ROOT has included the gradient times the second derivative of the bound
+transformation since 6.40.04.
+The differential suite uses the earlier `v6-36-08` pin. Its supplied-Hessian
+workload has free parameters, for which the gradient term is zero.
+The analytical `FCNGradient` path expects external gradients.
+
 ### High-Confidence Areas
 
 - Numerical correctness: [`parity/parity_ulp.json`](parity/parity_ulp.json) compares 218 fields: 80 exact, 138 measured, 0 registered divergences, 0 outside tolerance.

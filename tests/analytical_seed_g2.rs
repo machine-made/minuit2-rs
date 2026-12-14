@@ -52,26 +52,41 @@ impl FCNGradient for ConcaveX {
     }
 }
 
-fn assert_seed_g2(seed: &MinimumSeed, trafo: &MnUserTransformation, g2_ext: &[f64]) {
-    let g2 = seed.gradient().g2();
-    let internal = seed.parameters().vec();
-    for i in 0..g2.len() {
+// All limited parameters in these tests have two limits. Evaluate the
+// sine-map derivatives in external coordinates for an independent oracle.
+fn expected_curvature(parameter: &MinuitParameter, x: f64, diagonal: f64, gradient: f64) -> f64 {
+    if parameter.has_limits() {
+        let (lo, up) = (parameter.lower_limit(), parameter.upper_limit());
+        (x - lo) * (up - x) * diagonal + (f64::midpoint(lo, up) - x) * gradient
+    } else {
+        diagonal
+    }
+}
+
+fn assert_seed_g2(seed: &MinimumSeed, function: &dyn FCNGradient, g2_ext: &[f64]) {
+    let trafo = seed.trafo();
+    let external = trafo.transform(seed.parameters().vec().as_slice());
+    let gradient = function.gradient(&external);
+    for (i, &got) in seed.gradient().g2().iter().enumerate() {
         let ext = trafo.ext_of_int(i);
-        let dxdi = trafo.dint2ext(ext, internal[i]);
-        let expected = dxdi * dxdi * g2_ext[ext];
-        // dxdi squared times g2 rounds as a product of two doubles.
-        // The bound 1e-10 sits well above one ulp of that product.
-        assert!(
-            (g2[i] - expected).abs() < 1e-10,
-            "g2[{i}] = {}, dxdi^2 * g2_ext = {expected}",
-            g2[i]
-        );
+        let parameter = &trafo.parameters()[ext];
+        let expected = expected_curvature(parameter, external[ext], g2_ext[ext], gradient[ext]);
+        if parameter.has_limits() {
+            // The independent external-coordinate calculation orders the
+            // arithmetic differently from the sine transform.
+            assert!(
+                (got - expected).abs() < 1e-10,
+                "g2[{i}] = {got}, expected {expected}"
+            );
+        } else {
+            assert_eq!(got, expected, "g2[{i}]");
+        }
     }
 }
 
 /// Check the seed g2 for a positive diagonal, with and without a limit.
 #[test]
-fn seed_g2_equals_dxdi_squared_times_user_g2() {
+fn seed_g2_uses_the_second_order_chain_rule() {
     let free = MnUserTransformation::new(vec![
         MinuitParameter::new(0, "x", 1.2, 0.1),
         MinuitParameter::new(1, "y", -0.7, 0.1),
@@ -79,7 +94,7 @@ fn seed_g2_equals_dxdi_squared_times_user_g2() {
     let free_seed =
         MigradSeedGenerator::generate_with_gradient(&QuadraticG2, &free, &MnStrategy::new(1));
     let free_start = free.initial_internal_values();
-    assert_seed_g2(&free_seed, &free, &[6.0, 10.0]);
+    assert_seed_g2(&free_seed, &QuadraticG2, &[6.0, 10.0]);
     // The seed copies the start. The bound 1e-15 is a few ulp of a value near 1.
     assert!(
         (free_seed.parameters().vec()[0] - free_start[0]).abs() < 1e-15,
@@ -99,20 +114,11 @@ fn seed_g2_equals_dxdi_squared_times_user_g2() {
     let limited_seed =
         MigradSeedGenerator::generate_with_gradient(&QuadraticG2, &limited, &MnStrategy::new(1));
     let limited_start = limited.initial_internal_values();
-    assert_seed_g2(&limited_seed, &limited, &[6.0, 10.0]);
+    assert_seed_g2(&limited_seed, &QuadraticG2, &[6.0, 10.0]);
     // The seed copies the start. The bound 1e-12 is a few thousand ulp of an angle near 1.
     assert!(
         (limited_seed.parameters().vec()[0] - limited_start[0]).abs() < 1e-12,
         "a positive g2 must leave x at the start"
-    );
-    let x_ext = limited.int2ext(0, limited_seed.parameters().vec()[0]);
-    let closed = (x_ext - lo) * (up - x_ext) * 6.0;
-    // (x-lo)*(up-x)*g2 rounds as a product of two doubles.
-    // The bound 1e-10 sits above the sine-map rounding of that product.
-    assert!(
-        (limited_seed.gradient().g2()[0] - closed).abs() < 1e-10,
-        "g2[0] = {}, (x-lo)*(up-x)*g2_ext = {closed}",
-        limited_seed.gradient().g2()[0]
     );
     // y is unbounded, so dxdi is 1 and g2 is the supplied 10.
     // The bound 1e-12 is about 1000 ulp of 10 (ulp 1.8e-15).
@@ -128,7 +134,7 @@ fn seed_escape_keeps_user_g2() {
     ]);
     let free_seed =
         MigradSeedGenerator::generate_with_gradient(&ConcaveX, &free, &MnStrategy::new(1));
-    assert_seed_g2(&free_seed, &free, &[-6.0, 10.0]);
+    assert_seed_g2(&free_seed, &ConcaveX, &[-6.0, 10.0]);
     let free_start = free.initial_internal_values();
     // The analytical probe has length 1, so a real move is far above 1e-3.
     assert!(
@@ -144,17 +150,7 @@ fn seed_escape_keeps_user_g2() {
     ]);
     let limited_seed =
         MigradSeedGenerator::generate_with_gradient(&ConcaveX, &limited, &MnStrategy::new(1));
-    assert_seed_g2(&limited_seed, &limited, &[-6.0, 10.0]);
-    let x_ext = limited.int2ext(0, limited_seed.parameters().vec()[0]);
-    let dxdi2 = (x_ext - lo) * (up - x_ext);
-    let closed = dxdi2 * -6.0;
-    // (x-lo)*(up-x)*g2 after the move rounds as a product of two doubles.
-    // The bound 1e-9 covers that product at the escaped point.
-    assert!(
-        (limited_seed.gradient().g2()[0] - closed).abs() < 1e-9,
-        "g2[0] = {}, (x-lo)*(up-x)*g2_ext = {closed}",
-        limited_seed.gradient().g2()[0]
-    );
+    assert_seed_g2(&limited_seed, &ConcaveX, &[-6.0, 10.0]);
 }
 
 /// Second-derivative supply. The g2 and the Hessian diagonal differ.
@@ -243,19 +239,15 @@ fn step_size_g2(trafo: &MnUserTransformation, int_i: usize) -> f64 {
 }
 
 fn assert_matches_external(seed: &MinimumSeed, trafo: &MnUserTransformation, ext_diag: &[f64]) {
-    let g2 = seed.gradient().g2();
-    let internal = seed.parameters().vec();
     let start = trafo.initial_internal_values();
-    for i in 0..g2.len() {
-        // A positive diagonal must leave the parameter at the start.
-        // The seed copies that value, so the comparison is exact.
-        assert_eq!(internal[i], start[i], "parameter {i} moved");
-        let ext = trafo.ext_of_int(i);
-        let dxdi = trafo.dint2ext(ext, internal[i]);
-        let expected = dxdi * dxdi * ext_diag[ext];
-        // Same product the seed stores. Equality is exact for that product.
-        assert_eq!(g2[i], expected, "g2[{i}]");
-    }
+    assert_eq!(seed.parameters().vec().as_slice(), start.as_slice());
+    assert_seed_g2(
+        seed,
+        &SplitSupply {
+            supply: Supply::Both,
+        },
+        ext_diag,
+    );
 }
 
 fn assert_step_size(seed: &MinimumSeed, trafo: &MnUserTransformation) {
@@ -387,9 +379,11 @@ fn escape_after_step_uses_user_g2_when_both_exist() {
             (x_end - start[0]).abs() > 1e-3,
             "limited={limited}: the escape did not move x, x = {x_end}"
         );
-        assert_seed_g2(&seed, &trafo, &[6.0, 10.0]);
-        let dxdi = trafo.dint2ext(0, x_end);
-        let hessian_at_end = dxdi * dxdi * -4.0;
+        assert_seed_g2(&seed, &BothNegativeHessian, &[6.0, 10.0]);
+        let external = trafo.transform(seed.parameters().vec().as_slice());
+        let gradient = BothNegativeHessian.gradient(&external);
+        let hessian_at_end =
+            expected_curvature(&trafo.parameters()[0], external[0], -4.0, gradient[0]);
         // The user g2 is 6 and the Hessian diagonal is -4. The gap is far above 1.
         assert!(
             (seed.gradient().g2()[0] - hessian_at_end).abs() > 1.0,
@@ -582,5 +576,69 @@ fn strategy2_analytical_seed_contains_the_full_inverse_hessian() {
                 seed.error().matrix()[(i, j)]
             );
         }
+    }
+}
+
+struct FixedCoupledQuadratic;
+
+impl FCN for FixedCoupledQuadratic {
+    fn value(&self, p: &[f64]) -> f64 {
+        let (x, y, z) = (p[0], p[1], p[2]);
+        2.0 * x * x + 3.0 * x * y + 5.0 * x * z + 7.0 * y * y + 11.0 * y * z + 13.0 * z * z
+    }
+
+    fn has_gradient(&self) -> bool {
+        true
+    }
+
+    fn has_hessian(&self) -> bool {
+        true
+    }
+
+    fn hessian(&self, _: &[f64]) -> Vec<f64> {
+        vec![4.0, 3.0, 14.0, 5.0, 11.0, 26.0]
+    }
+}
+
+impl FCNGradient for FixedCoupledQuadratic {
+    fn gradient(&self, p: &[f64]) -> Vec<f64> {
+        let (x, y, z) = (p[0], p[1], p[2]);
+        vec![
+            4.0 * x + 3.0 * y + 5.0 * z,
+            3.0 * x + 14.0 * y + 11.0 * z,
+            5.0 * x + 11.0 * y + 26.0 * z,
+        ]
+    }
+}
+
+#[test]
+fn strategy2_seed_uses_external_hessian_indices_across_a_fixed_parameter() {
+    let mut fixed = MinuitParameter::new(1, "y", 2.0, 0.1);
+    fixed.fix();
+    let trafo = MnUserTransformation::new(vec![
+        MinuitParameter::with_limits(0, "x", 0.0, 0.1, -1.0, 3.0),
+        fixed,
+        MinuitParameter::new(2, "z", 0.4, 0.1),
+    ]);
+    let seed = MigradSeedGenerator::generate_with_gradient(
+        &FixedCoupledQuadratic,
+        &trafo,
+        &MnStrategy::new(2),
+    );
+    assert!(seed.error().is_valid());
+    assert_eq!(seed.state().nfcn(), 1);
+
+    // At x = 0 the sine map gives J^2 = 3 and x'' = 1. The Hessian
+    // therefore has H_xx = 3 * 4 + 8. The active off-diagonal is
+    // H_xz = sqrt(3) * 5, so det(H) = 20 * 26 - 75 = 445.
+    let g2 = seed.gradient().g2();
+    // The sine Jacobian introduces a few ulps of roundoff at this scale.
+    assert!((g2[0] - 20.0).abs() < 1e-12);
+    assert_eq!(g2[1], 26.0);
+    let inverse = seed.error().matrix();
+    // At this well-conditioned matrix scale, 1e-14 allows roundoff in
+    // the transformed and inverted matrix entries.
+    for (i, j, expected) in [(0, 0, 26.0), (0, 1, -5.0 * 3.0_f64.sqrt()), (1, 1, 20.0)] {
+        assert!((inverse[(i, j)] - expected / 445.0).abs() < 1e-14);
     }
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed Migrad and Hesse now include the second derivative of the bound transformation in analytical curvature, as ROOT does since 6.40.04. For parameters with limits this differs from the ROOT 6.36.08 reference, which lacks the term. A supplied Hessian at a parameter limit can now guide Migrad to an interior minimum. By Christoph Deil (@cdeil), #53
+
 ## 0.6.1
 
 - Added a CI job that builds the crate for WebAssembly (`wasm32-unknown-unknown`), and `mise run check`, which runs the main CI checks on one machine

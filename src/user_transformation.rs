@@ -305,6 +305,32 @@ impl MnUserTransformation {
         }
     }
 
+    /// Add the gradient term in the diagonal second-order chain rule.
+    /// `jacobian_term` is the diagonal external curvature times the squared Jacobian.
+    pub(crate) fn internal_curvature(
+        &self,
+        ext: usize,
+        internal: f64,
+        jacobian_term: f64,
+        external_gradient: f64,
+    ) -> f64 {
+        let parameter = &self.parameters[ext];
+        let second_derivative = if parameter.has_limits() {
+            -0.5 * (parameter.upper_limit() - parameter.lower_limit()) * internal.sin()
+        } else if parameter.has_lower_limit() {
+            (1.0 + internal * internal).powf(-1.5)
+        } else if parameter.has_upper_limit() {
+            -(1.0 + internal * internal).powf(-1.5)
+        } else {
+            0.0
+        };
+        if second_derivative == 0.0 {
+            jacobian_term
+        } else {
+            jacobian_term + external_gradient * second_derivative
+        }
+    }
+
     /// Derivative d(internal)/d(external) for parameter `ext`.
     ///
     /// # Panics

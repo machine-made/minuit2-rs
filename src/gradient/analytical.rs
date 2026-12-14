@@ -8,7 +8,7 @@
 
 use nalgebra::DVector;
 
-use crate::fcn::{FCN, FCNGradient};
+use crate::fcn::{FCN, FCNGradient, GradientParameterSpace};
 use crate::minimum::gradient::FunctionGradient;
 use crate::minimum::parameters::MinimumParameters;
 use crate::user_transformation::MnUserTransformation;
@@ -63,6 +63,7 @@ impl AnalyticalGradientCalculator {
 
         // Call user's analytical gradient (returns gradient in external space)
         let ext_gradient = fcn.gradient(&external_vals);
+        let external_derivatives = fcn.grad_parameter_space() == GradientParameterSpace::External;
 
         // operator() stores a user g2 only when no Hessian exists.
         // A short vector or a non-finite entry is not a supplied g2.
@@ -83,6 +84,7 @@ impl AnalyticalGradientCalculator {
         let mut grad = DVector::zeros(n);
         let mut g2 = DVector::zeros(n);
         let mut gstep = DVector::zeros(n);
+        let mut has_limited_parameter = false;
 
         let error_def = fcn.error_def();
 
@@ -105,6 +107,7 @@ impl AnalyticalGradientCalculator {
             // Forward step: external + werr, clamped to upper limit
             let mut sav_plus = sav + werr;
             let p = &trafo.parameters()[ext_idx];
+            has_limited_parameter |= p.has_lower_limit() || p.has_upper_limit();
             if p.has_upper_limit() && sav_plus > p.upper_limit() {
                 sav_plus = p.upper_limit();
             }
@@ -125,10 +128,15 @@ impl AnalyticalGradientCalculator {
             // Direction magnitude: average of forward/backward internal steps
             let dirin = (0.5 * (vplu.abs() + vmin.abs())).max(gsmin);
 
-            // A stored g2 uses the factor dxdi squared.
+            // A supplied diagonal follows the second-order chain rule.
             // The step-size estimate stays when no g2 is stored.
             let g2i = if let Some(ext_g2) = &supplied_g2 {
-                dext_dint * dext_dint * ext_g2[ext_idx]
+                let jacobian_term = dext_dint * dext_dint * ext_g2[ext_idx];
+                if external_derivatives {
+                    trafo.internal_curvature(ext_idx, int_val, jacobian_term, g_ext)
+                } else {
+                    jacobian_term
+                }
             } else {
                 2.0 * error_def / (dirin * dirin)
             };
@@ -147,6 +155,15 @@ impl AnalyticalGradientCalculator {
         // Return analytical gradient with computed g2 and gstep
         let mut result = FunctionGradient::new(grad, g2, gstep);
         result.set_analytical(true);
+        if has_limited_parameter && Self::can_compute_g2(fcn) {
+            if external_derivatives {
+                result.set_external_gradient(ext_gradient);
+            } else {
+                // The existing FCNGradient path assumes external derivatives.
+                // An internal-space callback needs a separate calculator.
+                result.set_unsupported_parameter_space();
+            }
+        }
         result
     }
 

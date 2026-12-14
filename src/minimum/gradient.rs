@@ -5,6 +5,13 @@
 
 use nalgebra::DVector;
 
+#[derive(Debug, Clone)]
+enum ExternalGradient {
+    RecoverFromInternal,
+    Stored(Vec<f64>),
+    UnsupportedParameterSpace,
+}
+
 /// Internal first derivatives, diagonal second derivatives, and numerical differentiation steps.
 /// # Examples
 ///
@@ -19,6 +26,8 @@ use nalgebra::DVector;
 pub struct FunctionGradient {
     /// First derivatives ∂`f/∂p_i`.
     grad: DVector<f64>,
+    /// Retained for bounded analytical Hesse, which accepts `&dyn FCN`.
+    external_gradient: ExternalGradient,
     /// Second derivative estimates ∂`²f/∂p_i²`.
     g2: DVector<f64>,
     /// Step sizes used to compute the gradient.
@@ -39,6 +48,7 @@ impl FunctionGradient {
             gstep,
             valid: true,
             analytical: false,
+            external_gradient: ExternalGradient::RecoverFromInternal,
         }
     }
 
@@ -52,6 +62,7 @@ impl FunctionGradient {
             gstep: DVector::zeros(n),
             valid: true,
             analytical: true,
+            external_gradient: ExternalGradient::RecoverFromInternal,
         }
     }
 
@@ -71,6 +82,37 @@ impl FunctionGradient {
     #[must_use]
     pub fn gstep(&self) -> &DVector<f64> {
         &self.gstep
+    }
+
+    pub(crate) fn external_gradient(&self) -> Option<&[f64]> {
+        if let ExternalGradient::Stored(gradient) = &self.external_gradient {
+            Some(gradient)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn set_external_gradient(&mut self, gradient: Vec<f64>) {
+        self.external_gradient = ExternalGradient::Stored(gradient);
+    }
+
+    pub(crate) fn set_unsupported_parameter_space(&mut self) {
+        self.external_gradient = ExternalGradient::UnsupportedParameterSpace;
+    }
+
+    pub(crate) fn can_use_external_gradient(&self) -> bool {
+        !matches!(
+            self.external_gradient,
+            ExternalGradient::UnsupportedParameterSpace
+        )
+    }
+
+    pub(crate) fn set_g2(&mut self, g2: DVector<f64>) {
+        self.g2 = g2;
+    }
+
+    pub(crate) fn reset_steps(&mut self, n: usize) {
+        self.gstep = DVector::zeros(n);
     }
 
     /// Return the stored gradient validity flag.
