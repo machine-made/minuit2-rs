@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fixed Migrad and Hesse now include the second derivative of the bound transformation in analytical curvature, as ROOT does since 6.40.04. For parameters with limits this differs from the ROOT 6.36.08 reference, which lacks the term. A supplied Hessian at a parameter limit can now guide Migrad to an interior minimum. By Christoph Deil (@cdeil), #53
+- Fixed The square-root transforms preserve small positive distances to one-sided limits. For example, Migrad now evaluates a start of `7.5e-13` at the supplied value for a lower limit of zero.
 - Changed `MnMigrad::minimize_grad` now rejects a function that declares `GradientParameterSpace::Internal`. It returns an invalid minimum with the starting values, an `fval` of `NaN` and zero calls. Earlier releases applied the bound transformation to such gradients twice, so fits with limits used wrong gradients. Supply derivatives in external coordinates, or call `MnMigrad::minimize` for numerical gradients. ROOT accepts internal gradients; this crate does not. By Christoph Deil (@cdeil), #54
 
 ## 0.6.1
