@@ -99,7 +99,7 @@ struct HistChi2 {
 }
 
 impl HistChi2 {
-    fn model(p: &[f64], x: f64) -> f64 {
+    fn model(p: &[f64; 5], x: f64) -> f64 {
         let amp = p[0];
         let mu = p[1];
         let sig = p[2];
@@ -117,13 +117,14 @@ impl HistChi2 {
 
 impl FCN for HistChi2 {
     fn value(&self, p: &[f64]) -> f64 {
+        let p: &[f64; 5] = p.try_into().expect("dimuon fit has five parameters");
         let mut chi2 = 0.0;
-        for i in 0..self.x.len() {
-            let pred = Self::model(p, self.x[i]);
+        for ((&x, &y), &sigma) in self.x.iter().zip(&self.y).zip(&self.sigma) {
+            let pred = Self::model(p, x);
             if !pred.is_finite() {
                 return 1e30;
             }
-            let r = (self.y[i] - pred) / self.sigma[i];
+            let r = (y - pred) / sigma;
             chi2 += r * r;
         }
         chi2
@@ -366,8 +367,12 @@ fn fit_histogram(
             .map_err(|e| format!("failed to create {output_path}: {e}"))?;
         writeln!(out, "bin_center,count,sigma,model,residual")
             .map_err(|e| format!("failed to write {output_path}: {e}"))?;
+        let p_array: &[f64; 5] = p
+            .as_slice()
+            .try_into()
+            .expect("dimuon fit has five parameters");
         for i in 0..x.len() {
-            let m = HistChi2::model(&p, x[i]);
+            let m = HistChi2::model(p_array, x[i]);
             let r = y[i] - m;
             writeln!(
                 out,

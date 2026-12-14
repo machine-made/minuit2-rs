@@ -98,7 +98,7 @@ struct NoaaCo2Chi2 {
 }
 
 impl NoaaCo2Chi2 {
-    fn model(p: &[f64], t: f64) -> f64 {
+    fn model(p: &[f64; 8], t: f64) -> f64 {
         let w1 = 2.0 * PI * t;
         let w2 = 4.0 * PI * t;
         p[0] + p[1] * t
@@ -113,13 +113,14 @@ impl NoaaCo2Chi2 {
 
 impl FCN for NoaaCo2Chi2 {
     fn value(&self, p: &[f64]) -> f64 {
+        let p: &[f64; 8] = p.try_into().expect("CO2 fit has eight parameters");
         let mut chi2 = 0.0;
-        for i in 0..self.t_years.len() {
-            let pred = Self::model(p, self.t_years[i]);
+        for ((&t, &y), &sigma) in self.t_years.iter().zip(&self.y).zip(&self.sigma) {
+            let pred = Self::model(p, t);
             if !pred.is_finite() {
                 return 1e30;
             }
-            let r = (self.y[i] - pred) / self.sigma[i];
+            let r = (y - pred) / sigma;
             chi2 += r * r;
         }
         chi2
@@ -316,8 +317,12 @@ fn main() -> Result<(), String> {
         .map_err(|e| format!("failed to write {OUTPUT_PATH}: {e}"))?;
 
     let params = hesse.params();
+    let params: &[f64; 8] = params
+        .as_slice()
+        .try_into()
+        .expect("CO2 fit has eight parameters");
     for i in 0..t_abs.len() {
-        let fitted = NoaaCo2Chi2::model(&params, t_years[i]);
+        let fitted = NoaaCo2Chi2::model(params, t_years[i]);
         let residual = y[i] - fitted;
         writeln!(
             out,
