@@ -1,0 +1,16 @@
+# Scope for cargo-mutants, read locally and in CI.
+#
+# src/bin/ref_compare_runner.rs is a parity harness, not library code. Its
+# mutants only lengthen the run and are never part of the public surface.
+#
+# src/python.rs is behind `#[cfg(feature = "python")]`. The mutation job builds
+# with `--features parallel,trace` (no `python`), so none of python.rs is
+# compiled: every mutant there would be recorded as missed without a test ever
+# running. The Python bindings are covered by the `python` CI job (maturin +
+# pytest), so they are out of scope here.
+exclude_re = ["src/bin/", "src/python.rs"]
+
+# Local runs use these bounds to stop a hanging mutant. CI overrides them with
+# `--timeout 30`.
+timeout_multiplier = 10
+minimum_test_timeout = 30

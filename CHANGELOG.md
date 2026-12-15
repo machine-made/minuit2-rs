@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Changed The crate forbids unsafe code, and CI runs cargo-mutants, cargo-fuzz and cargo-semver-checks. Mutation testing shards the library across eight jobs. These quality checks do not change runtime behavior
+
 ## 0.7.0
 
 - Fixed Migrad and Hesse now include the second derivative of the bound transformation in analytical curvature, as ROOT does since 6.40.04. For parameters with limits this differs from the ROOT 6.36.08 reference, which lacks the term. A supplied Hessian at a parameter limit can now guide Migrad to an interior minimum. Covariances and call counts of fits with limits and analytical derivatives can change. By Christoph Deil (@cdeil), #53
