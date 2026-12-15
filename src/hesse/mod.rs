@@ -220,10 +220,15 @@ fn build_user_state_with_covariance(
         }
     }
 
-    // Parameter errors are sqrt(diagonal(user covariance)).
+    // Parameter errors use ROOT's nonlinear transform of the internal error,
+    // as in MnUserParameterState(MinimumState, ...): Int2extError takes
+    // sqrt(2 * up * InvHessian(i, i)) in internal units. The covariance above
+    // stays the linear Jacobian transform, also as in ROOT. Taking
+    // sqrt(cov(i, i)) here would report the linearised error instead.
     for i in 0..n {
         let ext_i = trafo.ext_of_int(i);
-        let err = ext_cov.get(i, i).sqrt();
+        let sigma_int = (2.0 * up * internal_cov[(i, i)]).sqrt();
+        let err = trafo.int2ext_error(ext_i, internal_params[i], sigma_int);
         user_state.set_error(ext_i, err);
     }
 

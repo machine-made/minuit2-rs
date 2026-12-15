@@ -7,7 +7,7 @@ use std::f64::consts::PI;
 use std::path::PathBuf;
 use std::process::Command;
 
-use minuit2::MnUserParameters;
+use minuit2::{FCN, MnHesse, MnMigrad, MnUserParameters};
 use serde_json::Value;
 
 /// Limits of one parameter, as `ref_compare_runner` sets them for each workload.
@@ -182,6 +182,73 @@ fn limited_errors_match_root_end_to_end() {
         for (k, (r, o)) in rust.iter().zip(&root).enumerate() {
             compare(
                 &format!("{id} errors[{k}]"),
+                *r,
+                *o,
+                TOLERANCE,
+                &mut mismatches,
+            );
+        }
+    }
+    assert_no_mismatch(&mismatches, TOLERANCE);
+}
+
+/// The same quadratic as `ref_compare_runner`, so the stored ROOT errors apply.
+struct Quadratic2;
+
+impl FCN for Quadratic2 {
+    fn value(&self, p: &[f64]) -> f64 {
+        let (x, y) = (p[0], p[1]);
+        let dx = x - 1.0;
+        let dy = y + 2.0;
+        dx * dx + 4.0 * dy * dy + 0.3 * x * y
+    }
+}
+
+/// HESSE reports the same nonlinear errors as MIGRAD and as ROOT.
+///
+/// Before this test, the HESSE path set each error to sqrt(covariance(i, i)).
+/// That is the linearised error. ROOT takes Int2extError of the internal
+/// error instead. For `quadratic2_limited_migrad` the linearised error of x
+/// is 1.003 against ROOT's 1.336. The tolerance is the one of the MIGRAD
+/// end-to-end test above.
+#[test]
+fn hesse_errors_match_root_for_limited_parameters() {
+    const TOLERANCE: f64 = 1e-6;
+    let mut mismatches = Vec::new();
+    let cases: [(&str, MnMigrad); 3] = [
+        (
+            "quadratic2_lower_limited_migrad",
+            MnMigrad::new()
+                .add_lower_limited("x", 0.4, 0.1, 0.0)
+                .add_lower_limited("y", -1.0, 0.1, -2.5)
+                .tolerance(0.1),
+        ),
+        (
+            "quadratic2_upper_limited_migrad",
+            MnMigrad::new()
+                .add_upper_limited("x", 0.4, 0.1, 1.8)
+                .add_upper_limited("y", -1.0, 0.1, -1.5)
+                .tolerance(0.1),
+        ),
+        (
+            "quadratic2_limited_migrad",
+            MnMigrad::new()
+                .add_limited("x", 0.4, 0.1, 0.0, 2.0)
+                .add_limited("y", -1.0, 0.1, -3.0, -1.0)
+                .tolerance(0.1),
+        ),
+    ];
+    for (id, fit) in cases {
+        let f = Quadratic2;
+        let minimum = fit.minimize(&f);
+        let hesse = MnHesse::new().calculate(&f, &minimum);
+        assert!(hesse.is_valid(), "{id}: HESSE did not converge");
+        let got = hesse.user_state().errors();
+        let want = numbers(&root_report(id)["errors"], id);
+        assert_eq!(got.len(), want.len(), "{id}: number of errors differs");
+        for (k, (r, o)) in got.iter().zip(&want).enumerate() {
+            compare(
+                &format!("{id} hesse errors[{k}]"),
                 *r,
                 *o,
                 TOLERANCE,
