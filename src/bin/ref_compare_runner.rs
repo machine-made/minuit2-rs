@@ -40,9 +40,10 @@ fn parse_workload_arg() -> Option<String> {
 }
 
 fn vec_json(v: &[f64]) -> String {
+    // Debug formatting preserves the exact f64 when the browser parity runner parses JSON.
     let items = v
         .iter()
-        .map(|x| format!("{x:.17}"))
+        .map(|x| format!("{x:?}"))
         .collect::<Vec<_>>()
         .join(",");
     format!("[{items}]")
@@ -62,7 +63,7 @@ fn to_json(result: &RunResult) -> String {
         || "null".to_string(),
         |m| {
             format!(
-                "{{\"valid\":{},\"parameter\":{},\"lower\":{:.17},\"upper\":{:.17}}}",
+                "{{\"valid\":{},\"parameter\":{},\"lower\":{:?},\"upper\":{:?}}}",
                 if m.valid { "true" } else { "false" },
                 m.parameter,
                 m.lower,
@@ -78,8 +79,8 @@ fn to_json(result: &RunResult) -> String {
             "\"workload\":\"{}\",",
             "\"algorithm\":\"{}\",",
             "\"valid\":{},",
-            "\"fval\":{:.17},",
-            "\"edm\":{:.17},",
+            "\"fval\":{:?},",
+            "\"edm\":{:?},",
             "\"nfcn\":{},",
             "\"params\":{},",
             "\"errors\":{},",

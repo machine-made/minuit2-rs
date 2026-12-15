@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Minuit2 WASM example</title></head>
+<body>
+<h1>Minuit2 in the browser</h1>
+<p>Fit a two-parameter quadratic and inspect its covariance.</p>
+<pre id="result">Loading…</pre>
+<script type="module">
+import init, { Fit } from '../../target/wasm-pkg/minuit2_wasm.js';
+const output = document.querySelector('#result');
+try {
+  await init();
+  const fit = new Fit(p => (p[0] - 1) ** 2 + 4 * (p[1] + 2) ** 2 + 0.3 * p[0] * p[1], 1);
+  fit.add('x', 0.4, 0.1);
+  fit.add('y', -1, 0.1);
+  fit.migrad();
+  const result = fit.hesse();
+  output.textContent = JSON.stringify({
+    valid: result.valid, fval: result.fval,
+    params: Array.from(result.params), errors: Array.from(result.errors),
+    covariance: result.covariance.map(row => Array.from(row)), nfcn: result.nfcn,
+  }, null, 2);
+  fit.free();
+} catch (error) { output.textContent = String(error); }
+</script>
+</body>
+</html>

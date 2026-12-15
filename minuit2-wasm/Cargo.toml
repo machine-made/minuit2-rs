@@ -1,0 +1,16 @@
+[package]
+name = "minuit2-wasm"
+version = "0.7.0"
+edition = "2024"
+rust-version = "1.86"
+description = "WebAssembly bindings for minuit2"
+license = "LGPL-2.1-or-later"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+minuit2 = { path = ".." }
+wasm-bindgen = "=0.2.108"
+js-sys = "=0.3.85"

@@ -62,6 +62,9 @@ harness = false
 # surfaces are both rendered.
 all-features = true
 
+[workspace]
+members = ["minuit2-wasm"]
+
 [lints.rust]
 missing_docs = "deny"
 # No module allows unsafe code, the Python bindings included.
