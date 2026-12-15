@@ -2,10 +2,23 @@
 //!
 //! Computes points tracing a contour where `F(x, y) = Fmin + Up` in the
 //! `(par_x, par_y)` plane.
+//!
+//! Each added point after the four MINOS cardinal points uses a bracketed
+//! ray solve. The solve runs at most [`RAY_BRACKET_MAX_STEPS`] profile
+//! expansions and [`RAY_SOLVE_MAX_STEPS`] profile evaluations per point.
+//! One `points` call keeps profile MIGRAD count at or below
+//! `100 * (npoints + 5) * (nvar + 1)`, as in ROOT `MnContours`.
+
+/// Maximum ray bracket-expansion steps per added contour point.
+const RAY_BRACKET_MAX_STEPS: usize = 32;
+/// Maximum ray solve steps per added contour point.
+const RAY_SOLVE_MAX_STEPS: usize = 32;
 
 pub mod contours_error;
 
 pub use contours_error::ContoursError;
+
+use std::cell::Cell;
 
 use crate::fcn::FCN;
 use crate::migrad::MnMigrad;
@@ -74,9 +87,21 @@ impl<'a> MnContours<'a> {
         reason = "retains the reference call budget calculation"
     )]
     pub fn points(&self, par_x: usize, par_y: usize, npoints: usize) -> Vec<(f64, f64)> {
+        self.points_with_profile_budget(par_x, par_y, npoints)
+            .0
+    }
+
+    /// Compute contour points and count profile MIGRAD runs.
+    fn points_with_profile_budget(
+        &self,
+        par_x: usize,
+        par_y: usize,
+        npoints: usize,
+    ) -> (Vec<(f64, f64)>, usize) {
         let npoints = npoints.max(4);
         let nvar = self.minimum.n_variable_params();
-        let _maxcalls = 100 * (npoints + 5) * (nvar + 1);
+        let max_profile_migrad = 100 * (npoints + 5) * (nvar + 1);
+        let profile_migrad_calls = Cell::new(0_usize);
 
         let up = self.minimum.up();
         let user_state = self.minimum.user_state();
@@ -84,7 +109,7 @@ impl<'a> MnContours<'a> {
         let (x_minos, y_minos) = self.minos_errors(par_x, par_y);
 
         if !x_minos.is_valid() || !y_minos.is_valid() {
-            return Vec::new();
+            return (Vec::new(), profile_migrad_calls.get());
         }
 
         // 4 cardinal points from MINOS
@@ -120,7 +145,7 @@ impl<'a> MnContours<'a> {
         let mut pts = vec![right, top, left, bottom];
 
         if npoints <= 4 {
-            return pts;
+            return (pts, profile_migrad_calls.get());
         }
 
         // Scale factors for distance computation
@@ -171,7 +196,17 @@ impl<'a> MnContours<'a> {
                 continue;
             }
 
-            let (new_x, new_y) = self.added_point(par_x, par_y, x_val, y_val, mid_x, mid_y, up);
+            let (new_x, new_y) = self.added_point(
+                par_x,
+                par_y,
+                x_val,
+                y_val,
+                mid_x,
+                mid_y,
+                up,
+                max_profile_migrad,
+                &profile_migrad_calls,
+            );
             if !new_x.is_finite() || !new_y.is_finite() {
                 continue;
             }
@@ -187,7 +222,7 @@ impl<'a> MnContours<'a> {
             pts.insert(max_idx + 1, (new_x, new_y));
         }
 
-        pts
+        (pts, profile_migrad_calls.get())
     }
 
     /// Compute full contour with MINOS errors for both axes.
@@ -208,15 +243,15 @@ impl<'a> MnContours<'a> {
     pub fn contour(&self, par_x: usize, par_y: usize, npoints: usize) -> ContoursError {
         let (x_minos, y_minos) = self.minos_errors(par_x, par_y);
 
-        let pts = self.points(par_x, par_y, npoints);
+        let (points, profile_migrad) = self.points_with_profile_budget(par_x, par_y, npoints);
 
         ContoursError {
             par_x,
             par_y,
-            points: pts,
+            points,
             x_minos,
             y_minos,
-            nfcn: 0,
+            nfcn: profile_migrad,
         }
     }
 
@@ -239,6 +274,8 @@ impl<'a> MnContours<'a> {
         mid_x: f64,
         mid_y: f64,
         up: f64,
+        max_profile_migrad: usize,
+        profile_migrad_calls: &Cell<usize>,
     ) -> (f64, f64) {
         if !up.is_finite()
             || up.is_sign_negative()
@@ -254,7 +291,18 @@ impl<'a> MnContours<'a> {
             return (f64::NAN, f64::NAN);
         }
         let s_max = self.ray_limit_scale(par_x, par_y, x_val, y_val, dir_x, dir_y);
-        let scale = self.ray_scale_on_level(par_x, par_y, x_val, y_val, dir_x, dir_y, s_max, up);
+        let scale = self.ray_scale_on_level(
+            par_x,
+            par_y,
+            x_val,
+            y_val,
+            dir_x,
+            dir_y,
+            s_max,
+            up,
+            max_profile_migrad,
+            profile_migrad_calls,
+        );
         if scale.is_finite() {
             (x_val + dir_x * scale, y_val + dir_y * scale)
         } else {
@@ -325,6 +373,8 @@ impl<'a> MnContours<'a> {
         dir_y: f64,
         s_max: f64,
         up: f64,
+        max_profile_migrad: usize,
+        profile_migrad_calls: &Cell<usize>,
     ) -> f64 {
         fn strictly_inside(scale: f64, lo: f64, hi: f64) -> bool {
             matches!(scale.partial_cmp(&lo), Some(std::cmp::Ordering::Greater))
@@ -332,7 +382,14 @@ impl<'a> MnContours<'a> {
         }
         let tolerance = 1e-3 * up;
         let delta_at = |scale: f64| {
-            self.profile_delta(par_x, par_y, x_val + dir_x * scale, y_val + dir_y * scale)
+            self.profile_delta(
+                par_x,
+                par_y,
+                x_val + dir_x * scale,
+                y_val + dir_y * scale,
+                max_profile_migrad,
+                profile_migrad_calls,
+            )
         };
         let s_mid = s_max.min(1.0);
         if !matches!(s_mid.partial_cmp(&0.0), Some(std::cmp::Ordering::Greater)) {
@@ -352,7 +409,7 @@ impl<'a> MnContours<'a> {
             hi = s_mid;
             hi_delta = first;
             let mut bracketed = false;
-            for _ in 0..64 {
+            for _ in 0..RAY_BRACKET_MAX_STEPS {
                 let next = (hi * 2.0).min(s_max);
                 if !matches!(next.partial_cmp(&hi), Some(std::cmp::Ordering::Greater)) {
                     return f64::NAN;
@@ -391,7 +448,7 @@ impl<'a> MnContours<'a> {
                 best_scale = scale;
             }
         }
-        for step in 0..64 {
+        for step in 0..RAY_SOLVE_MAX_STEPS {
             let eps = 1e-12 * (1.0 + hi);
             if !matches!(
                 (hi - lo).partial_cmp(&eps),
@@ -450,7 +507,19 @@ impl<'a> MnContours<'a> {
     ///
     /// Minimises every other parameter from the minimum values. Returns
     /// NaN when that refit is not valid.
-    fn profile_delta(&self, par_x: usize, par_y: usize, x: f64, y: f64) -> f64 {
+    fn profile_delta(
+        &self,
+        par_x: usize,
+        par_y: usize,
+        x: f64,
+        y: f64,
+        max_profile_migrad: usize,
+        profile_migrad_calls: &Cell<usize>,
+    ) -> f64 {
+        if profile_migrad_calls.get() >= max_profile_migrad {
+            return f64::NAN;
+        }
+        profile_migrad_calls.set(profile_migrad_calls.get() + 1);
         let user_state = self.minimum.user_state();
         let nparams = user_state.len();
         let mut builder = MnMigrad::new()

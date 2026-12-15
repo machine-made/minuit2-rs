@@ -27,7 +27,7 @@ pub struct ContoursError {
     pub x_minos: MinosError,
     /// MINOS errors for the y parameter.
     pub y_minos: MinosError,
-    /// Stored call count; the current contour builder sets this to zero.
+    /// Profile MIGRAD runs used to place added contour points (zero for four cardinals only).
     pub nfcn: usize,
 }
 
@@ -44,7 +44,7 @@ impl ContoursError {
         self.par_y
     }
 
-    /// Return the number of objective evaluations.
+    /// Return profile MIGRAD runs used while building added contour points.
     #[must_use]
     pub fn nfcn(&self) -> usize {
         self.nfcn

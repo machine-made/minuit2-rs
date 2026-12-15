@@ -34,7 +34,8 @@ fn contour_quadratic_ellipse() {
 
     assert_eq!(contour.xpar(), 0);
     assert_eq!(contour.ypar(), 1);
-    assert_eq!(contour.nfcn(), 0);
+    assert!(contour.nfcn() > 0);
+    assert!(contour.nfcn() <= 100 * (8 + 5) * (2 + 1));
     assert!(contour.x_min().is_finite(), "x minimum should be finite");
     assert!(contour.y_min().is_finite(), "y minimum should be finite");
 
@@ -206,6 +207,27 @@ fn contour_points_on_quartic_profile_level() {
             "point ({x}, {y}) has profiled delta {delta}, expected within 0.01 of 1"
         );
     }
+}
+
+#[test]
+fn contour_profile_migrad_count_within_root_budget_for_eight_points() {
+    let quadratic = |p: &[f64]| 2.0 * p[0] * p[0] + 8.0 * p[1] * p[1];
+    let result = MnMigrad::new()
+        .add("x", 5.0, 1.0)
+        .add("y", -3.0, 1.0)
+        .minimize(&quadratic);
+    assert!(result.is_valid());
+    let hesse_result = MnHesse::new().calculate(&quadratic, &result);
+    let contour = MnContours::new(&quadratic, &hesse_result).contour(0, 1, 8);
+    let budget = 100 * (8 + 5) * (2 + 1);
+    assert_eq!(contour.points.len(), 8);
+    assert!(contour.nfcn() > 0);
+    assert!(
+        contour.nfcn() <= budget,
+        "profile MIGRAD count {} exceeds ROOT budget {}",
+        contour.nfcn(),
+        budget
+    );
 }
 
 #[test]
