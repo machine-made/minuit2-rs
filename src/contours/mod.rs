@@ -78,19 +78,15 @@ impl<'a> MnContours<'a> {
     /// # Panics
     /// Panics if either external parameter index is out of range.
     #[must_use]
-    #[expect(
-        clippy::manual_midpoint,
-        reason = "keeps the operation order of the ROOT reference"
-    )]
-    #[expect(
-        clippy::no_effect_underscore_binding,
-        reason = "retains the reference call budget calculation"
-    )]
     pub fn points(&self, par_x: usize, par_y: usize, npoints: usize) -> Vec<(f64, f64)> {
         self.points_with_profile_budget(par_x, par_y, npoints).0
     }
 
     /// Compute contour points and count profile MIGRAD runs.
+    #[expect(
+        clippy::manual_midpoint,
+        reason = "keeps the operation order of the ROOT reference"
+    )]
     fn points_with_profile_budget(
         &self,
         par_x: usize,
