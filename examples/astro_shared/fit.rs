@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //! Native reference fits for the astronomy cases.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::Path;
 
@@ -10,7 +10,7 @@ use minuit2::mn_fcn::MnFcn;
 use minuit2::{
     FCN, FunctionMinimum, MnContours, MnHesse, MnMigrad, MnMinos, MnStrategy, MnUserParameters,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::astro_shared::{Case, Datum};
 
@@ -18,6 +18,8 @@ struct ChiSquared {
     case: Case,
     data: Vec<Datum>,
     calls: Cell<usize>,
+    fixed: Vec<bool>,
+    trace: RefCell<Vec<Vec<f64>>>,
 }
 
 impl FCN for ChiSquared {
@@ -27,6 +29,9 @@ impl FCN for ChiSquared {
             let residual = (datum.y - self.case.predict(parameters, datum)) / datum.sigma;
             sum + residual * residual
         });
+        let mut entry = vec![value];
+        entry.extend_from_slice(parameters);
+        self.trace.borrow_mut().push(entry);
         if value.is_finite() { value } else { 1e30 }
     }
 }
@@ -95,8 +100,8 @@ fn specs(case: Case) -> Vec<ParamSpec> {
     }
 }
 
-fn add_migrad(fit: MnMigrad, spec: &ParamSpec, value: f64) -> MnMigrad {
-    if spec.konst {
+fn add_migrad(fit: MnMigrad, spec: &ParamSpec, value: f64, force_const: bool) -> MnMigrad {
+    if spec.konst || force_const {
         fit.add_const(spec.name, value)
     } else if let (Some(lower), Some(upper)) = (spec.lower, spec.upper) {
         fit.add_limited(spec.name, value, spec.step, lower, upper)
@@ -109,8 +114,8 @@ fn add_migrad(fit: MnMigrad, spec: &ParamSpec, value: f64) -> MnMigrad {
     }
 }
 
-fn add_user(params: &mut MnUserParameters, spec: &ParamSpec, value: f64) {
-    if spec.konst {
+fn add_user(params: &mut MnUserParameters, spec: &ParamSpec, value: f64, force_const: bool) {
+    if spec.konst || force_const {
         params.add_const(spec.name, value);
     } else if let (Some(lower), Some(upper)) = (spec.lower, spec.upper) {
         params.add_limited(spec.name, value, spec.step, lower, upper);
@@ -123,12 +128,12 @@ fn add_user(params: &mut MnUserParameters, spec: &ParamSpec, value: f64) {
     }
 }
 
-fn builder(case: Case) -> MnMigrad {
+fn builder(case: Case, values: &[f64], fixed: &[bool], strategy: u32) -> MnMigrad {
     let mut fit = MnMigrad::new();
-    for spec in specs(case) {
-        fit = add_migrad(fit, &spec, spec.start);
+    for (index, spec) in specs(case).iter().enumerate() {
+        fit = add_migrad(fit, spec, values[index], fixed[index]);
     }
-    fit.with_strategy(2).tolerance(1e-8).max_fcn(20_000)
+    fit.with_strategy(strategy).tolerance(1e-8).max_fcn(20_000)
 }
 
 /// HESSE errors at the fitted values, from a fresh strategy-1 seed.
@@ -146,8 +151,8 @@ fn builder(case: Case) -> MnMigrad {
 fn fresh_errors(fcn: &ChiSquared, case: Case, values: &[f64]) -> Vec<Option<f64>> {
     let spec_list = specs(case);
     let mut params = MnUserParameters::new();
-    for (spec, value) in spec_list.iter().zip(values) {
-        add_user(&mut params, spec, *value);
+    for (index, (spec, value)) in spec_list.iter().zip(values).enumerate() {
+        add_user(&mut params, spec, *value, fcn.fixed[index]);
     }
     let trafo = params.trafo().clone();
     let mn_fcn = MnFcn::new(fcn, &trafo);
@@ -159,25 +164,76 @@ fn fresh_errors(fcn: &ChiSquared, case: Case, values: &[f64]) -> Vec<Option<f64>
     spec_list
         .iter()
         .enumerate()
-        .map(|(index, spec)| (!spec.konst).then(|| errors[index]))
+        .map(|(index, spec)| (!spec.konst && !fcn.fixed[index]).then(|| errors[index]))
         .collect()
 }
+/// Effective start, step and limits of one parameter of a fit.
+#[allow(dead_code)] // The browser engine reads every field.
+pub struct SpecOut {
+    pub name: String,
+    pub start: f64,
+    pub step: f64,
+    pub lower: Option<f64>,
+    pub upper: Option<f64>,
+    pub fixed: bool,
+}
 
-pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
+/// A completed fit: the reference JSON value plus the browser extras.
+#[allow(dead_code)] // The browser engine reads every field; native runs write only `reference`.
+pub struct FitResult {
+    pub reference: Value,
+    pub trace: Vec<Vec<f64>>,
+    pub model: Vec<f64>,
+    pub data: Vec<[f64; 5]>,
+    pub covariance: Option<Vec<Vec<Option<f64>>>>,
+    pub specs: Vec<SpecOut>,
+}
+
+/// Run one case. `starts`, `fixed` and `strategy` override the defaults in
+/// `specs` when given; with `None` starts and flags and strategy 2 the
+/// result is the native reference fit.
+#[allow(clippy::too_many_lines)] // One straight-line fit pipeline: seed, MIGRAD, HESSE, MINOS, contour.
+pub fn compute(
+    case: Case,
+    starts: Option<&[f64]>,
+    fixed: Option<&[bool]>,
+    strategy: u32,
+) -> Result<FitResult, String> {
+    let spec_list = specs(case);
+    let starts_used: Vec<f64> = spec_list
+        .iter()
+        .enumerate()
+        .map(|(index, spec)| {
+            starts
+                .and_then(|values| values.get(index).copied())
+                .unwrap_or(spec.start)
+        })
+        .collect();
+    let fixed_used: Vec<bool> = spec_list
+        .iter()
+        .enumerate()
+        .map(|(index, spec)| {
+            spec.konst
+                || fixed
+                    .and_then(|flags| flags.get(index).copied())
+                    .unwrap_or(false)
+        })
+        .collect();
     let fcn = ChiSquared {
         case,
+        fixed: fixed_used.clone(),
         data: case.data(),
         calls: Cell::new(0),
+        trace: RefCell::new(Vec::new()),
     };
-    let minimum = builder(case).minimize(&fcn);
+    let minimum = builder(case, &starts_used, &fixed_used, strategy).minimize(&fcn);
     if !minimum.is_valid() {
         return Err(format!(
             "{}: MIGRAD did not converge after {} evaluations (edm {:e}); check the parameter starts and steps in the case spec, or raise the call budget",
             case.name(),
             minimum.nfcn(),
             minimum.edm()
-        )
-        .into());
+        ));
     }
     let hesse = MnHesse::new().calculate(&fcn, &minimum);
     if !hesse.is_valid() {
@@ -186,8 +242,7 @@ pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
             case.name(),
             hesse.nfcn(),
             hesse.edm()
-        )
-        .into());
+        ));
     }
     let state = hesse.user_state();
     let values: Vec<f64> = (0..state.len())
@@ -217,7 +272,7 @@ pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
         Case::Blazar | Case::Supernova | Case::RadialVelocity => (0, 1),
     };
     let contour = MnContours::new(&fcn, &hesse).points(contour_axes.0, contour_axes.1, 8);
-    let result = json!({
+    let reference = json!({
         "case": case.name(),
         "data_points": fcn.data.len(),
         "chi2": hesse.fval(),
@@ -229,18 +284,73 @@ pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
         "contour_axes": [contour_axes.0, contour_axes.1],
         "contour": contour,
     });
+    let model: Vec<f64> = fcn
+        .data
+        .iter()
+        .map(|datum| case.predict(&values, datum))
+        .collect();
+    let data: Vec<[f64; 5]> = fcn
+        .data
+        .iter()
+        .map(|datum| {
+            [
+                datum.x,
+                datum.y,
+                datum.sigma,
+                datum.extra[0],
+                datum.extra[1],
+            ]
+        })
+        .collect();
+    let specs: Vec<SpecOut> = spec_list
+        .iter()
+        .enumerate()
+        .map(|(index, spec)| SpecOut {
+            name: spec.name.to_string(),
+            start: starts_used[index],
+            step: spec.step,
+            lower: spec.lower,
+            upper: spec.upper,
+            fixed: fixed_used[index],
+        })
+        .collect();
+    let variable: Vec<usize> = (0..values.len())
+        .filter(|index| !fixed_used[*index])
+        .collect();
+    let covariance = state.covariance().map(|cov| {
+        let mut matrix = vec![vec![None; values.len()]; values.len()];
+        for (row, main_index) in variable.iter().enumerate() {
+            for (col, other_index) in variable.iter().enumerate() {
+                matrix[*main_index][*other_index] = Some(cov.get(row, col));
+            }
+        }
+        matrix
+    });
+    let trace = std::mem::take(&mut *fcn.trace.borrow_mut());
+    Ok(FitResult {
+        reference,
+        trace,
+        model,
+        data,
+        covariance,
+        specs,
+    })
+}
+
+pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
+    let result = compute(case, None, None, 2)?;
     let output = format!("examples/data/astro/{}/reference.json", case.name());
     fs::write(
         Path::new(&output),
-        serde_json::to_string_pretty(&result)? + "\n",
+        serde_json::to_string_pretty(&result.reference)? + "\n",
     )?;
     println!(
         "{}: {} points, chi2={:.4}, {} evaluations, {} contour points",
         case.name(),
-        fcn.data.len(),
-        hesse.fval(),
-        fcn.calls.get(),
-        contour.len()
+        result.data.len(),
+        result.reference["chi2"].as_f64().unwrap_or(0.0),
+        result.reference["nfcn_total"].as_u64().unwrap_or(0),
+        result.reference["contour"].as_array().map_or(0, Vec::len),
     );
     Ok(())
 }

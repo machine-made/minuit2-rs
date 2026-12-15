@@ -65,7 +65,7 @@ harness = false
 all-features = true
 
 [workspace]
-members = ["minuit2-wasm"]
+members = ["minuit2-wasm", "web/engine"]
 exclude = ["fuzz"]
 
 [workspace.lints.rust]
