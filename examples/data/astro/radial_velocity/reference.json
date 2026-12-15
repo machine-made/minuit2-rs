@@ -1,0 +1,97 @@
+{
+  "case": "radial_velocity",
+  "chi2": 332.2093251897889,
+  "contour": [
+    [
+      4.2307613616726,
+      55.793891314346176
+    ],
+    [
+      4.231164195946733,
+      61.61525425931211
+    ],
+    [
+      4.23115677723815,
+      61.99691771504051
+    ],
+    [
+      4.231135545583497,
+      62.186487130546325
+    ],
+    [
+      4.23112057582473,
+      62.454619170804754
+    ],
+    [
+      4.230725158548368,
+      56.31418605763173
+    ],
+    [
+      4.230688960526996,
+      55.793891314346176
+    ],
+    [
+      4.230725158548368,
+      55.27359709611558
+    ]
+  ],
+  "contour_axes": [
+    0,
+    1
+  ],
+  "data_points": 256,
+  "edm": 5.49564299778467e-13,
+  "nfcn_migrad_hesse": 202,
+  "nfcn_total": 456,
+  "parameters": [
+    {
+      "hesse": 0.000036202833338940365,
+      "minos_lower": -0.00003619802137110795,
+      "minos_upper": 0.00003620312423172375,
+      "minos_valid": true,
+      "name": "period_days",
+      "value": 4.230725158548368
+    },
+    {
+      "hesse": 0.5203045095705197,
+      "minos_lower": -0.5202942182305992,
+      "minos_upper": 0.5202947432855543,
+      "minos_valid": true,
+      "name": "amplitude_m_s",
+      "value": 55.793891314346176
+    },
+    {
+      "hesse": 0.0,
+      "minos_lower": null,
+      "minos_upper": null,
+      "minos_valid": false,
+      "name": "eccentricity",
+      "value": 0.0
+    },
+    {
+      "hesse": 0.0,
+      "minos_lower": null,
+      "minos_upper": null,
+      "minos_valid": false,
+      "name": "omega_rad",
+      "value": 0.0
+    },
+    {
+      "hesse": 0.010877743306883778,
+      "minos_lower": -0.010879316184626968,
+      "minos_upper": 0.010875736088120551,
+      "minos_valid": true,
+      "name": "mean_anomaly_rad",
+      "value": -1.2258868950606157
+    },
+    {
+      "hesse": 0.3776798994320364,
+      "minos_lower": -0.37767983961942175,
+      "minos_upper": 0.3776777443322812,
+      "minos_valid": true,
+      "name": "zero_point_m_s",
+      "value": -1.894514279482406
+    }
+  ],
+  "valid": true
+}
