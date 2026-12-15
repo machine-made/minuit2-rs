@@ -63,12 +63,16 @@ harness = false
 # surfaces are both rendered.
 all-features = true
 
-[lints.rust]
+[workspace]
+members = ["minuit2-wasm"]
+exclude = ["fuzz"]
+
+[workspace.lints.rust]
 missing_docs = "deny"
 # No module allows unsafe code, the Python bindings included.
 unsafe_code = "deny"
 
-[lints.clippy]
+[workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 # Bug-catching lints at deny: these should never slip into a release.
@@ -78,6 +82,9 @@ unimplemented = "deny"
 use_debug = "deny"
 # A library should never terminate the host process.
 exit = "deny"
+
+[lints]
+workspace = true
 
 [[example]]
 name = "compare_runner"
