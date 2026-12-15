@@ -19,6 +19,9 @@ use nalgebra::DVector;
 pub struct FunctionGradient {
     /// First derivatives ∂`f/∂p_i`.
     grad: DVector<f64>,
+    /// Retained for bounded analytical Hesse, which accepts `&dyn FCN`.
+    /// When absent, Hesse recovers it from the internal gradient.
+    external_gradient: Option<Vec<f64>>,
     /// Second derivative estimates ∂`²f/∂p_i²`.
     g2: DVector<f64>,
     /// Step sizes used to compute the gradient.
@@ -39,6 +42,7 @@ impl FunctionGradient {
             gstep,
             valid: true,
             analytical: false,
+            external_gradient: None,
         }
     }
 
@@ -52,7 +56,15 @@ impl FunctionGradient {
             gstep: DVector::zeros(n),
             valid: true,
             analytical: true,
+            external_gradient: None,
         }
+    }
+
+    /// Represent rejected analytical derivatives without a usable gradient.
+    pub(crate) fn invalid_analytical(n: usize) -> Self {
+        let mut gradient = Self::analytical(DVector::zeros(n));
+        gradient.set_valid(false);
+        gradient
     }
 
     /// Return first derivatives with respect to internal parameters.
@@ -71,6 +83,22 @@ impl FunctionGradient {
     #[must_use]
     pub fn gstep(&self) -> &DVector<f64> {
         &self.gstep
+    }
+
+    pub(crate) fn external_gradient(&self) -> Option<&[f64]> {
+        self.external_gradient.as_deref()
+    }
+
+    pub(crate) fn set_external_gradient(&mut self, gradient: Vec<f64>) {
+        self.external_gradient = Some(gradient);
+    }
+
+    pub(crate) fn set_g2(&mut self, g2: DVector<f64>) {
+        self.g2 = g2;
+    }
+
+    pub(crate) fn reset_steps(&mut self, n: usize) {
+        self.gstep = DVector::zeros(n);
     }
 
     /// Return the stored gradient validity flag.

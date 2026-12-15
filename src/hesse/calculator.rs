@@ -86,6 +86,9 @@ fn call_limit_result(
 /// Otherwise, compute finite differences. Invert the Hessian and return an updated state.
 ///
 /// The supplied-Hessian path returns the first derivatives of the input state with zero step sizes.
+/// A manually constructed analytical gradient at a singular parameter limit needs an
+/// external derivative to transform a supplied Hessian. If it is unavailable, Hesse
+/// reports construction failure.
 /// ROOT also drops the saved steps there (MnHesse.cxx:128).
 /// Before numerical Hesse, analytical gradients receive numerical curvature and steps, following MnHesse.cxx:202-210.
 #[expect(
@@ -103,6 +106,10 @@ pub fn calculate(
     strategy: &MnStrategy,
     maxcalls: usize,
 ) -> HesseResult {
+    if !state.is_valid() {
+        return super::analytical::hesse_failed(state);
+    }
+
     // ROOT MnHesse.cxx:87-95 selects the analytical path before any function call.
     if state.gradient().is_analytical() && fcn.fcn().has_gradient() && fcn.fcn().has_hessian() {
         return super::analytical::calculate(fcn.fcn(), state, trafo);
