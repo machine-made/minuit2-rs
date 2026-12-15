@@ -120,6 +120,9 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
 
+      - name: Clippy browser bindings
+        run: cargo clippy -p minuit2-wasm --all-targets -- -D warnings
+
   doc:
     name: Documentation
     runs-on: ubuntu-latest
@@ -183,6 +186,20 @@ jobs:
 
       - name: Build with default features
         run: cargo build --target wasm32-unknown-unknown
+
+      - name: Install browser package tools
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.108 --locked
+          npm install --prefix target/tools/npm binaryen@132.0.0
+
+      - name: Build optimized browser package
+        run: WASM_OPT=target/tools/npm/node_modules/binaryen/bin/wasm-opt scripts/build_wasm_package.sh
+
+      - name: Check optimized WASM size
+        run: python3 scripts/check_wasm_size.py
+
+      - name: Compare browser and native results
+        run: CHROMIUM="$(command -v google-chrome || command -v chromium)" python3 scripts/test_browser_parity.py
 
   security:
     name: Security audit

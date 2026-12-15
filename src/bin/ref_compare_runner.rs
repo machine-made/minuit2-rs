@@ -16,6 +16,8 @@ struct RunResult {
     errors: Vec<f64>,
     covariance: Option<Vec<Vec<f64>>>,
     minos: Option<MinosResult>,
+    points: Option<Vec<(f64, f64)>>,
+    contour: Option<ContourResult>,
 }
 
 #[derive(Debug, Clone)]
@@ -24,6 +26,14 @@ struct MinosResult {
     parameter: usize,
     lower: f64,
     upper: f64,
+    nfcn: usize,
+}
+
+#[derive(Debug, Clone)]
+struct ContourResult {
+    points: Vec<(f64, f64)>,
+    x_minos_valid: bool,
+    y_minos_valid: bool,
 }
 
 fn parse_workload_arg() -> Option<String> {
@@ -40,9 +50,10 @@ fn parse_workload_arg() -> Option<String> {
 }
 
 fn vec_json(v: &[f64]) -> String {
+    // Debug formatting preserves the exact f64 when the browser parity runner parses JSON.
     let items = v
         .iter()
-        .map(|x| format!("{x:.17}"))
+        .map(|x| format!("{x:?}"))
         .collect::<Vec<_>>()
         .join(",");
     format!("[{items}]")
@@ -50,6 +61,15 @@ fn vec_json(v: &[f64]) -> String {
 
 fn mat_json(m: &[Vec<f64>]) -> String {
     let rows = m.iter().map(|r| vec_json(r)).collect::<Vec<_>>().join(",");
+    format!("[{rows}]")
+}
+
+fn points_json(points: &[(f64, f64)]) -> String {
+    let rows = points
+        .iter()
+        .map(|(x, y)| vec_json(&[*x, *y]))
+        .collect::<Vec<_>>()
+        .join(",");
     format!("[{rows}]")
 }
 
@@ -62,11 +82,27 @@ fn to_json(result: &RunResult) -> String {
         || "null".to_string(),
         |m| {
             format!(
-                "{{\"valid\":{},\"parameter\":{},\"lower\":{:.17},\"upper\":{:.17}}}",
+                "{{\"valid\":{},\"parameter\":{},\"lower\":{:?},\"upper\":{:?},\"nfcn\":{}}}",
                 if m.valid { "true" } else { "false" },
                 m.parameter,
                 m.lower,
-                m.upper
+                m.upper,
+                m.nfcn
+            )
+        },
+    );
+    let scan_points_json = result
+        .points
+        .as_deref()
+        .map_or_else(|| "null".to_string(), points_json);
+    let contour_json = result.contour.as_ref().map_or_else(
+        || "null".to_string(),
+        |contour| {
+            format!(
+                "{{\"points\":{},\"xMinosValid\":{},\"yMinosValid\":{}}}",
+                points_json(&contour.points),
+                contour.x_minos_valid,
+                contour.y_minos_valid
             )
         },
     );
@@ -78,15 +114,17 @@ fn to_json(result: &RunResult) -> String {
             "\"workload\":\"{}\",",
             "\"algorithm\":\"{}\",",
             "\"valid\":{},",
-            "\"fval\":{:.17},",
-            "\"edm\":{:.17},",
+            "\"fval\":{:?},",
+            "\"edm\":{:?},",
             "\"nfcn\":{},",
             "\"params\":{},",
             "\"errors\":{},",
             "\"has_covariance\":{},",
             "\"covariance\":{},",
             "\"has_minos\":{},",
-            "\"minos\":{}",
+            "\"minos\":{},",
+            "\"points\":{},",
+            "\"contour\":{}",
             "}}"
         ),
         result.workload,
@@ -108,7 +146,9 @@ fn to_json(result: &RunResult) -> String {
         } else {
             "false"
         },
-        minos_json
+        minos_json,
+        scan_points_json,
+        contour_json
     )
 }
 
@@ -136,6 +176,8 @@ fn common_result(workload: &str, algorithm: &str, min: &minuit2::FunctionMinimum
         errors: min.user_state().errors(),
         covariance: covariance_dense(min),
         minos: None,
+        points: None,
+        contour: None,
     }
 }
 
@@ -265,6 +307,7 @@ fn run_quadratic2_minos_p0() -> RunResult {
         parameter: me.parameter(),
         lower: me.lower_error(),
         upper: me.upper_error(),
+        nfcn: me.nfcn(),
     });
     result
 }
@@ -285,6 +328,7 @@ fn run_quadratic2_minos_p1() -> RunResult {
         parameter: me.parameter(),
         lower: me.lower_error(),
         upper: me.upper_error(),
+        nfcn: me.nfcn(),
     });
     result
 }
@@ -357,8 +401,10 @@ fn run_quadratic2_scan_p0() -> RunResult {
         .add("y", -1.0, 0.1)
         .tolerance(0.1)
         .minimize(&f);
-    let _points = MnScan::new(&f, &min).scan(0, 61, 0.0, 0.0);
-    common_result("quadratic2_scan_p0", "migrad+scan", &min)
+    let points = MnScan::new(&f, &min).scan(0, 61, 0.0, 0.0);
+    let mut result = common_result("quadratic2_scan_p0", "migrad+scan", &min);
+    result.points = Some(points);
+    result
 }
 
 fn run_quadratic2_scan_p1_limited() -> RunResult {
@@ -368,8 +414,10 @@ fn run_quadratic2_scan_p1_limited() -> RunResult {
         .add_limited("y", -1.0, 0.1, -3.0, -1.0)
         .tolerance(0.1)
         .minimize(&f);
-    let _points = MnScan::new(&f, &min).scan(1, 61, 0.0, 0.0);
-    common_result("quadratic2_scan_p1_limited", "migrad+scan", &min)
+    let points = MnScan::new(&f, &min).scan(1, 61, 0.0, 0.0);
+    let mut result = common_result("quadratic2_scan_p1_limited", "migrad+scan", &min);
+    result.points = Some(points);
+    result
 }
 
 fn run_quadratic2_contours_01() -> RunResult {
@@ -380,8 +428,14 @@ fn run_quadratic2_contours_01() -> RunResult {
         .tolerance(0.1)
         .minimize(&f);
     let min_h = MnHesse::new().calculate(&f, &min);
-    let _points = MnContours::new(&f, &min_h).points(0, 1, 12);
-    common_result("quadratic2_contours_01", "migrad+hesse+contours", &min_h)
+    let contour = MnContours::new(&f, &min_h).contour(0, 1, 12);
+    let mut result = common_result("quadratic2_contours_01", "migrad+hesse+contours", &min_h);
+    result.contour = Some(ContourResult {
+        points: contour.points,
+        x_minos_valid: contour.x_minos.is_valid(),
+        y_minos_valid: contour.y_minos.is_valid(),
+    });
+    result
 }
 
 fn run_quadratic2_no_g2_migrad() -> RunResult {

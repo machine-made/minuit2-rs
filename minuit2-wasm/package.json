@@ -1,0 +1,11 @@
+{
+  "name": "minuit2-wasm",
+  "version": "0.7.0",
+  "type": "module",
+  "main": "minuit2_wasm.js",
+  "module": "minuit2_wasm.js",
+  "types": "minuit2_wasm.d.ts",
+  "exports": { ".": "./minuit2_wasm.js" },
+  "files": ["minuit2_wasm.js", "minuit2_wasm.d.ts", "minuit2_wasm_bg.wasm", "minuit2_wasm_bg.wasm.d.ts"],
+  "private": true
+}
