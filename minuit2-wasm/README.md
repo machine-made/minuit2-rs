@@ -2,9 +2,12 @@
 
 A local ES module package for synchronous browser fits. It is not published. The callback receives a `Float64Array` of external parameter values. `migrad()`, `hesse()`, `minos()`, and `contours()` return typed results; `simplex()`, `minimize()`, and `scan()` are also exposed for reference parity.
 
-Build it from the repository root:
+## Build
+
+Build it from the repository root. Add the WebAssembly target once, then install the tools, then build:
 
 ```sh
+rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.108 --locked --root target/tools
 npm install --prefix target/tools/npm binaryen@132.0.0
 WASM_BINDGEN=target/tools/bin/wasm-bindgen \
@@ -12,7 +15,7 @@ WASM_OPT=target/tools/npm/node_modules/binaryen/bin/wasm-opt \
 scripts/build_wasm_package.sh
 ```
 
-The output is `target/wasm-pkg/`. Serve the repository root and open `examples/web/` for a two-parameter fit. The generated `minuit2_wasm.d.ts` provides result interfaces and parameter method signatures.
+The output is `target/wasm-pkg/`. Serve the repository root and open `examples/web/` for a two-parameter fit. The example page imports from the default `target` folder, so build without a custom `CARGO_TARGET_DIR`. The generated `minuit2_wasm.d.ts` provides result interfaces and parameter method signatures.
 
 The cost callback and optional gradient must be synchronous. `up` is 1 for a chi-square objective, or 0.5 for a negative log likelihood. Check `valid` before using the covariance. An objective exception is propagated to the caller after the running algorithm returns.
 

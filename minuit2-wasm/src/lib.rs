@@ -22,20 +22,25 @@ export interface MinosResult { valid: boolean; parameter: number; lower: number;
 export interface ContourResult { points: Float64Array[]; xMinosValid: boolean; yMinosValid: boolean; }
 "#;
 
-fn put(obj: &Object, key: &str, value: &JsValue) {
-    Reflect::set(obj, &key.into(), value).expect("plain object property");
+fn put(obj: &Object, key: &str, value: &JsValue) -> Result<(), JsValue> {
+    Reflect::set(obj, &key.into(), value).map(|_| ())
+}
+/// Counts stay far below 2^53, so the conversion to a JavaScript number is exact.
+#[allow(clippy::cast_precision_loss)]
+fn count(n: usize) -> JsValue {
+    JsValue::from_f64(n as f64)
 }
 fn numbers(values: &[f64]) -> JsValue {
     Float64Array::from(values).into()
 }
-fn snapshot(min: &FunctionMinimum) -> JsValue {
+fn snapshot(min: &FunctionMinimum) -> Result<JsValue, JsValue> {
     let obj = Object::new();
-    put(&obj, "valid", &JsValue::from_bool(min.is_valid()));
-    put(&obj, "fval", &JsValue::from_f64(min.fval()));
-    put(&obj, "edm", &JsValue::from_f64(min.edm()));
-    put(&obj, "nfcn", &JsValue::from_f64(min.nfcn() as f64));
-    put(&obj, "params", &numbers(&min.params()));
-    put(&obj, "errors", &numbers(&min.user_state().errors()));
+    put(&obj, "valid", &JsValue::from_bool(min.is_valid()))?;
+    put(&obj, "fval", &JsValue::from_f64(min.fval()))?;
+    put(&obj, "edm", &JsValue::from_f64(min.edm()))?;
+    put(&obj, "nfcn", &count(min.nfcn()))?;
+    put(&obj, "params", &numbers(&min.params()))?;
+    put(&obj, "errors", &numbers(&min.user_state().errors()))?;
     let cov = min.user_state().covariance().map_or(JsValue::NULL, |cov| {
         let rows = Array::new();
         for i in 0..cov.nrow() {
@@ -44,8 +49,17 @@ fn snapshot(min: &FunctionMinimum) -> JsValue {
         }
         rows.into()
     });
-    put(&obj, "covariance", &cov);
-    obj.into()
+    put(&obj, "covariance", &cov)?;
+    Ok(obj.into())
+}
+
+/// Build a `Float64Array` from a callback result. The constructor can throw,
+/// for example on `[1n, 2n]`, so the exception is returned and not raised
+/// through the running Rust frames.
+fn to_float64_array(value: &JsValue) -> Result<Float64Array, JsValue> {
+    let constructor: Function =
+        Reflect::get(&js_sys::global(), &"Float64Array".into())?.dyn_into()?;
+    Reflect::construct(&constructor, &Array::of1(value))?.dyn_into()
 }
 
 struct Objective {
@@ -68,7 +82,7 @@ impl Objective {
             }
         }
     }
-    fn checked_derivatives(&self, result: JsValue, expected: usize, label: &str) -> Vec<f64> {
+    fn checked_derivatives(&self, result: &JsValue, expected: usize, label: &str) -> Vec<f64> {
         if !result.is_object() {
             if self.failure.borrow().is_none() {
                 *self.failure.borrow_mut() = Some(JsValue::from_str(&format!(
@@ -77,7 +91,13 @@ impl Objective {
             }
             return vec![f64::NAN; expected];
         }
-        let values = Float64Array::new(&result).to_vec();
+        let values = match to_float64_array(result) {
+            Ok(array) => array.to_vec(),
+            Err(error) => {
+                self.failure.borrow_mut().get_or_insert(error);
+                return vec![f64::NAN; expected];
+            }
+        };
         if values.len() != expected {
             self.failure.borrow_mut().get_or_insert_with(|| {
                 JsValue::from_str(&format!(
@@ -89,13 +109,22 @@ impl Objective {
         }
         values
     }
+    fn fail(&self, message: &str) {
+        self.failure
+            .borrow_mut()
+            .get_or_insert_with(|| JsValue::from_str(message));
+    }
     fn check(&self) -> Result<(), JsValue> {
         self.failure.borrow_mut().take().map_or(Ok(()), Err)
     }
 }
 impl FCN for Objective {
     fn value(&self, p: &[f64]) -> f64 {
-        self.call(&self.value, p).as_f64().unwrap_or(f64::NAN)
+        // A number, including NaN, is returned as is. Any other type is an error.
+        self.call(&self.value, p).as_f64().unwrap_or_else(|| {
+            self.fail("cost function must return a number");
+            f64::NAN
+        })
     }
     fn error_def(&self) -> f64 {
         self.up
@@ -111,7 +140,7 @@ impl FCN for Objective {
             return Vec::new();
         };
         let expected = p.len() * (p.len() + 1) / 2;
-        self.checked_derivatives(self.call(f, p), expected, "hessian")
+        self.checked_derivatives(&self.call(f, p), expected, "hessian")
     }
 }
 impl FCNGradient for Objective {
@@ -119,7 +148,7 @@ impl FCNGradient for Objective {
         let Some(f) = &self.gradient else {
             return vec![f64::NAN; p.len()];
         };
-        self.checked_derivatives(self.call(f, p), p.len(), "gradient")
+        self.checked_derivatives(&self.call(f, p), p.len(), "gradient")
     }
 }
 
@@ -132,7 +161,7 @@ struct Parameter {
     fixed: bool,
 }
 
-/// A fit whose cost function receives external parameter values as a Float64Array.
+/// A fit whose cost function receives external parameter values as a `Float64Array`.
 #[wasm_bindgen]
 pub struct Fit {
     objective: Objective,
@@ -145,6 +174,11 @@ pub struct Fit {
 #[wasm_bindgen]
 impl Fit {
     /// Create a fit; `up` is 1 for chi-square or 0.5 for negative log likelihood.
+    ///
+    /// # Errors
+    ///
+    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
+    /// or the cost function (or a derivative callback) throws or returns a wrong type.
     #[wasm_bindgen(constructor)]
     pub fn new(value: Function, up: f64, gradient: Option<Function>) -> Result<Fit, JsValue> {
         if !up.is_finite() || up <= 0.0 {
@@ -165,6 +199,11 @@ impl Fit {
         })
     }
     /// Supply a packed upper-triangle Hessian callback for analytical gradients.
+    ///
+    /// # Errors
+    ///
+    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
+    /// or the cost function (or a derivative callback) throws or returns a wrong type.
     pub fn set_hessian(&mut self, hessian: Function) -> Result<(), JsValue> {
         if self.objective.gradient.is_none() {
             return Err("a Hessian requires a gradient callback".into());
@@ -174,6 +213,11 @@ impl Fit {
         Ok(())
     }
     /// Add one parameter. Omit a bound for an open side.
+    ///
+    /// # Errors
+    ///
+    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
+    /// or the cost function (or a derivative callback) throws or returns a wrong type.
     pub fn add(
         &mut self,
         name: String,
@@ -203,6 +247,11 @@ impl Fit {
         Ok(())
     }
     /// Fix a parameter by zero-based index.
+    ///
+    /// # Errors
+    ///
+    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
+    /// or the cost function (or a derivative callback) throws or returns a wrong type.
     pub fn fix(&mut self, index: usize) -> Result<(), JsValue> {
         self.parameters
             .get_mut(index)
@@ -212,6 +261,11 @@ impl Fit {
         Ok(())
     }
     /// Set strategy level (0, 1, or 2).
+    ///
+    /// # Errors
+    ///
+    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
+    /// or the cost function (or a derivative callback) throws or returns a wrong type.
     pub fn set_strategy(&mut self, level: u32) -> Result<(), JsValue> {
         if level > 2 {
             return Err("strategy must be 0, 1, or 2".into());
@@ -221,6 +275,11 @@ impl Fit {
         Ok(())
     }
     /// Set relative EDM tolerance.
+    ///
+    /// # Errors
+    ///
+    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
+    /// or the cost function (or a derivative callback) throws or returns a wrong type.
     pub fn set_tolerance(&mut self, value: f64) -> Result<(), JsValue> {
         if !value.is_finite() || value <= 0.0 {
             return Err("tolerance must be positive and finite".into());
@@ -230,6 +289,11 @@ impl Fit {
         Ok(())
     }
     /// Run Migrad, saving the minimum for later analysis.
+    ///
+    /// # Errors
+    ///
+    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
+    /// or the cost function (or a derivative callback) throws or returns a wrong type.
     #[wasm_bindgen(unchecked_return_type = "FitResult")]
     pub fn migrad(&mut self) -> Result<JsValue, JsValue> {
         self.validate()?;
@@ -255,11 +319,16 @@ impl Fit {
             migrad.minimize(&self.objective)
         };
         self.objective.check()?;
-        let result = snapshot(&min);
+        let result = snapshot(&min)?;
         self.minimum = Some(min);
         Ok(result)
     }
     /// Run Nelder-Mead Simplex and save its minimum.
+    ///
+    /// # Errors
+    ///
+    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
+    /// or the cost function (or a derivative callback) throws or returns a wrong type.
     #[wasm_bindgen(unchecked_return_type = "FitResult")]
     pub fn simplex(&mut self) -> Result<JsValue, JsValue> {
         self.validate()?;
@@ -281,11 +350,16 @@ impl Fit {
         }
         let min = solver.minimize(&self.objective);
         self.objective.check()?;
-        let result = snapshot(&min);
+        let result = snapshot(&min)?;
         self.minimum = Some(min);
         Ok(result)
     }
     /// Run hybrid Simplex plus Migrad and save its minimum.
+    ///
+    /// # Errors
+    ///
+    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
+    /// or the cost function (or a derivative callback) throws or returns a wrong type.
     #[wasm_bindgen(unchecked_return_type = "FitResult")]
     pub fn minimize(&mut self) -> Result<JsValue, JsValue> {
         self.validate()?;
@@ -307,11 +381,16 @@ impl Fit {
         }
         let min = solver.minimize(&self.objective);
         self.objective.check()?;
-        let result = snapshot(&min);
+        let result = snapshot(&min)?;
         self.minimum = Some(min);
         Ok(result)
     }
     /// Scan a parameter around the saved minimum.
+    ///
+    /// # Errors
+    ///
+    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
+    /// or the cost function (or a derivative callback) throws or returns a wrong type.
     #[wasm_bindgen(unchecked_return_type = "Float64Array[]")]
     pub fn scan(
         &self,
@@ -334,6 +413,11 @@ impl Fit {
         Ok(arr.into())
     }
     /// Recalculate errors and covariance.
+    ///
+    /// # Errors
+    ///
+    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
+    /// or the cost function (or a derivative callback) throws or returns a wrong type.
     #[wasm_bindgen(unchecked_return_type = "FitResult")]
     pub fn hesse(&mut self) -> Result<JsValue, JsValue> {
         let min = self
@@ -344,11 +428,16 @@ impl Fit {
             .with_strategy(self.strategy)
             .calculate(&self.objective, min);
         self.objective.check()?;
-        let output = snapshot(&result);
+        let output = snapshot(&result)?;
         self.minimum = Some(result);
         Ok(output)
     }
     /// Calculate asymmetric errors for one parameter.
+    ///
+    /// # Errors
+    ///
+    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
+    /// or the cost function (or a derivative callback) throws or returns a wrong type.
     #[wasm_bindgen(unchecked_return_type = "MinosResult")]
     pub fn minos(&self, index: usize) -> Result<JsValue, JsValue> {
         let min = self
@@ -361,14 +450,19 @@ impl Fit {
             .minos_error(index);
         self.objective.check()?;
         let obj = Object::new();
-        put(&obj, "valid", &JsValue::from_bool(error.is_valid()));
-        put(&obj, "parameter", &JsValue::from_f64(index as f64));
-        put(&obj, "lower", &JsValue::from_f64(error.lower_error()));
-        put(&obj, "upper", &JsValue::from_f64(error.upper_error()));
-        put(&obj, "nfcn", &JsValue::from_f64(error.nfcn() as f64));
+        put(&obj, "valid", &JsValue::from_bool(error.is_valid()))?;
+        put(&obj, "parameter", &count(index))?;
+        put(&obj, "lower", &JsValue::from_f64(error.lower_error()))?;
+        put(&obj, "upper", &JsValue::from_f64(error.upper_error()))?;
+        put(&obj, "nfcn", &count(error.nfcn()))?;
         Ok(obj.into())
     }
     /// Calculate a two-dimensional contour.
+    ///
+    /// # Errors
+    ///
+    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
+    /// or the cost function (or a derivative callback) throws or returns a wrong type.
     #[wasm_bindgen(unchecked_return_type = "ContourResult")]
     pub fn contours(&self, x: usize, y: usize, count: usize) -> Result<JsValue, JsValue> {
         let min = self
@@ -389,26 +483,31 @@ impl Fit {
         for (px, py) in &result.points {
             arr.push(&numbers(&[*px, *py]));
         }
-        put(&obj, "points", &arr);
+        put(&obj, "points", &arr)?;
         put(
             &obj,
             "xMinosValid",
             &JsValue::from_bool(result.x_minos.is_valid()),
-        );
+        )?;
         put(
             &obj,
             "yMinosValid",
             &JsValue::from_bool(result.y_minos.is_valid()),
-        );
+        )?;
         Ok(obj.into())
     }
     /// Read the saved minimum.
+    ///
+    /// # Errors
+    ///
+    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
+    /// or the cost function (or a derivative callback) throws or returns a wrong type.
     #[wasm_bindgen(unchecked_return_type = "FitResult")]
     pub fn result(&self) -> Result<JsValue, JsValue> {
         self.minimum
             .as_ref()
-            .map(snapshot)
             .ok_or_else(|| JsValue::from_str("run migrad first"))
+            .and_then(snapshot)
     }
 }
 impl Fit {

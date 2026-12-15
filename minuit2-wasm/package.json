@@ -7,5 +7,8 @@
   "types": "minuit2_wasm.d.ts",
   "exports": { ".": "./minuit2_wasm.js" },
   "files": ["minuit2_wasm.js", "minuit2_wasm.d.ts", "minuit2_wasm_bg.wasm", "minuit2_wasm_bg.wasm.d.ts"],
+  "repository": { "type": "git", "url": "git+https://github.com/machine-made/minuit2-rs.git", "directory": "minuit2-wasm" },
+  "homepage": "https://github.com/machine-made/minuit2-rs/tree/main/minuit2-wasm#readme",
+  "bugs": { "url": "https://github.com/machine-made/minuit2-rs/issues" },
   "private": true
 }

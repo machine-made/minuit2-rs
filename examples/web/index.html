@@ -18,7 +18,7 @@ try {
   output.textContent = JSON.stringify({
     valid: result.valid, fval: result.fval,
     params: Array.from(result.params), errors: Array.from(result.errors),
-    covariance: result.covariance.map(row => Array.from(row)), nfcn: result.nfcn,
+    covariance: result.covariance?.map(row => Array.from(row)) ?? null, nfcn: result.nfcn,
   }, null, 2);
   fit.free();
 } catch (error) { output.textContent = String(error); }
