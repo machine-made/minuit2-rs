@@ -8,7 +8,7 @@
 
 use nalgebra::DVector;
 
-use crate::fcn::{FCN, FCNGradient};
+use crate::fcn::{FCN, FCNGradient, GradientParameterSpace};
 use crate::minimum::gradient::FunctionGradient;
 use crate::minimum::parameters::MinimumParameters;
 use crate::user_transformation::MnUserTransformation;
@@ -42,6 +42,7 @@ impl AnalyticalGradientCalculator {
     /// A user g2 is stored only when the function has no Hessian.
     /// A short or non-finite g2 is not stored.
     /// The step-size estimate stays in that case.
+    /// An internal-derivative callback yields an invalid gradient without an evaluation.
     ///
     /// # Panics
     /// Panics if the parameter vector or returned external gradient is too short for the configured parameters.
@@ -55,6 +56,9 @@ impl AnalyticalGradientCalculator {
         params: &MinimumParameters,
     ) -> FunctionGradient {
         let n = trafo.variable_parameters();
+        if !Self::supports_derivative_space(fcn) {
+            return FunctionGradient::invalid_analytical(n);
+        }
         let eps2 = trafo.precision().eps2();
 
         // Get the external parameter values
@@ -83,6 +87,7 @@ impl AnalyticalGradientCalculator {
         let mut grad = DVector::zeros(n);
         let mut g2 = DVector::zeros(n);
         let mut gstep = DVector::zeros(n);
+        let mut has_limited_parameter = false;
 
         let error_def = fcn.error_def();
 
@@ -105,6 +110,7 @@ impl AnalyticalGradientCalculator {
             // Forward step: external + werr, clamped to upper limit
             let mut sav_plus = sav + werr;
             let p = &trafo.parameters()[ext_idx];
+            has_limited_parameter |= p.has_lower_limit() || p.has_upper_limit();
             if p.has_upper_limit() && sav_plus > p.upper_limit() {
                 sav_plus = p.upper_limit();
             }
@@ -125,10 +131,11 @@ impl AnalyticalGradientCalculator {
             // Direction magnitude: average of forward/backward internal steps
             let dirin = (0.5 * (vplu.abs() + vmin.abs())).max(gsmin);
 
-            // A stored g2 uses the factor dxdi squared.
+            // A supplied diagonal follows the second-order chain rule.
             // The step-size estimate stays when no g2 is stored.
             let g2i = if let Some(ext_g2) = &supplied_g2 {
-                dext_dint * dext_dint * ext_g2[ext_idx]
+                let jacobian_term = dext_dint * dext_dint * ext_g2[ext_idx];
+                trafo.internal_curvature(ext_idx, int_val, jacobian_term, g_ext)
             } else {
                 2.0 * error_def / (dirin * dirin)
             };
@@ -147,7 +154,14 @@ impl AnalyticalGradientCalculator {
         // Return analytical gradient with computed g2 and gstep
         let mut result = FunctionGradient::new(grad, g2, gstep);
         result.set_analytical(true);
+        if has_limited_parameter && Self::can_compute_g2(fcn) {
+            result.set_external_gradient(ext_gradient);
+        }
         result
+    }
+
+    pub(crate) fn supports_derivative_space(fcn: &dyn FCN) -> bool {
+        fcn.grad_parameter_space() == GradientParameterSpace::External
     }
 
     /// Return whether the function advertises diagonal second derivatives.

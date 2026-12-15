@@ -66,7 +66,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-minuit2 = "0.6"
+minuit2 = "0.7"
 ```
 
 Minimize the Rosenbrock function:
@@ -604,7 +604,7 @@ Enabled with the `parallel` feature flag. Uses [`rayon`](https://docs.rs/rayon) 
 
 ```toml
 [dependencies]
-minuit2 = { version = "0.6", features = ["parallel"] }
+minuit2 = { version = "0.7", features = ["parallel"] }
 ```
 
 ```rust
@@ -631,7 +631,7 @@ let points = scan.scan_parallel(0, 1000, -10.0, 10.0);
 ```toml
 # Enable both features
 [dependencies]
-minuit2 = { version = "0.6", features = ["python", "parallel"] }
+minuit2 = { version = "0.7", features = ["python", "parallel"] }
 ```
 
 ---
@@ -986,10 +986,10 @@ files — `cargo test --all-features`):
 
 ## Verification (ROOT Parity)
 
-This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). One script runs the whole verification. CI checks the traced symbols and runs tests against stored ROOT results; it does not run the 15-workload comparison, which needs a ROOT build.
+This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). `scripts/compare_ref_vs_rust.py` runs the 15-workload comparison, and the full verification script calls it. `scripts/parity_ulp.py` is a separate manual step that compares the raw output field by field. CI checks the traced symbols and runs tests against stored ROOT results; it does not run the 15-workload comparison, which needs a ROOT build.
 
 **Verification snapshot in this checkout** (differential counts from
-`reports/verification/diff_summary.md`, checked again for v0.6.0; the
+`reports/verification/diff_summary.md`, checked again for v0.7.0; the
 traceability/coverage rows are from the full-run manifest of 2026-02-11):
 
 | Metric | Value |
@@ -1014,6 +1014,14 @@ scripts/run_full_verification.sh v6-36-08
 
 <details>
 <summary>Developer verification guide (click to expand)</summary>
+
+The transformation of supplied external curvature at parameter limits follows
+[ROOT v6-42-00](https://github.com/root-project/root/blob/ee60383227ba1b4eae87494b483c1c274c06b204/math/minuit2/src/AnalyticalGradientCalculator.cxx#L68-L165).
+ROOT has included the gradient times the second derivative of the bound
+transformation since 6.40.04.
+The differential suite uses the earlier `v6-36-08` pin. Its supplied-Hessian
+workload has free parameters, for which the gradient term is zero.
+The analytical `FCNGradient` path expects external gradients.
 
 ### High-Confidence Areas
 

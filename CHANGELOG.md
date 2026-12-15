@@ -3,8 +3,18 @@
 ## Unreleased
 
 - Changed The scientific C++ comparison now runs the same fit sequence as the Rust examples and rejects call totals more than 5% apart. Timing ratios and 95% confidence intervals use independent batch medians. The earlier NIST figure compared unequal work. The CO2 and CERN objective loops avoid repeated parameter bounds checks while preserving results bit for bit.
+
+## 0.7.0
+
+- Fixed Migrad and Hesse now include the second derivative of the bound transformation in analytical curvature, as ROOT does since 6.40.04. For parameters with limits this differs from the ROOT 6.36.08 reference, which lacks the term. A supplied Hessian at a parameter limit can now guide Migrad to an interior minimum. Covariances and call counts of fits with limits and analytical derivatives can change. By Christoph Deil (@cdeil), #53
+- Changed `MnMigrad::minimize_grad` now rejects a function that declares `GradientParameterSpace::Internal`. It returns an invalid minimum with the starting values, an `fval` of `NaN` and zero calls. Earlier releases applied the bound transformation to such gradients twice, so fits with limits used wrong gradients. Supply derivatives in external coordinates, or call `MnMigrad::minimize` for numerical gradients. ROOT accepts internal gradients; this crate does not. By Christoph Deil (@cdeil), #54
+
+## 0.6.1
+
+- Added a CI job that builds the crate for WebAssembly (`wasm32-unknown-unknown`), and `mise run check`, which runs the main CI checks on one machine
 - Fixed Numerical gradients apply the roundoff floor after the step-growth cap, as ROOT does. A floor above the cap no longer causes a panic. By Christoph Deil (@cdeil), #51
 - Fixed The sine transform keeps doubly bounded starts near a limit at their supplied values whenever ROOT would use the inverse sine. Exactly bounded starts still move slightly inward for derivative evaluation. By Christoph Deil (@cdeil), #50
+- Improved The documentation of `MnMinos::with_tolerance` now states its scope. Since 0.6.0 the value sets only the nuisance-parameter refits, at half the supplied value. The crossing search uses a fixed tolerance of 0.01, scaled by the error definition for objective-value comparisons. By Christoph Deil (@cdeil), #52
 
 ## 0.6.0
 

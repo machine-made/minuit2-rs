@@ -98,7 +98,9 @@ impl VariableMetricBuilder {
         Self::minimize_with_reseed(fcn, seed, strategy, maxfcn, edmval, next_grad)
     }
 
-    /// Top-level Migrad minimization with analytical gradients.
+    /// Top-level Migrad minimization with external analytical gradients.
+    ///
+    /// An internal gradient provider returns an empty iteration history.
     #[expect(
         clippy::used_underscore_binding,
         reason = "the public signature stays as it is"
@@ -111,6 +113,9 @@ impl VariableMetricBuilder {
         maxfcn: usize,
         edmval: f64,
     ) -> Vec<MinimumState> {
+        if !AnalyticalGradientCalculator::supports_derivative_space(gradient_fcn) {
+            return Vec::new();
+        }
         let next_grad = |p: &MinimumParameters, _prev: &FunctionGradient| {
             AnalyticalGradientCalculator::compute(gradient_fcn, seed.trafo(), p)
         };
@@ -140,6 +145,10 @@ impl VariableMetricBuilder {
         edmval: f64,
         mut next_grad: impl FnMut(&MinimumParameters, &FunctionGradient) -> FunctionGradient,
     ) -> Vec<MinimumState> {
+        if !seed.is_valid() {
+            return Vec::new();
+        }
+
         // Emit the seed once, before any continuation passes.
         trace_iteration(
             0,

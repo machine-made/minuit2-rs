@@ -112,6 +112,11 @@ impl MnHesse {
             return FunctionMinimum::with_call_limit(minimum.seed().clone(), states, minimum.up());
         }
 
+        // Migrad rejected the function before any evaluation, so there is no EDM to report.
+        if !state.is_valid() {
+            return FunctionMinimum::new(minimum.seed().clone(), states, minimum.up());
+        }
+
         if !states.last().is_some_and(|state| state.error().is_valid()) {
             return FunctionMinimum::above_max_edm(minimum.seed().clone(), states, minimum.up());
         }

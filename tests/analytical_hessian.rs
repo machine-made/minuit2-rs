@@ -152,7 +152,7 @@ fn strategy_two_seed_and_verification_use_analytical_hessians() {
 }
 
 #[test]
-fn limited_parameter_covariance_matches_stored_root() {
+fn limited_parameter_covariance_includes_the_bound_curvature() {
     let f = Quadratic::new(Some(vec![2.0, 0.0, 2.0]));
     let minimum = MnMigrad::new()
         .add_limited("x", 0.4, 0.1, -3.0, 4.0)
@@ -165,26 +165,16 @@ fn limited_parameter_covariance_matches_stored_root() {
     assert_eq!(extra, 0, "Hesse made {extra} extra function calls");
     assert_eq!(hesse.nfcn(), minimum.nfcn());
     assert!(hesse.is_valid());
-    let root: serde_json::Value = serde_json::from_str(include_str!(
-        "../reports/verification/raw/ref/quadratic2_no_g2_migrad.json"
-    ))
-    .unwrap();
-    // ROOT's Jacobians cancel in the external covariance for this constant Hessian.
-    // Scale ROOT's Up = 1 covariance to this function's Up = 0.5.
+    let x = minimum.params()[0];
+    // Express the sine transform's derivatives directly in external coordinates.
+    let jacobian_squared = (x + 3.0) * (4.0 - x);
+    let g2 = 2.0 * jacobian_squared + 2.0 * (x - 1.0) * (0.5 - x);
     let cov = hesse.user_state().covariance().unwrap();
-    for i in 0..2 {
-        for j in 0..2 {
-            let want = root["covariance"][i][j].as_f64().unwrap() * f.error_def();
-            assert_relative(cov.get(i, j), want);
-        }
-    }
-    let trafo = minimum.seed().trafo();
-    let jacobian = trafo.dint2ext(0, minimum.state().parameters().vec()[0]);
-    assert_relative(hesse.state().gradient().g2()[0], 2.0 * jacobian.powi(2));
-    assert_relative(
-        hesse.state().error().matrix()[(0, 0)],
-        0.5 / jacobian.powi(2),
-    );
+    assert_relative(cov.get(0, 0), jacobian_squared / g2);
+    assert_relative(cov.get(0, 1), 0.0);
+    assert_relative(cov.get(1, 1), 0.5);
+    assert_relative(hesse.state().gradient().g2()[0], g2);
+    assert_relative(hesse.state().error().matrix()[(0, 0)], 1.0 / g2);
 }
 
 #[test]
@@ -646,16 +636,25 @@ fn fixed_parameters_and_limits_preserve_packed_hessian_indexing() {
     let hesse = MnHesse::new().calculate(&Coupled, &minimum);
     assert!(hesse.is_valid());
     assert_eq!(hesse.nfcn(), minimum.nfcn());
+    let p = minimum.params();
+    let (y, z) = (p[1], p[2]);
+    let gradient = Coupled.gradient(&p);
+    // In external coordinates the inverse-covariance matrix is the supplied
+    // Hessian with gradient_i * x_i'' / (x_i')² added on the diagonal.
+    let y_diagonal = 4.0 + gradient[1] * (0.5 - y) / ((y + 3.0) * (4.0 - y));
+    let radius = 1.0 - z;
+    let z_diagonal = 2.0 - gradient[2] / (radius * (radius * radius - 1.0));
+    let determinant = y_diagonal * z_diagonal - 0.25;
     let cov = hesse.user_state().covariance().unwrap();
-    for (i, j, inverse) in [(0, 0, 2.0 / 7.75), (0, 1, -0.5 / 7.75), (1, 1, 4.0 / 7.75)] {
-        assert_relative(cov.get(i, j), 2.0 * inverse);
+    for (i, j, cofactor) in [(0, 0, z_diagonal), (0, 1, -0.5), (1, 1, y_diagonal)] {
+        assert_relative(cov.get(i, j), 2.0 * cofactor / determinant);
     }
 }
 
 #[test]
-fn internal_gradient_space_still_uses_external_hessian_and_jacobians() {
-    struct InternalGradient;
-    impl FCN for InternalGradient {
+fn hesse_recovers_the_external_derivative_from_a_manual_internal_gradient() {
+    struct ExternalHessian;
+    impl FCN for ExternalHessian {
         fn value(&self, _p: &[f64]) -> f64 {
             panic!("analytical Hesse must not evaluate the objective");
         }
@@ -664,9 +663,6 @@ fn internal_gradient_space_still_uses_external_hessian_and_jacobians() {
         }
         fn has_hessian(&self) -> bool {
             true
-        }
-        fn grad_parameter_space(&self) -> minuit2::fcn::GradientParameterSpace {
-            minuit2::fcn::GradientParameterSpace::Internal
         }
         fn hessian(&self, p: &[f64]) -> Vec<f64> {
             // The limited coordinate passes through `asin` and `sin` and comes back 2.2e-16 off, one unit in the last place.
@@ -690,12 +686,110 @@ fn internal_gradient_space_still_uses_external_hessian_and_jacobians() {
         42.0,
         0,
     );
-    let fcn = MnFcn::new(&InternalGradient, &trafo);
+    let fcn = MnFcn::new(&ExternalHessian, &trafo);
     let result = calculator::calculate(&fcn, &state, &trafo, &MnStrategy::default(), 0);
     assert_eq!(result.state.nfcn(), 0);
-    assert_relative(result.state.gradient().g2()[0], 4.0 * jacobian.powi(2));
+    // With g_int = 1, the external gradient is 1 / J. The sine-map
+    // second derivative is midpoint(-3, 4) - 1.3 = -0.8.
+    let diagonal = 4.0 * jacobian.powi(2) - 0.8 / jacobian;
+    let determinant = 2.0 * diagonal - jacobian.powi(2);
+    assert_relative(result.state.gradient().g2()[0], diagonal);
     let cov = result.state.error().matrix();
-    assert_relative(cov[(0, 0)], 2.0 / (7.0 * jacobian.powi(2)));
-    assert_relative(cov[(0, 1)], -1.0 / (7.0 * jacobian));
-    assert_relative(cov[(1, 1)], 4.0 / 7.0);
+    assert_relative(cov[(0, 0)], 2.0 / determinant);
+    assert_relative(cov[(0, 1)], -jacobian / determinant);
+    assert_relative(cov[(1, 1)], diagonal / determinant);
+}
+
+#[test]
+fn hesse_reports_missing_external_derivative_at_singular_limit() {
+    let trafo = MnUserTransformation::new(vec![MinuitParameter::with_upper_limit(
+        0, "x", 1.0, 0.1, 1.0,
+    )]);
+    let state = MinimumState::new(
+        MinimumParameters::new(DVector::zeros(1), 0.0),
+        MinimumError::new(DMatrix::identity(1, 1), 1.0),
+        FunctionGradient::analytical(DVector::zeros(1)),
+        0.0,
+        0,
+    );
+    let scalar = Scalar(2.0);
+    let fcn = MnFcn::new(&scalar, &trafo);
+    let result = calculator::calculate(&fcn, &state, &trafo, &MnStrategy::default(), 0);
+    assert!(result.hesse_failed);
+    assert!(!result.state.error().is_valid());
+    assert_eq!(fcn.num_of_calls(), 0);
+}
+
+#[test]
+fn hesse_rejects_recovery_from_sine_roundoff_at_the_turning_point() {
+    // At either turning point, rounding the angle can yield a nonzero
+    // cosine even though the exact Jacobian vanishes.
+    for q in [
+        11.0 * std::f64::consts::FRAC_PI_2,
+        std::f64::consts::FRAC_PI_2,
+    ] {
+        let mut trafo = MnUserTransformation::new(vec![MinuitParameter::with_limits(
+            0, "x", 1.0, 0.1, 0.0, 1.0,
+        )]);
+        // A caller can set a precision below machine roundoff.
+        trafo.precision_mut().set_precision(0.01 * f64::EPSILON);
+        let state = MinimumState::new(
+            MinimumParameters::new(DVector::from_element(1, q), 1.0),
+            MinimumError::new(DMatrix::identity(1, 1), 1.0),
+            FunctionGradient::analytical(DVector::zeros(1)),
+            0.0,
+            0,
+        );
+        let scalar = Scalar(2.0);
+        let fcn = MnFcn::new(&scalar, &trafo);
+        let result = calculator::calculate(&fcn, &state, &trafo, &MnStrategy::default(), 0);
+
+        assert_eq!(fcn.num_of_calls(), 0);
+        assert!(
+            result.hesse_failed,
+            "at q={q}, roundoff in the Jacobian supplied a curvature of {}",
+            result.state.gradient().g2()[0]
+        );
+        assert!(!result.state.error().is_valid());
+    }
+}
+
+#[test]
+fn hesse_recovers_a_manual_gradient_with_a_small_resolvable_jacobian() {
+    // x = scale * (1 + sin(q)), f = (x / scale - target)^2.
+    // Narrow external units are harmless when the angle is well-resolved.
+    // The last two cases have |cos(q)| < eps2(), with order-one and
+    // small curvature respectively. Test both on their own scale.
+    for (scale, q, target) in [
+        (1e-16_f64, 0.3_f64, 3.0),
+        (0.5, std::f64::consts::FRAC_PI_2 - 4e-8, 3.0),
+        (0.5, std::f64::consts::FRAC_PI_2 - 4e-8, 2.0),
+    ] {
+        let (sin, cos) = q.sin_cos();
+        let delta = sin - (target - 1.0);
+        let x = scale * (1.0 + sin);
+        let trafo = MnUserTransformation::new(vec![MinuitParameter::with_limits(
+            0,
+            "x",
+            x,
+            scale,
+            0.0,
+            2.0 * scale,
+        )]);
+        let state = MinimumState::new(
+            MinimumParameters::new(DVector::from_element(1, q), delta.powi(2)),
+            MinimumError::new(DMatrix::identity(1, 1), 1.0),
+            FunctionGradient::analytical(DVector::from_element(1, 2.0 * delta * cos)),
+            0.0,
+            0,
+        );
+        let scalar = Scalar(2.0 / scale.powi(2));
+        let fcn = MnFcn::new(&scalar, &trafo);
+        let result = calculator::calculate(&fcn, &state, &trafo, &MnStrategy::default(), 0);
+        let expected = 2.0 * cos.powi(2) - 2.0 * delta * sin;
+
+        assert!(!result.hesse_failed);
+        assert_eq!(fcn.num_of_calls(), 0);
+        assert_relative_at_scale(result.state.gradient().g2()[0], expected);
+    }
 }
