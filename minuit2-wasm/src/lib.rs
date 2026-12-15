@@ -57,13 +57,37 @@ struct Objective {
 }
 impl Objective {
     fn call(&self, f: &Function, p: &[f64]) -> JsValue {
+        if self.failure.borrow().is_some() {
+            return JsValue::UNDEFINED;
+        }
         match f.call1(&JsValue::NULL, &numbers(p)) {
             Ok(v) => v,
             Err(e) => {
-                *self.failure.borrow_mut() = Some(e);
+                self.failure.borrow_mut().get_or_insert(e);
                 JsValue::UNDEFINED
             }
         }
+    }
+    fn checked_derivatives(&self, result: JsValue, expected: usize, label: &str) -> Vec<f64> {
+        if !result.is_object() {
+            if self.failure.borrow().is_none() {
+                *self.failure.borrow_mut() = Some(JsValue::from_str(&format!(
+                    "{label} must return {expected} numbers"
+                )));
+            }
+            return vec![f64::NAN; expected];
+        }
+        let values = Float64Array::new(&result).to_vec();
+        if values.len() != expected {
+            self.failure.borrow_mut().get_or_insert_with(|| {
+                JsValue::from_str(&format!(
+                    "{label} must return {expected} numbers; got {}",
+                    values.len()
+                ))
+            });
+            return vec![f64::NAN; expected];
+        }
+        values
     }
     fn check(&self) -> Result<(), JsValue> {
         self.failure.borrow_mut().take().map_or(Ok(()), Err)
@@ -86,7 +110,8 @@ impl FCN for Objective {
         let Some(f) = &self.hessian else {
             return Vec::new();
         };
-        Float64Array::new(&self.call(f, p)).to_vec()
+        let expected = p.len() * (p.len() + 1) / 2;
+        self.checked_derivatives(self.call(f, p), expected, "hessian")
     }
 }
 impl FCNGradient for Objective {
@@ -94,11 +119,7 @@ impl FCNGradient for Objective {
         let Some(f) = &self.gradient else {
             return vec![f64::NAN; p.len()];
         };
-        let result = self.call(f, p);
-        if !result.is_object() {
-            return vec![f64::NAN; p.len()];
-        }
-        Float64Array::new(&result).to_vec()
+        self.checked_derivatives(self.call(f, p), p.len(), "gradient")
     }
 }
 

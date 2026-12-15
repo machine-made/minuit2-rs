@@ -1,4 +1,4 @@
-import init, { Fit } from '../../target/wasm-pkg/minuit2_wasm.js';
+import init, { Fit } from '/__wasm_pkg__/minuit2_wasm.js';
 
 const quadratic2 = p => {
   const dx = p[0] - 1.0;
@@ -60,14 +60,21 @@ function run(name) {
   else if (name === 'rosenbrock2_minimize') result = fit.minimize();
   else result = fit.migrad();
   if (name === 'quadratic3_fixx_hesse' || name.startsWith('quadratic2_minos_') || name === 'quadratic2_contours_01') result = fit.hesse();
-  if (name === 'quadratic2_minos_p0') fit.minos(0);
-  if (name === 'quadratic2_minos_p1') fit.minos(1);
-  if (name === 'quadratic2_contours_01') fit.contours(0, 1, 12);
-  if (name === 'quadratic2_scan_p0') fit.scan(0, 61, 0.0, 0.0);
-  if (name === 'quadratic2_scan_p1_limited') fit.scan(1, 61, 0.0, 0.0);
+  let minos = null;
+  let points = null;
+  let contour = null;
+  if (name === 'quadratic2_minos_p0') minos = fit.minos(0);
+  if (name === 'quadratic2_minos_p1') minos = fit.minos(1);
+  if (name === 'quadratic2_contours_01') contour = fit.contours(0, 1, 12);
+  if (name === 'quadratic2_scan_p0') points = fit.scan(0, 61, 0.0, 0.0);
+  if (name === 'quadratic2_scan_p1_limited') points = fit.scan(1, 61, 0.0, 0.0);
   const plain = { valid: result.valid, fval: result.fval, edm: result.edm,
     nfcn: result.nfcn, params: Array.from(result.params), errors: Array.from(result.errors),
-    covariance: result.covariance?.map(row => Array.from(row)) ?? null };
+    covariance: result.covariance?.map(row => Array.from(row)) ?? null,
+    minos: minos && {valid: minos.valid, parameter: minos.parameter, lower: minos.lower, upper: minos.upper, nfcn: minos.nfcn},
+    points: points?.map(point => Array.from(point)) ?? null,
+    contour: contour && {points: contour.points.map(point => Array.from(point)),
+      xMinosValid: contour.xMinosValid, yMinosValid: contour.yMinosValid} };
   fit.free();
   return plain;
 }
@@ -81,10 +88,42 @@ const names = [
   'quadratic2_scan_p1_limited', 'quadratic2_contours_01',
   'quadratic2_no_g2_migrad',
 ];
+function expectError(label, action, expected) {
+  try {
+    action();
+  } catch (error) {
+    if (String(error).includes(expected)) return;
+    throw new Error(`${label}: expected ${expected}, got ${error}`);
+  }
+  throw new Error(`${label}: no error`);
+}
+function checkCallbacks() {
+  const cost = p => p[0]*p[0] + p[1]*p[1];
+  const gradient = new Fit(cost, 1, () => [0]);
+  gradient.add('x', 1, 0.1); gradient.add('y', 1, 0.1);
+  expectError('short gradient', () => gradient.migrad(), 'gradient must return 2 numbers; got 1');
+  expectError('reused fit', () => gradient.migrad(), 'gradient must return 2 numbers; got 1');
+  gradient.free();
+
+  const hessian = new Fit(cost, 1, () => [0, 0]);
+  hessian.set_hessian(() => [1]);
+  hessian.add('x', 1, 0.1); hessian.add('y', 1, 0.1);
+  expectError('short Hessian', () => hessian.migrad(), 'hessian must return 3 numbers; got 1');
+  hessian.free();
+
+  let calls = 0;
+  const throwing = new Fit(() => { throw new Error(`boom ${++calls}`); }, 1);
+  throwing.add('x', 1, 0.1);
+  expectError('throwing cost', () => throwing.migrad(), 'boom 1');
+  throwing.free();
+  if (calls !== 1) throw new Error(`throwing cost was called ${calls} times`);
+  return 4;
+}
 try {
   await init();
   const results = Object.fromEntries(names.map(name => [name, run(name)]));
-  document.querySelector('#result').textContent = JSON.stringify({results});
+  const callbackChecks = checkCallbacks();
+  document.querySelector('#result').textContent = JSON.stringify({results, callbackChecks});
 } catch (error) {
   document.querySelector('#result').textContent = JSON.stringify({error: String(error), stack: error?.stack});
 }

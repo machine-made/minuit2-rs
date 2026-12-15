@@ -26,20 +26,20 @@ const withErrors = fit.hesse();
 fit.free();
 ```
 
-## Verification on 15 December 2026
+## Package size and parity
 
 `WASM_BINDGEN=target/tools/bin/wasm-bindgen WASM_OPT=target/tools/npm/node_modules/binaryen/bin/wasm-opt scripts/build_wasm_package.sh` used Binaryen 132.0.0 with `-Oz`:
 
 | Artifact | Raw bytes | gzip -9 bytes |
 |---|---:|---:|
-| wasm-bindgen output | 289,759 | 99,051 |
-| after wasm-opt -Oz | 235,257 | 94,878 |
+| wasm-bindgen output | 293,322 | 100,124 |
+| after wasm-opt -Oz | 237,763 | 95,914 |
 
-The gzip figures use `gzip -9 -c < file`, without a stored filename. The optimized file is 92.7 KiB gzipped, below the 300 kB target. The JavaScript glue is separate. `python3 scripts/test_browser_parity.py` passed all 15 reference workloads in headless Chromium, comparing the exact IEEE-754 bits of params, errors and covariance and the integer `nfcn` with native Rust. The native reference runner now emits round-trip-safe float JSON; fixed 17 decimal places lost low bits for small covariance values.
+The gzip figures use `gzip -9 -c < file`, without a stored filename. The optimized file is below the 300 kB target; the JavaScript glue is separate. `python3 scripts/test_browser_parity.py` compares all 15 polynomial reference workloads in headless Chromium with native Rust, including parameters, errors, covariance, call counts, MINOS errors, contour points and scan points. The native reference runner emits round-trip-safe float JSON so small covariance values retain their exact bits. Costs using transcendental functions such as `Math.exp` may differ from native Rust in the low bits.
 
 ## Pyodide experiment
 
-Pyodide 314.0.8 already ships an iminuit 2.30.1 wheel. In headless Chromium, `micropip.install('iminuit')` succeeded and a one-parameter Migrad fit returned `valid=true`, `x=1.0000000000826903`, and `nfcn=13`. To reproduce with locally served, hash-checked Pyodide files (the browser's external CDN load did not complete in this environment):
+Pyodide 314.0.8 ships an iminuit 2.30.1 wheel. In headless Chromium, `micropip.install('iminuit')` installs that wheel, and a one-parameter Migrad fit returns `valid=true`, `x=1.0000000000826903`, and `nfcn=13`. Reproduce with locally served, hash-checked Pyodide files:
 
 ```sh
 npm install --prefix target/tools/npm pyodide@314.0.8 puppeteer-core@26.0.0

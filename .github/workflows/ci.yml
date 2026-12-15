@@ -120,6 +120,9 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
 
+      - name: Clippy browser bindings
+        run: cargo clippy -p minuit2-wasm --all-targets -- -D warnings
+
   doc:
     name: Documentation
     runs-on: ubuntu-latest

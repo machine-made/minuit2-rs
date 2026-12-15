@@ -11,6 +11,10 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+TARGET = Path(os.environ.get('CARGO_TARGET_DIR', 'target'))
+if not TARGET.is_absolute():
+    TARGET = ROOT / TARGET
+PACKAGE = TARGET / 'wasm-pkg'
 NAMES = [
     'quadratic3_fixx_migrad', 'quadratic3_fixx_hesse', 'rosenbrock2_migrad',
     'quadratic2_minos_p0', 'quadratic2_minos_p1', 'quadratic2_simplex',
@@ -39,9 +43,16 @@ class ResultParser(html.parser.HTMLParser):
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, *_args):
         pass
+    def translate_path(self, path):
+        if path.startswith('/__wasm_pkg__/'):
+            return str(PACKAGE / Path(path.split('?', 1)[0]).name)
+        return super().translate_path(path)
 
 def same(path, browser, native, errors):
-    if isinstance(browser, list) and isinstance(native, list) and len(browser) == len(native):
+    if isinstance(browser, dict) and isinstance(native, dict) and browser.keys() == native.keys():
+        for key in browser:
+            same(f'{path}.{key}', browser[key], native[key], errors)
+    elif isinstance(browser, list) and isinstance(native, list) and len(browser) == len(native):
         for i, (a, b) in enumerate(zip(browser, native)):
             same(f'{path}[{i}]', a, b, errors)
     elif isinstance(browser, float) and isinstance(native, (float, int)):
@@ -52,7 +63,7 @@ def same(path, browser, native, errors):
 
 
 def main():
-    if not (ROOT / 'target/wasm-pkg/minuit2_wasm_bg.wasm').exists():
+    if not (PACKAGE / 'minuit2_wasm_bg.wasm').exists():
         raise SystemExit('Build the WASM package first: scripts/build_wasm_package.sh')
     subprocess.run(['cargo', 'build', '--release', '--bin', 'ref_compare_runner'], cwd=ROOT, check=True)
     with ThreadingHTTPServer(('127.0.0.1', 0), partial(QuietHandler, directory=str(ROOT))) as server:
@@ -75,18 +86,20 @@ def main():
     if 'error' in payload:
         raise SystemExit(f'Browser error: {payload}')
     actual = payload['results']
+    if payload.get('callbackChecks') != 4:
+        raise SystemExit(f'Expected four callback error checks: {payload!r}')
     if set(actual) != set(NAMES):
         raise SystemExit(f'Expected 15 workloads, got {sorted(actual)}')
     errors = []
-    runner = ROOT / 'target/release/ref_compare_runner'
+    runner = TARGET / 'release/ref_compare_runner'
     for name in NAMES:
         native = json.loads(subprocess.check_output([runner, '--workload', name], text=True))
-        for field in ('params', 'errors', 'covariance', 'nfcn'):
+        for field in ('params', 'errors', 'covariance', 'nfcn', 'minos', 'points', 'contour'):
             same(f'{name}.{field}', actual[name][field], native[field], errors)
     if errors:
         print('\n'.join(errors[:60]))
         raise SystemExit(f'{len(errors)} bit-identical parity mismatches across 15 workloads')
-    print('PASS: 15/15 browser/native workloads bit-identical (params, errors, covariance, nfcn)')
+    print('PASS: 15/15 browser/native workloads bit-identical (params, errors, covariance, nfcn, MINOS, contour, scan); 4 callback error checks')
 
 if __name__ == '__main__':
     main()
