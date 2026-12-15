@@ -915,6 +915,13 @@ does not affect the function-evaluation comparison above.
   WASM-capable.
 - **Drop-in `iminuit`-compatible Python API.**
 
+### Browser package
+
+The separate [`minuit2-wasm`](minuit2-wasm/README.md) crate builds a local
+`wasm-bindgen` ES module with a JavaScript cost callback and typed Migrad,
+Hesse, Minos and Contours results. The [browser example](examples/web/README.md)
+shows a two-parameter fit. The package is not published.
+
 ### What you give up / pay
 - **Sometimes different function-evaluation counts** when small convergence-path
   details differ from ROOT.

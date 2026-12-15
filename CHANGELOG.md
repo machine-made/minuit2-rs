@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Changed The scientific C++ comparison now runs the same fit sequence as the Rust examples and rejects call totals more than 5% apart. Timing ratios and 95% confidence intervals use independent batch medians. The earlier NIST figure compared unequal work. The CO2 and CERN objective loops avoid repeated parameter bounds checks while preserving results bit for bit.
+- Added A browser package, `minuit2-wasm`, with synchronous JavaScript cost functions, Migrad, Simplex, Minimize, Hesse, MINOS, contours and scans. Results are bit-identical to native Rust on the 15 reference workloads. It is built locally and is not published to npm
+- Changed The crate forbids unsafe code, and CI runs cargo-mutants, cargo-fuzz and cargo-semver-checks. Mutation testing shards the library across eight jobs. These quality checks do not change runtime behavior
 
 ## 0.7.0
 

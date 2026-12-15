@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><pre id="result">waiting</pre>
+<script src="../../target/tools/npm/node_modules/pyodide/pyodide.js" onerror="document.querySelector('#result').textContent = JSON.stringify({error: 'Pyodide script failed to load'});"></script>
+<script>
+(async () => {
+  const output = document.querySelector('#result');
+  try {
+    const pyodide = await loadPyodide();
+    await pyodide.loadPackage('micropip');
+    const micropip = pyodide.pyimport('micropip');
+    await micropip.install('iminuit');
+    const result = pyodide.runPython(`
+import iminuit
+from iminuit import Minuit
+m = Minuit(lambda x: (x - 1.0)**2, x=0.0)
+m.migrad()
+(iminuit.__version__, m.valid, float(m.values['x']), m.nfcn)
+    `);
+    output.textContent = JSON.stringify({version: pyodide.version, iminuit: result.toJs()});
+  } catch (error) {
+    output.textContent = JSON.stringify({error: String(error), stack: error?.stack});
+  }
+})();
+</script>
