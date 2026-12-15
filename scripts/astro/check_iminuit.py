@@ -149,12 +149,40 @@ def main() -> None:
                 rel = abs(fresh.errors[key] - parameter["hesse_fresh"]) / max(abs(parameter["hesse_fresh"]), 1e-12)
                 if math.isnan(rel) or rel > max_error:
                     max_error, worst_error = rel, key
+        # Contour points must lie on the profiled level: fixing both axes
+        # at a point and minimising the rest must give the reference chi2
+        # plus the errordef level of 1, and every point must sit inside
+        # the fit limits of its axes.
+        contour_axes = reference["contour_axes"]
+        contour_ok = len(reference["contour"]) == 8
+        max_contour_dev = 0.0
+        for point in reference["contour"]:
+            for axis, coord in zip(contour_axes, point):
+                lo, hi = limits[axis]
+                if lo is not None and lo > coord:
+                    contour_ok = False
+                if hi is not None and coord > hi:
+                    contour_ok = False
+            profile_starts = [parameter["value"] for parameter in reference["parameters"]]
+            for axis, coord in zip(contour_axes, point):
+                profile_starts[axis] = coord
+            profile = make_fit(name, chi2, tuple(profile_starts), steps, limits, names)
+            profile.strategy = 1
+            for axis in contour_axes:
+                profile.fixed[names[axis]] = True
+            profile.migrad()
+            dev = abs(profile.fval - reference["chi2"] - 1.0)
+            if math.isnan(dev) or dev > max_contour_dev:
+                max_contour_dev = dev
+            contour_ok = contour_ok and profile.valid and not dev > 0.01
         passed = fit.valid and fresh.valid and max_value <= 1e-6 and max_error <= 1e-4
+        passed = passed and contour_ok
         successes += passed
         print(
             f"{name}: valid={fit.valid}, fresh_valid={fresh.valid}, "
             f"max value rel={max_value:.3g} ({worst_value}), "
-            f"max fresh error rel={max_error:.3g} ({worst_error}), pass={passed}"
+            f"max fresh error rel={max_error:.3g} ({worst_error}), "
+            f"contour profile dev={max_contour_dev:.3g}, pass={passed}"
         )
     print(f"{successes}/5 passed")
     if successes != 5:
