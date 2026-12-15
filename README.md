@@ -66,7 +66,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-minuit2 = "0.6"
+minuit2 = "0.7"
 ```
 
 Minimize the Rosenbrock function:
@@ -604,7 +604,7 @@ Enabled with the `parallel` feature flag. Uses [`rayon`](https://docs.rs/rayon) 
 
 ```toml
 [dependencies]
-minuit2 = { version = "0.6", features = ["parallel"] }
+minuit2 = { version = "0.7", features = ["parallel"] }
 ```
 
 ```rust
@@ -631,7 +631,7 @@ let points = scan.scan_parallel(0, 1000, -10.0, 10.0);
 ```toml
 # Enable both features
 [dependencies]
-minuit2 = { version = "0.6", features = ["python", "parallel"] }
+minuit2 = { version = "0.7", features = ["python", "parallel"] }
 ```
 
 ---
@@ -913,6 +913,13 @@ does not affect the function-evaluation comparison above.
   WASM-capable.
 - **Drop-in `iminuit`-compatible Python API.**
 
+### Browser package
+
+The separate [`minuit2-wasm`](minuit2-wasm/README.md) crate builds a local
+`wasm-bindgen` ES module with a JavaScript cost callback and typed Migrad,
+Hesse, Minos and Contours results. The [browser example](examples/web/README.md)
+shows a two-parameter fit. The package is not published.
+
 ### What you give up / pay
 - **Sometimes different function-evaluation counts** when small convergence-path
   details differ from ROOT.
@@ -987,7 +994,7 @@ files — `cargo test --all-features`):
 This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). `scripts/compare_ref_vs_rust.py` runs the 15-workload comparison, and the full verification script calls it. `scripts/parity_ulp.py` is a separate manual step that compares the raw output field by field. CI checks the traced symbols and runs tests against stored ROOT results; it does not run the 15-workload comparison, which needs a ROOT build.
 
 **Verification snapshot in this checkout** (differential counts from
-`reports/verification/diff_summary.md`, checked again for v0.6.1; the
+`reports/verification/diff_summary.md`, checked again for v0.7.0; the
 traceability/coverage rows are from the full-run manifest of 2026-02-11):
 
 | Metric | Value |

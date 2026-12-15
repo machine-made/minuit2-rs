@@ -387,7 +387,7 @@ checksum = "f8ca58f447f06ed17d5fc4043ce1b10dd205e060fb3ce5b979b8ed8e59ff3f79"
 
 [[package]]
 name = "minuit2"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "criterion",
  "nalgebra",
@@ -396,6 +396,15 @@ dependencies = [
  "pyo3",
  "rayon",
  "serde_json",
+]
+
+[[package]]
+name = "minuit2-wasm"
+version = "0.7.0"
+dependencies = [
+ "js-sys",
+ "minuit2",
+ "wasm-bindgen",
 ]
 
 [[package]]
