@@ -135,11 +135,14 @@ fn builder(case: Case) -> MnMigrad {
 ///
 /// `MnHesse` starts its finite-difference steps from the saved gradient
 /// steps of the state it is given. After two independent MIGRAD runs the
-/// minima agree but the saved steps differ, and ROOT's own repeated HESSE
-/// then drifts by percent to tens of percent (MAC-432 investigation).
-/// A fresh seed at the same values with the same start steps is the same
-/// input state on both sides, so this is the controlled comparison the
-/// iminuit check uses for its error tolerance.
+/// minima agree but the saved steps differ, so repeated HESSE calls at an
+/// unchanged minimum need not return identical errors. A fresh seed at the
+/// same values with the same start steps is the same input state on both
+/// sides. This is the controlled comparison the iminuit check uses: it
+/// compares its fresh-seed HESSE errors against the `hesse_fresh` values
+/// written to the reference JSON, at its error tolerance. The MIGRAD-state
+/// HESSE errors are not written, because they depend on the saved steps of
+/// that particular run and are not a stable reference value.
 fn fresh_errors(fcn: &ChiSquared, case: Case, values: &[f64]) -> Vec<Option<f64>> {
     let spec_list = specs(case);
     let mut params = MnUserParameters::new();
@@ -168,11 +171,23 @@ pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
     };
     let minimum = builder(case).minimize(&fcn);
     if !minimum.is_valid() {
-        return Err(format!("{}: MIGRAD did not converge", case.name()).into());
+        return Err(format!(
+            "{}: MIGRAD did not converge after {} evaluations (edm {:e}); check the parameter starts and steps in the case spec, or raise the call budget",
+            case.name(),
+            minimum.nfcn(),
+            minimum.edm()
+        )
+        .into());
     }
     let hesse = MnHesse::new().calculate(&fcn, &minimum);
     if !hesse.is_valid() {
-        return Err(format!("{}: HESSE failed", case.name()).into());
+        return Err(format!(
+            "{}: HESSE failed after {} evaluations (edm {:e}); check the parameter starts and steps in the case spec, or raise the call budget",
+            case.name(),
+            hesse.nfcn(),
+            hesse.edm()
+        )
+        .into());
     }
     let state = hesse.user_state();
     let values: Vec<f64> = (0..state.len())
@@ -190,7 +205,6 @@ pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
         parameters.push(json!({
             "name": parameter.name(),
             "value": parameter.value(),
-            "hesse": parameter.error(),
             "hesse_fresh": fresh_error,
             "minos_lower": minos.as_ref().map(minuit2::minos::MinosError::lower_error),
             "minos_upper": minos.as_ref().map(minuit2::minos::MinosError::upper_error),

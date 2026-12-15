@@ -7,18 +7,21 @@ independent MIGRAD runs at strategy 2.
 
 Errors are compared at a controlled state, not after those MIGRAD runs.
 MnHesse starts its finite-difference steps from the saved gradient steps
-of its input state, so HESSE errors after two independent MIGRAD runs
-differ, in ROOT as much as here: repeated ROOT HESSE calls at an unchanged
-minimum drift by up to 41 percent on these cases (MAC-432). The reference
-JSON therefore also holds hesse_fresh: HESSE errors from a fresh
-strategy-1 seed at the fitted values with the same start steps. This
-script computes the same fresh-seed HESSE in iminuit and compares at the
-same 1e-4 relative tolerance. The 1e-6 value tolerance is unchanged.
+of its input state. After two independent MIGRAD runs the minima agree
+but the saved steps differ, so HESSE errors after those runs need not
+agree either, in ROOT as much as here. The reference JSON therefore
+holds hesse_fresh: HESSE errors from a fresh strategy-1 seed at the
+fitted values with the same start steps. This script computes the same
+fresh-seed HESSE in iminuit and compares only those errors, at the same
+1e-4 relative tolerance. The 1e-6 value tolerance is unchanged.
 """
+
+from __future__ import annotations
 
 import csv
 import json
 import math
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from iminuit import Minuit
@@ -26,13 +29,13 @@ from iminuit import Minuit
 ROOT = Path(__file__).resolve().parents[2] / "examples/data/astro"
 
 
-def blazar(p, row):
+def blazar(p: Sequence[float], row: Sequence[float]) -> float:
     energy = row[0]
     le = math.log(energy)
     return p[0] * math.exp(-p[1] * le - p[2] * le * le - p[3] * energy)
 
 
-def transit(p, row):
+def transit(p: Sequence[float], row: Sequence[float]) -> float:
     phase = row[0]
     angle = 2 * math.pi * phase
     separation = math.sqrt((p[2] * math.sin(angle)) ** 2 + (p[1] * math.cos(angle)) ** 2)
@@ -51,16 +54,16 @@ def transit(p, row):
     return p[3] - area / math.pi * intensity / (1 - 0.3 / 3 - 0.2 / 6)
 
 
-def rotation(p, row):
+def rotation(p: Sequence[float], row: Sequence[float]) -> float:
     radius, _, _, gas, disk = row
     x = radius / p[2]
     halo = math.pi * 4.30091e-6 * p[1] * 1e7 * p[2]**3 / radius * (math.log((1 + x)**2 * (1 + x*x)) - 2 * math.atan(x))
     return math.sqrt(max(0, gas**2 + p[0] * disk**2 + halo))
 
 
-def supernova(p, row):
+def supernova(p: Sequence[float], row: Sequence[float]) -> float:
     z = row[0]
-    def inv_e(zz):
+    def inv_e(zz: float) -> float:
         zp1 = 1 + zz
         return 1 / math.sqrt(p[0] * zp1**3 + (1 - p[0]) * zp1**(3 * (1 + p[1])))
     step = z / 64
@@ -71,7 +74,7 @@ def supernova(p, row):
     return 5 * math.log10(distance) + 25 + p[2]
 
 
-def radial_velocity(p, row):
+def radial_velocity(p: Sequence[float], row: Sequence[float]) -> float:
     mean = 2 * math.pi * row[0] / p[0] + p[4]
     anomaly = mean
     for _ in range(12):
@@ -93,7 +96,14 @@ CASES = {
 }
 
 
-def make_fit(name, chi2, starts, steps, limits, names):
+def make_fit(
+    name: str,
+    chi2: Callable[..., float],
+    starts: Sequence[float],
+    steps: Sequence[float],
+    limits: Sequence[tuple[float | None, float | None]],
+    names: Sequence[str],
+) -> Minuit:
     fit = Minuit(chi2, *starts, name=names)
     fit.errordef = 1
     fit.tol = 1e-8
@@ -107,7 +117,7 @@ def make_fit(name, chi2, starts, steps, limits, names):
     return fit
 
 
-def main():
+def main() -> None:
     successes = 0
     for name, (model, starts, limits, steps) in CASES.items():
         with (ROOT / name / "data.csv").open() as source:
@@ -115,7 +125,7 @@ def main():
         reference = json.loads((ROOT / name / "reference.json").read_text())
         names = [p["name"] for p in reference["parameters"]]
 
-        def chi2(*parameters):
+        def chi2(*parameters: float) -> float:
             return sum(((row[1] - model(parameters, row)) / row[2])**2 for row in rows)
 
         fit = make_fit(name, chi2, starts, steps, limits, names)
@@ -133,11 +143,11 @@ def main():
             key = parameter["name"]
             value = parameter["value"]
             rel = abs(fit.values[key] - value) / max(abs(value), 1e-12)
-            if rel > max_value:
+            if math.isnan(rel) or rel > max_value:
                 max_value, worst_value = rel, key
             if parameter["hesse_fresh"] is not None:
                 rel = abs(fresh.errors[key] - parameter["hesse_fresh"]) / max(abs(parameter["hesse_fresh"]), 1e-12)
-                if rel > max_error:
+                if math.isnan(rel) or rel > max_error:
                     max_error, worst_error = rel, key
         passed = fit.valid and fresh.valid and max_value <= 1e-6 and max_error <= 1e-4
         successes += passed

@@ -71,8 +71,10 @@ impl Case {
 }
 
 /// Gamma-ray differential flux in 1e-6 ph cm^-2 s^-1 GeV^-1, as a function
-/// of energy in `GeV`. The parameters are the amplitude at 1 `GeV`, the
-/// `index`, the log-parabola curvature and the inverse cutoff energy.
+/// of energy in `GeV`. The parameters are the normalization before the
+/// exponential cutoff (not the flux at 1 `GeV`, which also carries the
+/// cutoff factor), the `index`, the log-parabola curvature and the inverse
+/// cutoff energy.
 pub fn blazar(p: &[f64], energy_gev: f64) -> f64 {
     let log_energy = log(energy_gev);
     p[0] * exp(-p[1] * log_energy - p[2] * log_energy * log_energy - p[3] * energy_gev)
@@ -150,7 +152,7 @@ pub fn supernova(p: &[f64], z: f64) -> f64 {
 }
 
 /// Keplerian velocity: period (days), semi-amplitude (m/s), eccentricity,
-/// argument of periastron (rad), mean anomaly at JD 2450000, zero point
+/// argument of periastron (rad), mean anomaly at BJD 2450000, zero point
 /// for the reference instrument, and a zero-point offset for HIRES
 /// measurements (`datum.extra[0]` is 1 for HIRES, 0 otherwise).
 pub fn radial_velocity(p: &[f64], datum: &Datum) -> f64 {

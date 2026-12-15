@@ -4,6 +4,8 @@
 The blazar table needs numpy. The radial-velocity table needs pdftotext.
 """
 
+from __future__ import annotations
+
 import argparse
 import csv
 import hashlib
@@ -15,6 +17,7 @@ import subprocess
 import tempfile
 import urllib.request
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "examples/data/astro"
@@ -42,7 +45,7 @@ SOURCES = {
 }
 
 
-def get(name, directory):
+def get(name: str, directory: Path | None) -> bytes:
     url, expected = SOURCES[name]
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     data = (directory / name).read_bytes() if directory else urllib.request.urlopen(request, timeout=60).read()
@@ -52,7 +55,7 @@ def get(name, directory):
     return data
 
 
-def write(name, header, rows):
+def write(name: str, header: tuple[str, ...], rows: Sequence[tuple[float, ...]]) -> None:
     path = ROOT / name / "data.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as output:
@@ -62,11 +65,14 @@ def write(name, header, rows):
     print(f"{path.relative_to(ROOT)}: {len(rows)} rows")
 
 
-def blazar(data):
+def blazar(data: bytes) -> None:
     import numpy as np
 
     # Entry [0, 0] is the combined-flare Fermi-LAT SED of 3C 454.3.
-    # The file holds 240 fine bins from 100 MeV to 500 GeV.
+    # The file holds 240 fine bins from 100 MeV to 500 GeV. The 0.1 dex
+    # grid below stops at about 251 GeV, so fine bins above that edge are
+    # dropped. Fine bins with a non-finite flux or error, or with an error
+    # of zero or below, are also dropped.
     sed = np.load(io.BytesIO(data), allow_pickle=True)[0, 0]
     energy = sed["e_ctr"] / 1000.0
     # Per GeV, then in units of 1e-6 ph cm^-2 s^-1 GeV^-1.
@@ -87,7 +93,7 @@ def blazar(data):
     write("blazar", ("energy_gev", "flux_1e-6_per_gev", "sigma_1e-6_per_gev"), rows)
 
 
-def transit(data):
+def transit(data: bytes) -> None:
     points = json.loads(data)["data"]
     bins = [[] for _ in range(160)]
     for point in points:
@@ -110,14 +116,14 @@ def transit(data):
     write("transit", ("phase", "delta_flux", "sigma"), rows)
 
 
-def rotation(data):
+def rotation(data: bytes) -> None:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         raw = archive.read("DDO154_rotmod.dat").decode()
     rows = [tuple(map(float, line.split()[:5])) for line in raw.splitlines() if not line.startswith("#")]
     write("rotation", ("radius_kpc", "vobs_km_s", "sigma_km_s", "vgas_km_s", "vdisk_km_s"), rows)
 
 
-def supernova(data):
+def supernova(data: bytes) -> None:
     lines = data.decode().splitlines()
     records = [dict(zip(lines[0].split(), line.split())) for line in lines[1:]]
     bins = [[] for _ in range(80)]
@@ -138,7 +144,7 @@ def supernova(data):
     write("supernova", ("z_hd", "corrected_magnitude", "sigma_diag", "count"), rows)
 
 
-def radial_velocity(data):
+def radial_velocity(data: bytes) -> None:
     # Morgan et al. (2026) Table 1: new APF and HIRES relative velocities.
     # The hires flag is 1 for HIRES rows and 0 for APF rows. The fit has
     # one zero-point offset for HIRES, as the paper fits one per instrument.
@@ -162,10 +168,10 @@ def radial_velocity(data):
             ))
     if len(rows) != 27:
         raise ValueError(f"expected 27 Table 1 rows, found {len(rows)}")
-    write("radial_velocity", ("jd_minus_2450000", "velocity_m_s", "sigma_m_s", "hires_flag"), rows)
+    write("radial_velocity", ("bjd_minus_2450000", "velocity_m_s", "sigma_m_s", "hires_flag"), rows)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input-dir", type=Path, help="Use already downloaded source files")
     directory = parser.parse_args().input_dir
