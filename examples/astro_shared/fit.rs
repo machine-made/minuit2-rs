@@ -5,7 +5,9 @@ use std::cell::Cell;
 use std::fs;
 use std::path::Path;
 
-use minuit2::{FCN, MnContours, MnHesse, MnMigrad, MnMinos};
+use minuit2::mn_fcn::MnFcn;
+use minuit2::migrad::seed::MigradSeedGenerator;
+use minuit2::{FCN, FunctionMinimum, MnContours, MnHesse, MnMigrad, MnMinos, MnStrategy, MnUserParameters};
 use serde_json::json;
 
 use crate::astro_shared::{Case, Datum};
@@ -27,35 +29,119 @@ impl FCN for ChiSquared {
     }
 }
 
+/// One parameter of a case: name, MIGRAD start, start step, limits.
+/// The independent iminuit check (scripts/astro/check_iminuit.py) uses the
+/// same starts, steps and limits, so both fits see the same problem.
+struct ParamSpec {
+    name: &'static str,
+    start: f64,
+    step: f64,
+    lower: Option<f64>,
+    upper: Option<f64>,
+    konst: bool,
+}
+
+fn specs(case: Case) -> Vec<ParamSpec> {
+    let s = |name, start, step, lower, upper| ParamSpec { name, start, step, lower, upper, konst: false };
+    let c = |name, start| ParamSpec { name, start, step: 0.1, lower: None, upper: None, konst: true };
+    match case {
+        Case::Blazar => vec![
+            s("amplitude", 3.0, 0.3, Some(0.0), None),
+            s("index", 2.2, 0.1, Some(0.5), Some(5.0)),
+            s("curvature", 0.0, 0.02, Some(-0.5), Some(0.5)),
+            s("inverse_cutoff", 0.0, 0.01, Some(-0.5), Some(0.5)),
+        ],
+        Case::Transit => vec![
+            s("radius_ratio", 0.1, 0.005, Some(0.01), Some(0.2)),
+            s("impact_parameter", 0.3, 0.05, Some(0.0), Some(1.0)),
+            s("a_over_r", 3.5, 0.2, Some(1.0), Some(8.0)),
+            s("baseline", 0.0, 0.0001, None, None),
+        ],
+        Case::Rotation => vec![
+            s("mass_to_light", 0.5, 0.1, Some(0.0), Some(2.0)),
+            s("halo_density_1e7", 1.0, 0.1, Some(0.01), None),
+            s("halo_scale_kpc", 4.0, 0.3, Some(0.1), None),
+        ],
+        Case::Supernova => vec![
+            s("omega_m", 0.3, 0.02, Some(0.05), Some(0.95)),
+            s("w", -1.0, 0.05, Some(-2.0), Some(-0.2)),
+            s("absolute_magnitude", -19.3, 0.02, None, None),
+        ],
+        Case::RadialVelocity => vec![
+            s("period_days", 4.23, 0.01, Some(3.5), Some(5.0)),
+            s("amplitude_m_s", 55.0, 2.0, Some(0.0), None),
+            c("eccentricity", 0.0),
+            c("omega_rad", 0.0),
+            s("mean_anomaly_rad", 0.0, 0.1, None, None),
+            s("zero_point_m_s", 0.0, 2.0, None, None),
+            s("hires_offset_m_s", 0.0, 2.0, None, None),
+        ],
+    }
+}
+
+fn add_migrad(fit: MnMigrad, spec: &ParamSpec, value: f64) -> MnMigrad {
+    if spec.konst {
+        fit.add_const(spec.name, value)
+    } else if let (Some(lower), Some(upper)) = (spec.lower, spec.upper) {
+        fit.add_limited(spec.name, value, spec.step, lower, upper)
+    } else if let Some(lower) = spec.lower {
+        fit.add_lower_limited(spec.name, value, spec.step, lower)
+    } else if let Some(upper) = spec.upper {
+        fit.add_upper_limited(spec.name, value, spec.step, upper)
+    } else {
+        fit.add(spec.name, value, spec.step)
+    }
+}
+
+fn add_user(params: &mut MnUserParameters, spec: &ParamSpec, value: f64) {
+    if spec.konst {
+        params.add_const(spec.name, value);
+    } else if let (Some(lower), Some(upper)) = (spec.lower, spec.upper) {
+        params.add_limited(spec.name, value, spec.step, lower, upper);
+    } else if let Some(lower) = spec.lower {
+        params.add_lower_limited(spec.name, value, spec.step, lower);
+    } else if let Some(upper) = spec.upper {
+        params.add_upper_limited(spec.name, value, spec.step, upper);
+    } else {
+        params.add(spec.name, value, spec.step);
+    }
+}
+
 fn builder(case: Case) -> MnMigrad {
-    let fit = match case {
-        Case::Crab => MnMigrad::new()
-            .add_lower_limited("amplitude", 3.0, 0.2, 0.0)
-            .add_limited("index", 2.5, 0.1, 0.5, 5.0)
-            .add_limited("curvature", 0.0, 0.02, -0.5, 0.5)
-            .add_limited("inverse_cutoff", 0.0, 0.01, -0.5, 0.5),
-        Case::Transit => MnMigrad::new()
-            .add_limited("radius_ratio", 0.1, 0.005, 0.01, 0.2)
-            .add_limited("impact_parameter", 0.3, 0.05, 0.0, 1.0)
-            .add_limited("a_over_r", 3.5, 0.2, 1.0, 8.0)
-            .add("baseline", 0.0, 0.0001),
-        Case::Rotation => MnMigrad::new()
-            .add_limited("mass_to_light", 0.5, 0.1, 0.0, 2.0)
-            .add_lower_limited("halo_density_1e7", 1.0, 0.1, 0.01)
-            .add_lower_limited("halo_scale_kpc", 4.0, 0.3, 0.1),
-        Case::Supernova => MnMigrad::new()
-            .add_limited("omega_m", 0.3, 0.02, 0.05, 0.95)
-            .add_limited("w", -1.0, 0.05, -2.0, -0.2)
-            .add("absolute_magnitude", -19.3, 0.02),
-        Case::RadialVelocity => MnMigrad::new()
-            .add_limited("period_days", 4.23, 0.01, 3.5, 5.0)
-            .add_lower_limited("amplitude_m_s", 55.0, 2.0, 0.0)
-            .add_const("eccentricity", 0.0)
-            .add_const("omega_rad", 0.0)
-            .add("mean_anomaly_rad", 0.0, 0.1)
-            .add("zero_point_m_s", 0.0, 2.0),
-    };
+    let mut fit = MnMigrad::new();
+    for spec in specs(case) {
+        fit = add_migrad(fit, &spec, spec.start);
+    }
     fit.with_strategy(2).tolerance(1e-8).max_fcn(20_000)
+}
+
+/// HESSE errors at the fitted values, from a fresh strategy-1 seed.
+///
+/// MnHesse starts its finite-difference steps from the saved gradient
+/// steps of the state it is given. After two independent MIGRAD runs the
+/// minima agree but the saved steps differ, and ROOT's own repeated HESSE
+/// then drifts by percent to tens of percent (MAC-432 investigation).
+/// A fresh seed at the same values with the same start steps is the same
+/// input state on both sides, so this is the controlled comparison the
+/// iminuit check uses for its error tolerance.
+fn fresh_errors(fcn: &ChiSquared, case: Case, values: &[f64]) -> Vec<Option<f64>> {
+    let spec_list = specs(case);
+    let mut params = MnUserParameters::new();
+    for (spec, value) in spec_list.iter().zip(values) {
+        add_user(&mut params, spec, *value);
+    }
+    let trafo = params.trafo().clone();
+    let mn_fcn = MnFcn::new(fcn, &trafo);
+    let strategy = MnStrategy::new(1);
+    let seed = MigradSeedGenerator::generate(&mn_fcn, &trafo, &strategy);
+    let fresh_minimum = FunctionMinimum::new(seed.clone(), vec![seed.state().clone()], 1.0);
+    let hesse = MnHesse::new().calculate(fcn, &fresh_minimum);
+    let errors = hesse.user_state().errors();
+    spec_list
+        .iter()
+        .enumerate()
+        .map(|(index, spec)| (!spec.konst).then(|| errors[index]))
+        .collect()
 }
 
 pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
@@ -73,6 +159,8 @@ pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
         return Err(format!("{}: HESSE failed", case.name()).into());
     }
     let state = hesse.user_state();
+    let values: Vec<f64> = (0..state.len()).map(|index| state.parameter(index).value()).collect();
+    let fresh = fresh_errors(&fcn, case, &values);
     let mut parameters = Vec::with_capacity(state.len());
     for index in 0..state.len() {
         let parameter = state.parameter(index);
@@ -85,6 +173,7 @@ pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
             "name": parameter.name(),
             "value": parameter.value(),
             "hesse": parameter.error(),
+            "hesse_fresh": fresh[index],
             "minos_lower": minos.as_ref().map(minuit2::minos::MinosError::lower_error),
             "minos_upper": minos.as_ref().map(minuit2::minos::MinosError::upper_error),
             "minos_valid": minos.as_ref().is_some_and(minuit2::minos::MinosError::is_valid),
@@ -93,7 +182,7 @@ pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
     let contour_axes = match case {
         Case::Transit => (1, 2),
         Case::Rotation => (0, 2),
-        Case::Crab | Case::Supernova | Case::RadialVelocity => (0, 1),
+        Case::Blazar | Case::Supernova | Case::RadialVelocity => (0, 1),
     };
     let contour = MnContours::new(&fcn, &hesse).points(contour_axes.0, contour_axes.1, 8);
     let result = json!({

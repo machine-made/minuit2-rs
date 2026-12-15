@@ -1,5 +1,20 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-"""Independent iminuit check of the five native astronomy fits."""
+"""Independent iminuit check of the five native astronomy fits.
+
+Both sides start from the same starts, start steps and limits (the spec
+table in examples/astro_shared/fit.rs). Values are compared after
+independent MIGRAD runs at strategy 2.
+
+Errors are compared at a controlled state, not after those MIGRAD runs.
+MnHesse starts its finite-difference steps from the saved gradient steps
+of its input state, so HESSE errors after two independent MIGRAD runs
+differ, in ROOT as much as here: repeated ROOT HESSE calls at an unchanged
+minimum drift by up to 41 percent on these cases (MAC-432). The reference
+JSON therefore also holds hesse_fresh: HESSE errors from a fresh
+strategy-1 seed at the fitted values with the same start steps. This
+script computes the same fresh-seed HESSE in iminuit and compares at the
+same 1e-4 relative tolerance. The 1e-6 value tolerance is unchanged.
+"""
 
 import csv
 import json
@@ -11,7 +26,7 @@ from iminuit import Minuit
 ROOT = Path(__file__).resolve().parents[2] / "examples/data/astro"
 
 
-def crab(p, row):
+def blazar(p, row):
     energy = row[0]
     le = math.log(energy)
     return p[0] * math.exp(-p[1] * le - p[2] * le * le - p[3] * energy)
@@ -64,51 +79,73 @@ def radial_velocity(p, row):
     denominator = 1 - p[2] * math.cos(anomaly)
     cos_true = (math.cos(anomaly) - p[2]) / denominator
     sin_true = math.sqrt(1 - p[2]**2) * math.sin(anomaly) / denominator
-    return p[5] + p[1] * (cos_true * math.cos(p[3]) - sin_true * math.sin(p[3]) + p[2] * math.cos(p[3]))
+    return p[5] + p[6] * row[3] + p[1] * (cos_true * math.cos(p[3]) - sin_true * math.sin(p[3]) + p[2] * math.cos(p[3]))
 
 
+# Starts, limits and start steps mirror ParamSpec in
+# examples/astro_shared/fit.rs. The step tuple is in the same order.
 CASES = {
-    "crab": (crab, (3, 2.5, 0, 0), ((0, None), (0.5, 5), (-0.5, 0.5), (-0.5, 0.5))),
-    "transit": (transit, (0.1, 0.3, 3.5, 0), ((0.01, 0.2), (0, 1), (1, 8), (None, None))),
-    "rotation": (rotation, (0.5, 1, 4), ((0, 2), (0.01, None), (0.1, None))),
-    "supernova": (supernova, (0.3, -1, -19.3), ((0.05, 0.95), (-2, -0.2), (None, None))),
-    "radial_velocity": (radial_velocity, (4.23, 55, 0, 0, 0, 0), ((3.5, 5), (0, None), (None, None), (None, None), (None, None), (None, None))),
+    "blazar": (blazar, (3, 2.2, 0, 0), ((0, None), (0.5, 5), (-0.5, 0.5), (-0.5, 0.5)), (0.3, 0.1, 0.02, 0.01)),
+    "transit": (transit, (0.1, 0.3, 3.5, 0), ((0.01, 0.2), (0, 1), (1, 8), (None, None)), (0.005, 0.05, 0.2, 0.0001)),
+    "rotation": (rotation, (0.5, 1, 4), ((0, 2), (0.01, None), (0.1, None)), (0.1, 0.1, 0.3)),
+    "supernova": (supernova, (0.3, -1, -19.3), ((0.05, 0.95), (-2, -0.2), (None, None)), (0.02, 0.05, 0.02)),
+    "radial_velocity": (radial_velocity, (4.23, 55, 0, 0, 0, 0, 0), ((3.5, 5), (0, None), (None, None), (None, None), (None, None), (None, None), (None, None)), (0.01, 2.0, 0.1, 0.1, 0.1, 2.0, 2.0)),
 }
+
+
+def make_fit(name, chi2, starts, steps, limits, names):
+    fit = Minuit(chi2, *starts, name=names)
+    fit.errordef = 1
+    fit.tol = 1e-8
+    for index, step in enumerate(steps):
+        fit.errors[index] = step
+    for index, bound in enumerate(limits):
+        fit.limits[index] = bound
+    if name == "radial_velocity":
+        fit.fixed["eccentricity"] = True
+        fit.fixed["omega_rad"] = True
+    return fit
 
 
 def main():
     successes = 0
-    for name, (model, starts, limits) in CASES.items():
+    for name, (model, starts, limits, steps) in CASES.items():
         with (ROOT / name / "data.csv").open() as source:
             rows = [tuple(map(float, row)) for row in list(csv.reader(source))[1:]]
         reference = json.loads((ROOT / name / "reference.json").read_text())
+        names = [p["name"] for p in reference["parameters"]]
 
         def chi2(*parameters):
             return sum(((row[1] - model(parameters, row)) / row[2])**2 for row in rows)
 
-        fit = Minuit(chi2, *starts, name=[p["name"] for p in reference["parameters"]])
-        fit.errordef = 1
+        fit = make_fit(name, chi2, starts, steps, limits, names)
         fit.strategy = 2
-        fit.tol = 1e-8
-        for index, bound in enumerate(limits):
-            fit.limits[index] = bound
-        if name == "radial_velocity":
-            fit.fixed["eccentricity"] = True
-            fit.fixed["omega_rad"] = True
         fit.migrad()
-        fit.hesse()
+        fresh = make_fit(name, chi2, tuple(p["value"] for p in reference["parameters"]), steps, limits, names)
+        fresh.strategy = 1
+        fresh.hesse()
+
         max_value = 0.0
+        worst_value = ""
         max_error = 0.0
+        worst_error = ""
         for parameter in reference["parameters"]:
             key = parameter["name"]
             value = parameter["value"]
-            error = parameter["hesse"]
-            max_value = max(max_value, abs(fit.values[key] - value) / max(abs(value), 1e-12))
-            if not fit.fixed[key]:
-                max_error = max(max_error, abs(fit.errors[key] - error) / max(abs(error), 1e-12))
-        passed = fit.valid and max_value <= 1e-6 and max_error <= 1e-4
+            rel = abs(fit.values[key] - value) / max(abs(value), 1e-12)
+            if rel > max_value:
+                max_value, worst_value = rel, key
+            if parameter["hesse_fresh"] is not None:
+                rel = abs(fresh.errors[key] - parameter["hesse_fresh"]) / max(abs(parameter["hesse_fresh"]), 1e-12)
+                if rel > max_error:
+                    max_error, worst_error = rel, key
+        passed = fit.valid and fresh.valid and max_value <= 1e-6 and max_error <= 1e-4
         successes += passed
-        print(f"{name}: valid={fit.valid}, max value rel={max_value:.3g}, max error rel={max_error:.3g}, pass={passed}")
+        print(
+            f"{name}: valid={fit.valid}, fresh_valid={fresh.valid}, "
+            f"max value rel={max_value:.3g} ({worst_value}), "
+            f"max fresh error rel={max_error:.3g} ({worst_error}), pass={passed}"
+        )
     print(f"{successes}/5 passed")
     if successes != 5:
         raise SystemExit(1)

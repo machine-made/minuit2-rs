@@ -13,7 +13,7 @@ pub struct Datum {
 #[allow(dead_code)] // Each native binary selects one case; the browser uses all five.
 #[derive(Clone, Copy)]
 pub enum Case {
-    Crab,
+    Blazar,
     Transit,
     Rotation,
     Supernova,
@@ -23,7 +23,7 @@ pub enum Case {
 impl Case {
     pub fn name(self) -> &'static str {
         match self {
-            Self::Crab => "crab",
+            Self::Blazar => "blazar",
             Self::Transit => "transit",
             Self::Rotation => "rotation",
             Self::Supernova => "supernova",
@@ -33,7 +33,7 @@ impl Case {
 
     pub fn data(self) -> Vec<Datum> {
         let csv = match self {
-            Self::Crab => include_str!("../data/astro/crab/data.csv"),
+            Self::Blazar => include_str!("../data/astro/blazar/data.csv"),
             Self::Transit => include_str!("../data/astro/transit/data.csv"),
             Self::Rotation => include_str!("../data/astro/rotation/data.csv"),
             Self::Supernova => include_str!("../data/astro/supernova/data.csv"),
@@ -61,20 +61,21 @@ impl Case {
 
     pub fn predict(self, p: &[f64], datum: &Datum) -> f64 {
         match self {
-            Self::Crab => crab(p, datum.x),
+            Self::Blazar => blazar(p, datum.x),
             Self::Transit => transit(p, datum.x),
             Self::Rotation => rotation(p, datum),
             Self::Supernova => supernova(p, datum.x),
-            Self::RadialVelocity => radial_velocity(p, datum.x),
+            Self::RadialVelocity => radial_velocity(p, datum),
         }
     }
 }
 
-/// Crab differential flux in 1e-12 ph cm^-2 s^-1 TeV^-1. The parameters
-/// are amplitude, index, curvature and inverse cutoff energy.
-pub fn crab(p: &[f64], energy_tev: f64) -> f64 {
-    let log_energy = log(energy_tev);
-    p[0] * exp(-p[1] * log_energy - p[2] * log_energy * log_energy - p[3] * energy_tev)
+/// Gamma-ray differential flux in 1e-6 ph cm^-2 s^-1 GeV^-1, as a function
+/// of energy in GeV. The parameters are the amplitude at 1 GeV, the index,
+/// the log-parabola curvature and the inverse cutoff energy.
+pub fn blazar(p: &[f64], energy_gev: f64) -> f64 {
+    let log_energy = log(energy_gev);
+    p[0] * exp(-p[1] * log_energy - p[2] * log_energy * log_energy - p[3] * energy_gev)
 }
 
 // Circle overlap with quadratic limb darkening evaluated at the planet
@@ -149,9 +150,11 @@ pub fn supernova(p: &[f64], z: f64) -> f64 {
 }
 
 /// Keplerian velocity: period (days), semi-amplitude (m/s), eccentricity,
-/// argument of periastron (rad), mean anomaly at JD 2450000, zero point.
-pub fn radial_velocity(p: &[f64], jd_minus_2450000: f64) -> f64 {
-    let mean = 2.0 * std::f64::consts::PI * jd_minus_2450000 / p[0] + p[4];
+/// argument of periastron (rad), mean anomaly at JD 2450000, zero point
+/// for the reference instrument, and a zero-point offset for HIRES
+/// measurements (`datum.extra[0]` is 1 for HIRES, 0 otherwise).
+pub fn radial_velocity(p: &[f64], datum: &Datum) -> f64 {
+    let mean = 2.0 * std::f64::consts::PI * datum.x / p[0] + p[4];
     let mut eccentric_anomaly = mean;
     for _ in 0..12 {
         eccentric_anomaly -= (eccentric_anomaly - p[2] * sin(eccentric_anomaly) - mean)
@@ -160,5 +163,6 @@ pub fn radial_velocity(p: &[f64], jd_minus_2450000: f64) -> f64 {
     let denominator = 1.0 - p[2] * cos(eccentric_anomaly);
     let cos_true = (cos(eccentric_anomaly) - p[2]) / denominator;
     let sin_true = sqrt(1.0 - p[2] * p[2]) * sin(eccentric_anomaly) / denominator;
-    p[5] + p[1] * (cos_true * cos(p[3]) - sin_true * sin(p[3]) + p[2] * cos(p[3]))
+    p[5] + p[6] * datum.extra[0]
+        + p[1] * (cos_true * cos(p[3]) - sin_true * sin(p[3]) + p[2] * cos(p[3]))
 }

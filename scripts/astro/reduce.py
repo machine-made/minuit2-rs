@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-"""Rebuild the five compact astronomy tables from pinned public sources."""
+"""Rebuild the five compact astronomy tables from pinned public sources.
+
+The blazar table needs numpy. The radial-velocity table needs pdftotext.
+"""
 
 import argparse
 import csv
@@ -7,15 +10,18 @@ import hashlib
 import io
 import json
 import math
+import re
+import subprocess
+import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "examples/data/astro"
 SOURCES = {
-    "crab_hess_spec.txt": (
-        "https://raw.githubusercontent.com/gammapy/gammapy-data/main/tests/unbundled/tev_spectra/crab_hess_spec.txt",
-        "ae9ad343b7ec2e7cb5cb42f17e8127db3434de320ee8e83a9f2478f1bf364c58",
+    "3C454.3_data_seds.npy": (
+        "https://zenodo.org/api/records/7573123/files/3C454.3_data_seds.npy/content",
+        "f5bc15de5a50037329858e8a1352b8c78cc83919d21b999a21fb9693a97bed4c",
     ),
     "tess.json": (
         "https://exo.mast.stsci.edu/api/v0.1/dvdata/tess/100100827/table/?tce=TCE_1&sector=s0001-s0003",
@@ -29,16 +35,17 @@ SOURCES = {
         "https://zenodo.org/api/records/16365279/files/Pantheon_SH0ES.dat/content",
         "1cb0fc379ef066afdc2ffd1857681cc478024570d8a3eba284fb645775198cf8",
     ),
-    "UID_0113357_RVC_001.tbl": (
-        "https://exoplanetarchive.ipac.caltech.edu/data/ExoData/0113/0113357/data/UID_0113357_RVC_001.tbl",
-        "853dcb6fbf9526ddb64980c26de618fa6089f481ad4102f8a8da26bc90b1753d",
+    "morgan2026.pdf": (
+        "https://iopscience.iop.org/article/10.3847/1538-3881/ae6cfa/pdf",
+        "4cd6410a9e9571d21c4d65e70646af7243b61f707cf53958b6c560f6b893ce2c",
     ),
 }
 
 
 def get(name, directory):
     url, expected = SOURCES[name]
-    data = (directory / name).read_bytes() if directory else urllib.request.urlopen(url, timeout=60).read()
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    data = (directory / name).read_bytes() if directory else urllib.request.urlopen(request, timeout=60).read()
     actual = hashlib.sha256(data).hexdigest()
     if actual != expected:
         raise ValueError(f"{name}: sha256 {actual}, expected {expected}")
@@ -55,13 +62,29 @@ def write(name, header, rows):
     print(f"{path.relative_to(ROOT)}: {len(rows)} rows")
 
 
-def crab(data):
+def blazar(data):
+    import numpy as np
+
+    # Entry [0, 0] is the combined-flare Fermi-LAT SED of 3C 454.3.
+    # The file holds 240 fine bins from 100 MeV to 500 GeV.
+    sed = np.load(io.BytesIO(data), allow_pickle=True)[0, 0]
+    energy = sed["e_ctr"] / 1000.0
+    # Per GeV, then in units of 1e-6 ph cm^-2 s^-1 GeV^-1.
+    flux = sed["dnde"] * 1000.0 * 1e6
+    sigma = sed["dnde_err"] * 1000.0 * 1e6
+    ts = sed["ts"]
     rows = []
-    for line in data.decode().splitlines():
-        energy, flux, upper, lower = map(float, line.split())
-        # Work in 1e-12 ph cm^-2 s^-1 TeV^-1 to keep fit parameters near unity.
-        rows.append((energy, flux * 1e12, (upper + lower) * 0.5 * 1e12))
-    write("crab", ("energy_tev", "flux_1e-12", "sigma_1e-12"), rows)
+    edges = [10 ** (-1 + 0.1 * i) for i in range(35)]
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        keep = (energy >= lo) & (energy < hi) & np.isfinite(flux) & np.isfinite(sigma) & (sigma > 0)
+        if keep.any() and float(ts[keep].max()) > 25:
+            weight = 1.0 / sigma[keep] ** 2
+            rows.append((
+                math.sqrt(lo * hi),
+                float(np.sum(weight * flux[keep]) / np.sum(weight)),
+                float(1.0 / math.sqrt(np.sum(weight))),
+            ))
+    write("blazar", ("energy_gev", "flux_1e-6_per_gev", "sigma_1e-6_per_gev"), rows)
 
 
 def transit(data):
@@ -116,24 +139,41 @@ def supernova(data):
 
 
 def radial_velocity(data):
+    # Morgan et al. (2026) Table 1: new APF and HIRES relative velocities.
+    # The hires flag is 1 for HIRES rows and 0 for APF rows. The fit has
+    # one zero-point offset for HIRES, as the paper fits one per instrument.
+    with tempfile.TemporaryDirectory() as tmp:
+        pdf = Path(tmp) / "morgan2026.pdf"
+        pdf.write_bytes(data)
+        text = subprocess.run(
+            ["pdftotext", "-layout", str(pdf), "-"],
+            check=True, capture_output=True, text=True,
+        ).stdout
+    pattern = re.compile(r"\s*(24[56]\d{4}\.\d+)\s+([−-]?\d+\.\d+)\s+(\d+\.\d+)\s+(APF|HIRES)\b")
     rows = []
-    for line in data.decode().splitlines():
-        if line.startswith(("\\", "|")) or not line.strip():
-            continue
-        jd, velocity, sigma = map(float, line.split()[:3])
-        rows.append((jd - 2450000.0, velocity, sigma))
-    write("radial_velocity", ("jd_minus_2450000", "velocity_m_s", "sigma_m_s"), rows)
+    for line in text.splitlines():
+        match = pattern.match(line)
+        if match:
+            rows.append((
+                float(match.group(1)) - 2450000.0,
+                float(match.group(2).replace("−", "-")),
+                float(match.group(3)),
+                1.0 if match.group(4) == "HIRES" else 0.0,
+            ))
+    if len(rows) != 27:
+        raise ValueError(f"expected 27 Table 1 rows, found {len(rows)}")
+    write("radial_velocity", ("jd_minus_2450000", "velocity_m_s", "sigma_m_s", "hires_flag"), rows)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input-dir", type=Path, help="Use already downloaded source files")
     directory = parser.parse_args().input_dir
-    crab(get("crab_hess_spec.txt", directory))
+    blazar(get("3C454.3_data_seds.npy", directory))
     transit(get("tess.json", directory))
     rotation(get("Rotmod_LTG.zip", directory))
     supernova(get("Pantheon_SH0ES.dat", directory))
-    radial_velocity(get("UID_0113357_RVC_001.tbl", directory))
+    radial_velocity(get("morgan2026.pdf", directory))
 
 
 if __name__ == "__main__":
