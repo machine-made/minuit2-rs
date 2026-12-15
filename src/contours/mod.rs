@@ -8,8 +8,10 @@ pub mod contours_error;
 pub use contours_error::ContoursError;
 
 use crate::fcn::FCN;
+use crate::migrad::MnMigrad;
 use crate::minimum::FunctionMinimum;
 use crate::minos::MnMinos;
+use crate::minos::function_cross::add_parameter_to_builder;
 use crate::minos::minos_error::MinosError;
 use crate::strategy::MnStrategy;
 
@@ -89,21 +91,26 @@ impl<'a> MnContours<'a> {
         let x_val = user_state.parameter(par_x).value();
         let y_val = user_state.parameter(par_y).value();
 
-        // x_upper: fix x at upper, find y
-        // x_lower: fix x at lower, find y
-        // y_upper: fix y at upper, find x
-        // y_lower: fix y at lower, find x
+        // The MINOS crossings also carry the profiled value of the other
+        // axis at the crossing. A cardinal point such as (x_up, y_val) is
+        // not on the contour: with x at its MINOS tip the profile optimum
+        // over y is generally not y_val. Use the crossing states so every
+        // cardinal point lies on the profiled contour.
         let x_up = x_val + x_minos.upper_error();
         let x_lo = x_val + x_minos.lower_error(); // lower_error is negative
         let y_up = y_val + y_minos.upper_error();
         let y_lo = y_val + y_minos.lower_error();
+        let y_at_x_up = x_minos.upper().state().parameter(par_y).value();
+        let y_at_x_lo = x_minos.lower().state().parameter(par_y).value();
+        let x_at_y_up = y_minos.upper().state().parameter(par_x).value();
+        let x_at_y_lo = y_minos.lower().state().parameter(par_x).value();
 
-        // The 4 cardinal points (approximate — on the contour boundary)
+        // The 4 cardinal points on the contour boundary, in cyclic order.
         let mut pts = vec![
-            (x_up, y_val), // right
-            (x_val, y_up), // top
-            (x_lo, y_val), // left
-            (x_val, y_lo), // bottom
+            (x_up, y_at_x_up), // right
+            (x_at_y_up, y_up), // top
+            (x_lo, y_at_x_lo), // left
+            (x_at_y_lo, y_lo), // bottom
         ];
 
         if npoints <= 4 {
@@ -158,33 +165,10 @@ impl<'a> MnContours<'a> {
                 continue;
             }
 
-            // Try to find a contour point near the midpoint.
-            // Use MnFunctionCross along the perpendicular from the minimum.
-            // For simplicity, we do a scan along the perpendicular direction
-            // from the center (x_val, y_val) through the midpoint.
-            let dir_x = mid_x - x_val;
-            let dir_y = mid_y - y_val;
-
-            // Evaluate function at midpoint to see if we're close to contour
-            let nparams = user_state.len();
-            let mut pars: Vec<f64> = (0..nparams)
-                .map(|i| user_state.parameter(i).value())
-                .collect();
-            pars[par_x] = mid_x;
-            pars[par_y] = mid_y;
-            let f_mid = self.fcn.value(&pars);
-
-            // Adjust: scale to hit the contour F = fmin + up
-            let fmin = self.minimum.fval();
-            let target = fmin + up;
-            let ratio = if (f_mid - fmin).abs() > 1e-15 {
-                (target / (f_mid - fmin)).sqrt()
-            } else {
-                1.0
-            };
-
-            let new_x = x_val + dir_x * ratio;
-            let new_y = y_val + dir_y * ratio;
+            let (new_x, new_y) = self.added_point(par_x, par_y, x_val, y_val, mid_x, mid_y, up);
+            if !new_x.is_finite() || !new_y.is_finite() {
+                continue;
+            }
 
             // Check it's a reasonable point
             let seg_dist =
@@ -227,6 +211,117 @@ impl<'a> MnContours<'a> {
             x_minos,
             y_minos,
             nfcn: 0,
+        }
+    }
+
+    /// Contour point near a gap midpoint, on the profiled contour.
+    ///
+    /// Scales along the ray from the centre through the midpoint. At each
+    /// trial point both axes are fixed and every other parameter is
+    /// minimised, so the level reached is the profiled level. Along the ray
+    /// the profiled function rises roughly quadratically, giving the scale
+    /// factor sqrt(up / delta) from the minimum value. Using fmin + up
+    /// instead of up would overstate the distance on every objective whose
+    /// minimum value is not near zero. Three passes cover objectives that
+    /// are not quadratic along the ray. Returns NaN coordinates when no
+    /// point inside the fit limits was found.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "keeps the contour geometry arguments together"
+    )]
+    fn added_point(
+        &self,
+        par_x: usize,
+        par_y: usize,
+        x_val: f64,
+        y_val: f64,
+        mid_x: f64,
+        mid_y: f64,
+        up: f64,
+    ) -> (f64, f64) {
+        let mut new_x = mid_x;
+        let mut new_y = mid_y;
+        let mut placed = false;
+        for _ in 0..3 {
+            let delta = self.profile_delta(par_x, par_y, new_x, new_y);
+            if delta.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+                break;
+            }
+            let scale = (up / delta).sqrt();
+            if !scale.is_finite() {
+                break;
+            }
+            new_x = x_val + (new_x - x_val) * scale;
+            new_y = y_val + (new_y - y_val) * scale;
+            placed = true;
+            if (scale - 1.0).abs().partial_cmp(&0.01) == Some(std::cmp::Ordering::Less) {
+                break;
+            }
+        }
+        if !placed {
+            return (f64::NAN, f64::NAN);
+        }
+        let user_state = self.minimum.user_state();
+        let x_param = user_state.parameter(par_x);
+        let y_param = user_state.parameter(par_y);
+        let x_lo = if x_param.has_lower_limit() {
+            x_param.lower_limit()
+        } else {
+            f64::NEG_INFINITY
+        };
+        let x_hi = if x_param.has_upper_limit() {
+            x_param.upper_limit()
+        } else {
+            f64::INFINITY
+        };
+        let y_lo = if y_param.has_lower_limit() {
+            y_param.lower_limit()
+        } else {
+            f64::NEG_INFINITY
+        };
+        let y_hi = if y_param.has_upper_limit() {
+            y_param.upper_limit()
+        } else {
+            f64::INFINITY
+        };
+        let outside = (new_x - new_x.clamp(x_lo, x_hi)).abs() > 0.0
+            || (new_y - new_y.clamp(y_lo, y_hi)).abs() > 0.0;
+        if outside {
+            return (f64::NAN, f64::NAN);
+        }
+        (new_x, new_y)
+    }
+
+    /// Profiled rise above the minimum with both contour axes fixed.
+    ///
+    /// Minimises every other parameter from the minimum values. Returns
+    /// NaN when that refit is not valid.
+    fn profile_delta(&self, par_x: usize, par_y: usize, x: f64, y: f64) -> f64 {
+        let user_state = self.minimum.user_state();
+        let nparams = user_state.len();
+        let mut builder = MnMigrad::new()
+            .with_strategy(self.strategy.strategy())
+            .tolerance(0.05);
+        for i in 0..nparams {
+            let p = user_state.parameter(i);
+            let val = if i == par_x {
+                x
+            } else if i == par_y {
+                y
+            } else {
+                p.value()
+            };
+            builder = add_parameter_to_builder(builder, p, val);
+            if i != par_x && i != par_y && p.is_fixed() && !p.is_const() {
+                builder = builder.fix(i);
+            }
+        }
+        builder = builder.fix(par_x).fix(par_y);
+        let result = builder.minimize(self.fcn);
+        if result.is_valid() {
+            result.fval() - self.minimum.fval()
+        } else {
+            f64::NAN
         }
     }
 
