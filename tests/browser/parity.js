@@ -117,13 +117,45 @@ function checkCallbacks() {
   expectError('throwing cost', () => throwing.migrad(), 'boom 1');
   throwing.free();
   if (calls !== 1) throw new Error(`throwing cost was called ${calls} times`);
-  return 4;
+
+  // An exception while a derivative result is converted reaches the caller,
+  // and the Fit stays usable.
+  let badGradient = true;
+  const bigint = new Fit(cost, 1, p => (badGradient ? [1n, 2n] : [2 * p[0], 2 * p[1]]));
+  bigint.add('x', 1, 0.1); bigint.add('y', 1, 0.1);
+  expectError('BigInt gradient', () => bigint.migrad(), 'BigInt');
+  badGradient = false;
+  if (!bigint.migrad().valid) throw new Error('Fit not usable after a BigInt gradient');
+  bigint.free();
+
+  let badHessian = true;
+  const bigintHessian = new Fit(cost, 1, p => [2 * p[0], 2 * p[1]]);
+  bigintHessian.set_hessian(() => (badHessian ? [1n, 2n, 3n] : [2, 0, 2]));
+  bigintHessian.add('x', 1, 0.1); bigintHessian.add('y', 1, 0.1);
+  expectError('BigInt Hessian', () => bigintHessian.migrad(), 'BigInt');
+  badHessian = false;
+  if (!bigintHessian.migrad().valid) throw new Error('Fit not usable after a BigInt Hessian');
+  bigintHessian.free();
+
+  // A cost function that returns a non-number is an error. A returned NaN is a number.
+  let answer = '1';
+  const text = new Fit(() => answer, 1);
+  text.add('x', 1, 0.1);
+  expectError('string cost', () => text.migrad(), 'cost function must return a number');
+  answer = undefined;
+  expectError('undefined cost', () => text.migrad(), 'cost function must return a number');
+  text.free();
+  const nan = new Fit(() => NaN, 1);
+  nan.add('x', 1, 0.1);
+  if (nan.migrad().valid) throw new Error('a NaN cost gave a valid minimum');
+  nan.free();
+  return 8;
 }
 try {
   await init();
   const results = Object.fromEntries(names.map(name => [name, run(name)]));
   const callbackChecks = checkCallbacks();
-  document.querySelector('#result').textContent = JSON.stringify({results, callbackChecks});
+  document.querySelector('#result').textContent = JSON.stringify({results, callbackChecks}, (k, v) => Object.is(v, -0) ? 'NEGZERO' : v);
 } catch (error) {
   document.querySelector('#result').textContent = JSON.stringify({error: String(error), stack: error?.stack});
 }
