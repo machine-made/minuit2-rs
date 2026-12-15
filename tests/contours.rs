@@ -147,7 +147,11 @@ fn contour_points_are_profiled_over_other_parameters() {
     // The third parameter follows the first at the optimum, so the
     // profiled level at (x, y) is 5 + x^2 + y^2. Points computed with the
     // third parameter held at its minimum value instead would satisfy
-    // 2*x^2 + y^2 = 1 and fail this check.
+    // 2*x^2 + y^2 = 1. That old level deviates from x^2 + y^2 = 1 by at
+    // most 0.5 (at the cardinal points on the x axis). The tolerance
+    // 0.01 is fiftyfold below that worst case. The measured worst
+    // deviation of the fixed points is 4.0e-4, so the tolerance also
+    // leaves a wide margin above the fixed behaviour.
     let f = |p: &[f64]| 5.0 + p[0] * p[0] + p[1] * p[1] + (p[2] - p[0]).powi(2);
     let result = MnMigrad::new()
         .add("x", 2.0, 0.1)
@@ -162,10 +166,44 @@ fn contour_points_are_profiled_over_other_parameters() {
         let profile_delta = x * x + y * y;
         assert!(
             matches!(
-                (profile_delta - 1.0).abs().partial_cmp(&0.5),
+                (profile_delta - 1.0).abs().partial_cmp(&0.01),
                 Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
             ),
             "point ({x}, {y}) has profiled delta {profile_delta}, expected about 1"
+        );
+    }
+}
+
+#[test]
+fn contour_points_on_quartic_profile_level() {
+    // Ray profile delta(u) = u + 10 u^2 in u = x^2 + y^2 (up = 1). The
+    // fixed square-root ray iteration oscillates on a quartic rise and
+    // measured a worst deviation of 0.63 from the level on this
+    // objective. The bracketed ray solve accepts added points within
+    // 0.001 of the level (measured within 1.2e-4 here); the worst
+    // point overall is a MINOS cardinal point at 4.5e-3. This check
+    // allows 0.01, above both and far below the old 0.63.
+    let quartic = |p: &[f64]| {
+        let u = p[0] * p[0] + p[1] * p[1];
+        u + 10.0 * u * u
+    };
+    let result = MnMigrad::new()
+        .add("x", 0.3, 0.1)
+        .add("y", -0.2, 0.1)
+        .minimize(&quartic);
+    assert!(result.is_valid());
+    let hesse_result = MnHesse::new().calculate(&quartic, &result);
+    let points = MnContours::new(&quartic, &hesse_result).points(0, 1, 8);
+    assert_eq!(points.len(), 8);
+    for (x, y) in &points {
+        let u = x * x + y * y;
+        let delta = u + 10.0 * u * u;
+        assert!(
+            matches!(
+                (delta - 1.0).abs().partial_cmp(&0.01),
+                Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+            ),
+            "point ({x}, {y}) has profiled delta {delta}, expected within 0.01 of 1"
         );
     }
 }

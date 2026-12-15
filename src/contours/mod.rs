@@ -91,40 +91,46 @@ impl<'a> MnContours<'a> {
         let x_val = user_state.parameter(par_x).value();
         let y_val = user_state.parameter(par_y).value();
 
-        // The MINOS crossings also carry the profiled value of the other
-        // axis at the crossing. A cardinal point such as (x_up, y_val) is
-        // not on the contour: with x at its MINOS tip the profile optimum
-        // over y is generally not y_val. Use the crossing states so every
-        // cardinal point lies on the profiled contour.
-        let x_up = x_val + x_minos.upper_error();
-        let x_lo = x_val + x_minos.lower_error(); // lower_error is negative
-        let y_up = y_val + y_minos.upper_error();
-        let y_lo = y_val + y_minos.lower_error();
-        let y_at_x_up = x_minos.upper().state().parameter(par_y).value();
-        let y_at_x_lo = x_minos.lower().state().parameter(par_y).value();
-        let x_at_y_up = y_minos.upper().state().parameter(par_x).value();
-        let x_at_y_lo = y_minos.lower().state().parameter(par_x).value();
+        // Use each crossing state's values for both coordinates. A
+        // cardinal point such as (x_up, y_val) is not on the contour:
+        // with x at its MINOS tip the profile optimum over y is
+        // generally not y_val. Nor is x_val + upper_error always the
+        // crossing state's x: the MINOS error is
+        // hesse_error * (1 + cross.value), and near a parameter limit
+        // the crossing start is adjusted. The crossing state is the
+        // point that lies on the profiled contour.
+        let right = (
+            x_minos.upper().state().parameter(par_x).value(),
+            x_minos.upper().state().parameter(par_y).value(),
+        );
+        let top = (
+            y_minos.upper().state().parameter(par_x).value(),
+            y_minos.upper().state().parameter(par_y).value(),
+        );
+        let left = (
+            x_minos.lower().state().parameter(par_x).value(),
+            x_minos.lower().state().parameter(par_y).value(),
+        );
+        let bottom = (
+            y_minos.lower().state().parameter(par_x).value(),
+            y_minos.lower().state().parameter(par_y).value(),
+        );
 
         // The 4 cardinal points on the contour boundary, in cyclic order.
-        let mut pts = vec![
-            (x_up, y_at_x_up), // right
-            (x_at_y_up, y_up), // top
-            (x_lo, y_at_x_lo), // left
-            (x_at_y_lo, y_lo), // bottom
-        ];
+        let mut pts = vec![right, top, left, bottom];
 
         if npoints <= 4 {
             return pts;
         }
 
         // Scale factors for distance computation
-        let horizontal_scale = if (x_up - x_lo).abs() > 1e-15 {
-            1.0 / (x_up - x_lo)
+        let horizontal_scale = if (right.0 - left.0).abs() > 1e-15 {
+            1.0 / (right.0 - left.0)
         } else {
             1.0
         };
-        let vertical_scale = if (y_up - y_lo).abs() > 1e-15 {
-            1.0 / (y_up - y_lo)
+        let vertical_scale = if (top.1 - bottom.1).abs() > 1e-15 {
+            1.0 / (top.1 - bottom.1)
         } else {
             1.0
         };
@@ -216,15 +222,10 @@ impl<'a> MnContours<'a> {
 
     /// Contour point near a gap midpoint, on the profiled contour.
     ///
-    /// Scales along the ray from the centre through the midpoint. At each
-    /// trial point both axes are fixed and every other parameter is
-    /// minimised, so the level reached is the profiled level. Along the ray
-    /// the profiled function rises roughly quadratically, giving the scale
-    /// factor sqrt(up / delta) from the minimum value. Using fmin + up
-    /// instead of up would overstate the distance on every objective whose
-    /// minimum value is not near zero. Three passes cover objectives that
-    /// are not quadratic along the ray. Returns NaN coordinates when no
-    /// point inside the fit limits was found.
+    /// Places the point along the ray from the centre through the
+    /// midpoint at the scale whose profiled rise equals `up`, found by
+    /// [`Self::ray_scale_on_level`]. Returns NaN coordinates when no
+    /// point on that ray inside the fit limits reaches the level.
     #[expect(
         clippy::too_many_arguments,
         reason = "keeps the contour geometry arguments together"
@@ -239,57 +240,210 @@ impl<'a> MnContours<'a> {
         mid_y: f64,
         up: f64,
     ) -> (f64, f64) {
-        let mut new_x = mid_x;
-        let mut new_y = mid_y;
-        let mut placed = false;
-        for _ in 0..3 {
-            let delta = self.profile_delta(par_x, par_y, new_x, new_y);
-            if delta.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
-                break;
-            }
-            let scale = (up / delta).sqrt();
-            if !scale.is_finite() {
-                break;
-            }
-            new_x = x_val + (new_x - x_val) * scale;
-            new_y = y_val + (new_y - y_val) * scale;
-            placed = true;
-            if (scale - 1.0).abs().partial_cmp(&0.01) == Some(std::cmp::Ordering::Less) {
-                break;
-            }
-        }
-        if !placed {
+        if !up.is_finite()
+            || up.is_sign_negative()
+            || matches!(up.partial_cmp(&0.0), Some(std::cmp::Ordering::Equal))
+        {
             return (f64::NAN, f64::NAN);
         }
+        let dir_x = mid_x - x_val;
+        let dir_y = mid_y - y_val;
+        if matches!(dir_x.partial_cmp(&0.0), Some(std::cmp::Ordering::Equal))
+            && matches!(dir_y.partial_cmp(&0.0), Some(std::cmp::Ordering::Equal))
+        {
+            return (f64::NAN, f64::NAN);
+        }
+        let s_max = self.ray_limit_scale(par_x, par_y, x_val, y_val, dir_x, dir_y);
+        let scale = self.ray_scale_on_level(par_x, par_y, x_val, y_val, dir_x, dir_y, s_max, up);
+        if scale.is_finite() {
+            (x_val + dir_x * scale, y_val + dir_y * scale)
+        } else {
+            (f64::NAN, f64::NAN)
+        }
+    }
+
+    /// Largest ray scale that stays inside both axes' fit limits.
+    ///
+    /// The ray starts at the minimum, which lies inside the limits, so
+    /// every scale up to this bound keeps both coordinates inside. The
+    /// bound is infinite for an axis without a limit in the ray direction.
+    fn ray_limit_scale(
+        &self,
+        par_x: usize,
+        par_y: usize,
+        x_val: f64,
+        y_val: f64,
+        dir_x: f64,
+        dir_y: f64,
+    ) -> f64 {
         let user_state = self.minimum.user_state();
-        let x_param = user_state.parameter(par_x);
-        let y_param = user_state.parameter(par_y);
-        let x_lo = if x_param.has_lower_limit() {
-            x_param.lower_limit()
-        } else {
-            f64::NEG_INFINITY
-        };
-        let x_hi = if x_param.has_upper_limit() {
-            x_param.upper_limit()
-        } else {
-            f64::INFINITY
-        };
-        let y_lo = if y_param.has_lower_limit() {
-            y_param.lower_limit()
-        } else {
-            f64::NEG_INFINITY
-        };
-        let y_hi = if y_param.has_upper_limit() {
-            y_param.upper_limit()
-        } else {
-            f64::INFINITY
-        };
-        let outside = (new_x - new_x.clamp(x_lo, x_hi)).abs() > 0.0
-            || (new_y - new_y.clamp(y_lo, y_hi)).abs() > 0.0;
-        if outside {
-            return (f64::NAN, f64::NAN);
+        let mut s_max = f64::INFINITY;
+        for (centre, dir, par) in [(x_val, dir_x, par_x), (y_val, dir_y, par_y)] {
+            let param = user_state.parameter(par);
+            if dir > 0.0 && param.has_upper_limit() {
+                s_max = s_max.min((param.upper_limit() - centre) / dir);
+            } else if dir.is_sign_negative()
+                && matches!(
+                    dir.partial_cmp(&0.0),
+                    Some(std::cmp::Ordering::Less | std::cmp::Ordering::Greater)
+                )
+                && param.has_lower_limit()
+            {
+                s_max = s_max.min((param.lower_limit() - centre) / dir);
+            }
         }
-        (new_x, new_y)
+        s_max
+    }
+
+    /// Scale along the ray whose profiled rise equals `up` (bracketed solve).
+    ///
+    /// The profiled rise at scale 0 is 0. When the midpoint scale 1 is
+    /// short of the level, the bracket end doubles (capped at the limit
+    /// scale) until the rise passes `up`. Inside the bracket, false
+    /// position steps alternate with bisection steps, so the bracket
+    /// keeps shrinking on nonquadratic profiles where the fixed
+    /// square-root iteration oscillates (for a quartic rise it cycles
+    /// between half and twice the level). The first scale whose rise is
+    /// within 0.1 percent of `up` wins. If the bracket closes first, the
+    /// best evaluated scale wins when its rise is within 1 percent of
+    /// `up`; otherwise there is no scale on the level inside the limits.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "keeps the contour geometry arguments together"
+    )]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "keeps the bracket formation and the bracketed solve together"
+    )]
+    fn ray_scale_on_level(
+        &self,
+        par_x: usize,
+        par_y: usize,
+        x_val: f64,
+        y_val: f64,
+        dir_x: f64,
+        dir_y: f64,
+        s_max: f64,
+        up: f64,
+    ) -> f64 {
+        fn strictly_inside(scale: f64, lo: f64, hi: f64) -> bool {
+            matches!(scale.partial_cmp(&lo), Some(std::cmp::Ordering::Greater))
+                && matches!(scale.partial_cmp(&hi), Some(std::cmp::Ordering::Less))
+        }
+        let tolerance = 1e-3 * up;
+        let delta_at = |scale: f64| {
+            self.profile_delta(par_x, par_y, x_val + dir_x * scale, y_val + dir_y * scale)
+        };
+        let s_mid = s_max.min(1.0);
+        if !matches!(s_mid.partial_cmp(&0.0), Some(std::cmp::Ordering::Greater)) {
+            return f64::NAN;
+        }
+        let first = delta_at(s_mid);
+        if !first.is_finite() {
+            return f64::NAN;
+        }
+        if (first - up).abs().partial_cmp(&tolerance) != Some(std::cmp::Ordering::Greater) {
+            return s_mid;
+        }
+        let (mut lo, mut lo_delta, mut hi, mut hi_delta);
+        if matches!(first.partial_cmp(&up), Some(std::cmp::Ordering::Less)) {
+            lo = s_mid;
+            lo_delta = first;
+            hi = s_mid;
+            hi_delta = first;
+            let mut bracketed = false;
+            for _ in 0..64 {
+                let next = (hi * 2.0).min(s_max);
+                if !matches!(next.partial_cmp(&hi), Some(std::cmp::Ordering::Greater)) {
+                    return f64::NAN;
+                }
+                hi = next;
+                let delta = delta_at(hi);
+                if !delta.is_finite() {
+                    return f64::NAN;
+                }
+                if (delta - up).abs().partial_cmp(&tolerance) != Some(std::cmp::Ordering::Greater) {
+                    return hi;
+                }
+                if matches!(delta.partial_cmp(&up), Some(std::cmp::Ordering::Greater)) {
+                    hi_delta = delta;
+                    bracketed = true;
+                    break;
+                }
+                lo = hi;
+                lo_delta = delta;
+            }
+            if !bracketed {
+                return f64::NAN;
+            }
+        } else {
+            lo = 0.0;
+            lo_delta = 0.0;
+            hi = s_mid;
+            hi_delta = first;
+        }
+        let mut best_scale = lo;
+        let mut best_dev = f64::INFINITY;
+        for (scale, delta) in [(lo, lo_delta), (hi, hi_delta)] {
+            let dev = (delta - up).abs();
+            if matches!(dev.partial_cmp(&best_dev), Some(std::cmp::Ordering::Less)) {
+                best_dev = dev;
+                best_scale = scale;
+            }
+        }
+        for step in 0..64 {
+            let eps = 1e-12 * (1.0 + hi);
+            if !matches!(
+                (hi - lo).partial_cmp(&eps),
+                Some(std::cmp::Ordering::Greater)
+            ) {
+                break;
+            }
+            let mut scale = if step % 2 == 1 {
+                lo.midpoint(hi)
+            } else {
+                let denom = hi_delta - lo_delta;
+                if matches!(denom.partial_cmp(&0.0), Some(std::cmp::Ordering::Greater)) {
+                    lo + (up - lo_delta) * (hi - lo) / denom
+                } else {
+                    lo.midpoint(hi)
+                }
+            };
+            if !strictly_inside(scale, lo, hi) {
+                scale = lo.midpoint(hi);
+            }
+            if !strictly_inside(scale, lo, hi) {
+                break;
+            }
+            let mut delta = delta_at(scale);
+            if !delta.is_finite() {
+                scale = lo.midpoint(hi);
+                delta = delta_at(scale);
+                if !delta.is_finite() {
+                    return f64::NAN;
+                }
+            }
+            let dev = (delta - up).abs();
+            if matches!(dev.partial_cmp(&best_dev), Some(std::cmp::Ordering::Less)) {
+                best_dev = dev;
+                best_scale = scale;
+            }
+            if dev.partial_cmp(&tolerance) != Some(std::cmp::Ordering::Greater) {
+                return scale;
+            }
+            if matches!(delta.partial_cmp(&up), Some(std::cmp::Ordering::Less)) {
+                lo = scale;
+                lo_delta = delta;
+            } else {
+                hi = scale;
+                hi_delta = delta;
+            }
+        }
+        if best_dev.partial_cmp(&(0.01 * up)) == Some(std::cmp::Ordering::Greater) {
+            f64::NAN
+        } else {
+            best_scale
+        }
     }
 
     /// Profiled rise above the minimum with both contour axes fixed.

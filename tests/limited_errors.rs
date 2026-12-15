@@ -320,6 +320,22 @@ fn upper_limit_error_averages_the_two_one_sided_changes() {
 /// is 1: the internal curvature there is the external slope -2 times the
 /// transform second derivative -1. ROOT's `Int2extError` at internal 0
 /// with error 1 is sqrt(2) - 1 on each side, hence the reported error.
+///
+/// Tolerances, each with its measured margin:
+/// - Landing at the limit: 1e-9 absolute in x. MIGRAD reaches the bound
+///   through its internal line search rather than an exact projection,
+///   so an exact equality assertion would break on rounding-level
+///   changes. The measured landing is exactly 1.0. At 1e-9 from the
+///   limit the square-root transform internal coordinate is 4.5e-5 from
+///   0 and the nonlinear error shifts by about 1.6e-9 relative, far
+///   below the 1e-6 tolerance below.
+/// - Reported error: 1e-6 relative. The measured relative difference
+///   from sqrt(2) - 1 is 5.2e-9, a margin of about 190.
+/// - Linearised error: at most 1 percent of the reported error. The
+///   measured ratio is 1.3e-9, because the transform derivative at the
+///   limit is zero. A report using the linearised value would sit at
+///   ratio 1, a hundredfold above this threshold, so the threshold
+///   separates the two formulas with wide margins on both sides.
 #[test]
 fn hesse_error_at_exact_upper_limit_uses_nonlinear_transform() {
     let f = |p: &[f64]| (p[0] - 2.0).powi(2);
@@ -327,7 +343,14 @@ fn hesse_error_at_exact_upper_limit_uses_nonlinear_transform() {
         .add_upper_limited("x", 0.0, 0.1, 1.0)
         .minimize(&f);
     assert!(min.is_valid(), "MIGRAD did not converge");
-    assert_eq!(min.params(), [1.0], "fit must end at the upper limit");
+    assert!(
+        matches!(
+            (min.params()[0] - 1.0).abs().partial_cmp(&1e-9),
+            Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+        ),
+        "fit must end at the upper limit within 1e-9: got {}",
+        min.params()[0]
+    );
     let hesse = MnHesse::new().calculate(&f, &min);
     assert!(hesse.is_valid(), "HESSE did not converge");
     let got = hesse.user_state().errors()[0];

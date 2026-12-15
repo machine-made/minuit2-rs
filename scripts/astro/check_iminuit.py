@@ -174,7 +174,7 @@ def main() -> None:
             dev = abs(profile.fval - reference["chi2"] - 1.0)
             if math.isnan(dev) or dev > max_contour_dev:
                 max_contour_dev = dev
-            contour_ok = contour_ok and profile.valid and not dev > 0.01
+            contour_ok = contour_ok and profile.valid and not (dev > 0.01 or math.isnan(dev))
         passed = fit.valid and fresh.valid and max_value <= 1e-6 and max_error <= 1e-4
         passed = passed and contour_ok
         successes += passed
