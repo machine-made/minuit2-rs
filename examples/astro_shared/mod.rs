@@ -71,8 +71,8 @@ impl Case {
 }
 
 /// Gamma-ray differential flux in 1e-6 ph cm^-2 s^-1 GeV^-1, as a function
-/// of energy in GeV. The parameters are the amplitude at 1 GeV, the index,
-/// the log-parabola curvature and the inverse cutoff energy.
+/// of energy in `GeV`. The parameters are the amplitude at 1 `GeV`, the
+/// `index`, the log-parabola curvature and the inverse cutoff energy.
 pub fn blazar(p: &[f64], energy_gev: f64) -> f64 {
     let log_energy = log(energy_gev);
     p[0] * exp(-p[1] * log_energy - p[2] * log_energy * log_energy - p[3] * energy_gev)

@@ -5,9 +5,11 @@ use std::cell::Cell;
 use std::fs;
 use std::path::Path;
 
-use minuit2::mn_fcn::MnFcn;
 use minuit2::migrad::seed::MigradSeedGenerator;
-use minuit2::{FCN, FunctionMinimum, MnContours, MnHesse, MnMigrad, MnMinos, MnStrategy, MnUserParameters};
+use minuit2::mn_fcn::MnFcn;
+use minuit2::{
+    FCN, FunctionMinimum, MnContours, MnHesse, MnMigrad, MnMinos, MnStrategy, MnUserParameters,
+};
 use serde_json::json;
 
 use crate::astro_shared::{Case, Datum};
@@ -30,7 +32,7 @@ impl FCN for ChiSquared {
 }
 
 /// One parameter of a case: name, MIGRAD start, start step, limits.
-/// The independent iminuit check (scripts/astro/check_iminuit.py) uses the
+/// The independent iminuit check (`scripts/astro/check_iminuit.py`) uses the
 /// same starts, steps and limits, so both fits see the same problem.
 struct ParamSpec {
     name: &'static str,
@@ -42,8 +44,22 @@ struct ParamSpec {
 }
 
 fn specs(case: Case) -> Vec<ParamSpec> {
-    let s = |name, start, step, lower, upper| ParamSpec { name, start, step, lower, upper, konst: false };
-    let c = |name, start| ParamSpec { name, start, step: 0.1, lower: None, upper: None, konst: true };
+    let s = |name, start, step, lower, upper| ParamSpec {
+        name,
+        start,
+        step,
+        lower,
+        upper,
+        konst: false,
+    };
+    let c = |name, start| ParamSpec {
+        name,
+        start,
+        step: 0.1,
+        lower: None,
+        upper: None,
+        konst: true,
+    };
     match case {
         Case::Blazar => vec![
             s("amplitude", 3.0, 0.3, Some(0.0), None),
@@ -117,7 +133,7 @@ fn builder(case: Case) -> MnMigrad {
 
 /// HESSE errors at the fitted values, from a fresh strategy-1 seed.
 ///
-/// MnHesse starts its finite-difference steps from the saved gradient
+/// `MnHesse` starts its finite-difference steps from the saved gradient
 /// steps of the state it is given. After two independent MIGRAD runs the
 /// minima agree but the saved steps differ, and ROOT's own repeated HESSE
 /// then drifts by percent to tens of percent (MAC-432 investigation).
@@ -159,10 +175,12 @@ pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
         return Err(format!("{}: HESSE failed", case.name()).into());
     }
     let state = hesse.user_state();
-    let values: Vec<f64> = (0..state.len()).map(|index| state.parameter(index).value()).collect();
+    let values: Vec<f64> = (0..state.len())
+        .map(|index| state.parameter(index).value())
+        .collect();
     let fresh = fresh_errors(&fcn, case, &values);
     let mut parameters = Vec::with_capacity(state.len());
-    for index in 0..state.len() {
+    for (index, fresh_error) in fresh.iter().enumerate() {
         let parameter = state.parameter(index);
         let minos = if parameter.is_const() {
             None
@@ -173,7 +191,7 @@ pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
             "name": parameter.name(),
             "value": parameter.value(),
             "hesse": parameter.error(),
-            "hesse_fresh": fresh[index],
+            "hesse_fresh": fresh_error,
             "minos_lower": minos.as_ref().map(minuit2::minos::MinosError::lower_error),
             "minos_upper": minos.as_ref().map(minuit2::minos::MinosError::upper_error),
             "minos_valid": minos.as_ref().is_some_and(minuit2::minos::MinosError::is_valid),

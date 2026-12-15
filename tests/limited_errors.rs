@@ -207,7 +207,7 @@ impl FCN for Quadratic2 {
 /// HESSE reports the same nonlinear errors as MIGRAD and as ROOT.
 ///
 /// Before this test, the HESSE path set each error to sqrt(covariance(i, i)).
-/// That is the linearised error. ROOT takes Int2extError of the internal
+/// That is the linearised error. ROOT takes `Int2extError` of the internal
 /// error instead. For `quadratic2_limited_migrad` the linearised error of x
 /// is 1.003 against ROOT's 1.336. The tolerance is the one of the MIGRAD
 /// end-to-end test above.
