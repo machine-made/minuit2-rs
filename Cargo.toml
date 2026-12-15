@@ -65,6 +65,7 @@ all-features = true
 
 [workspace]
 members = ["minuit2-wasm"]
+exclude = ["fuzz"]
 
 [lints.rust]
 missing_docs = "deny"
