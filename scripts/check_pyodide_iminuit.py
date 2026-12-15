@@ -36,8 +36,8 @@ def main() -> None:
     _version, valid, x, _nfcn = result['iminuit']
     if not valid:
         raise SystemExit('iminuit reported an invalid minimum')
-    if abs(x - 1.0) > X_TOLERANCE:
-        raise SystemExit(f'x = {x!r} differs from 1.0 by more than {X_TOLERANCE}')
+    if not abs(x - 1.0) <= X_TOLERANCE:
+        raise SystemExit(f'x = {x!r} is not within {X_TOLERANCE} of 1.0')
     print(f'PASS: valid minimum, |x - 1| = {abs(x - 1.0):.3g} <= {X_TOLERANCE}')
 
 
