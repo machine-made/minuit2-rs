@@ -1,4 +1,6 @@
-use super::ParameterTransform;
+use super::{
+    ParameterTransform, one_sided_internal, one_sided_transition_distance, small_one_sided_distance,
+};
 use crate::precision::MnMachinePrecision;
 
 /// Square-root transform for upper-bounded parameters.
@@ -28,6 +30,9 @@ impl SqrtUpTransform {
 
 impl ParameterTransform for SqrtUpTransform {
     fn int2ext(&self, value: f64, upper: f64, _lower: f64) -> f64 {
+        if let Some(distance) = small_one_sided_distance(value) {
+            return upper - distance;
+        }
         // ROOT SqrtUpParameterTransformation.cxx:22-26 evaluates this expression
         // in long double before returning an external double.
         // Keep rounding residuals through the same operations to avoid premature rounding.
@@ -41,13 +46,18 @@ impl ParameterTransform for SqrtUpTransform {
         }
         let radicand_error = value.mul_add(value, -square) + addition_error;
         let root_error = ((-root).mul_add(root, radicand) + radicand_error) / (2.0 * root);
-        external + (external_error + offset_error - root_error)
+        let external = external + (external_error + offset_error - root_error);
+        // Roundoff in the ordinary branch can step backwards at the switch.
+        let transition = upper - one_sided_transition_distance();
+        if external > transition {
+            transition
+        } else {
+            external
+        }
     }
 
-    fn ext2int(&self, value: f64, upper: f64, _lower: f64, prec: &MnMachinePrecision) -> f64 {
-        let yy = upper - value + 1.0;
-        let yy2 = yy * yy - 1.0;
-        if yy2 < prec.eps2() { 0.0 } else { yy2.sqrt() }
+    fn ext2int(&self, value: f64, upper: f64, _lower: f64, _prec: &MnMachinePrecision) -> f64 {
+        one_sided_internal(upper - value)
     }
 
     fn dint2ext(&self, value: f64, _upper: f64, _lower: f64) -> f64 {

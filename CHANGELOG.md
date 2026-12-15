@@ -4,6 +4,7 @@
 
 - Added A browser package, `minuit2-wasm`, with synchronous JavaScript cost functions, Migrad, Simplex, Minimize, Hesse, MINOS, contours and scans. Results are bit-identical to native Rust on the 15 reference workloads. It is built locally and is not published to npm
 - Changed The crate forbids unsafe code, and CI runs cargo-mutants, cargo-fuzz and cargo-semver-checks. Mutation testing shards the library across eight jobs. These quality checks do not change runtime behavior
+- Fixed The square-root transforms preserve small positive distances to one-sided limits. For example, Migrad now evaluates a start of `7.5e-13` at the supplied value for a lower limit of zero. By Christoph Deil (@cdeil), #58
 
 ## 0.7.0
 
