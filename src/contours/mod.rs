@@ -4,8 +4,8 @@
 //! `(par_x, par_y)` plane.
 //!
 //! Each added point after the four MINOS cardinal points uses a bracketed
-//! ray solve. The solve runs at most [`RAY_BRACKET_MAX_STEPS`] profile
-//! expansions and [`RAY_SOLVE_MAX_STEPS`] profile evaluations per point.
+//! ray solve. The solve runs at most 32 bracket-expansion profile MIGRAD runs
+//! and 32 profile evaluations per added point.
 //! One `points` call keeps profile MIGRAD count at or below
 //! `100 * (npoints + 5) * (nvar + 1)`, as in ROOT `MnContours`.
 
@@ -87,8 +87,7 @@ impl<'a> MnContours<'a> {
         reason = "retains the reference call budget calculation"
     )]
     pub fn points(&self, par_x: usize, par_y: usize, npoints: usize) -> Vec<(f64, f64)> {
-        self.points_with_profile_budget(par_x, par_y, npoints)
-            .0
+        self.points_with_profile_budget(par_x, par_y, npoints).0
     }
 
     /// Compute contour points and count profile MIGRAD runs.
