@@ -4,7 +4,10 @@
 
 import init, {
   case_names,
+  contour_pair,
   fit_case,
+  model_curve,
+  profile_param,
 } from "../engine/pkg/minuit2_astro_engine.js";
 
 interface FitRequest {
@@ -21,7 +24,40 @@ interface CasesRequest {
   type: "cases";
 }
 
-type Request = FitRequest | CasesRequest;
+interface ProfileRequest {
+  id: number;
+  type: "profile";
+  caseId: string;
+  values: number[];
+  fixed: boolean[];
+  paramIndex: number;
+  lo: number;
+  hi: number;
+  nPoints: number;
+}
+
+interface ContourRequest {
+  id: number;
+  type: "contour";
+  caseId: string;
+  values: number[];
+  fixed: boolean[];
+  strategy: number;
+  axisX: number;
+  axisY: number;
+  nPoints: number;
+}
+
+interface CurveRequest {
+  id: number;
+  type: "curve";
+  caseId: string;
+  values: number[];
+  xs: number[];
+}
+
+type Request =
+  FitRequest | CasesRequest | ProfileRequest | ContourRequest | CurveRequest;
 
 interface WorkerScope {
   location: { href: string };
@@ -48,6 +84,57 @@ scope.onmessage = (event) => {
           id: request.id,
           ok: true,
           names: JSON.parse(case_names()),
+        });
+        return;
+      }
+      if (request.type === "profile") {
+        const started = performance.now();
+        const json = profile_param(
+          request.caseId,
+          new Float64Array(request.values),
+          new Uint8Array(request.fixed.map((flag) => (flag ? 1 : 0))),
+          request.paramIndex,
+          request.lo,
+          request.hi,
+          request.nPoints,
+        );
+        scope.postMessage({
+          id: request.id,
+          ok: true,
+          profile: JSON.parse(json),
+          ms: performance.now() - started,
+        });
+        return;
+      }
+      if (request.type === "contour") {
+        const started = performance.now();
+        const json = contour_pair(
+          request.caseId,
+          new Float64Array(request.values),
+          new Uint8Array(request.fixed.map((flag) => (flag ? 1 : 0))),
+          request.strategy,
+          request.axisX,
+          request.axisY,
+          request.nPoints,
+        );
+        scope.postMessage({
+          id: request.id,
+          ok: true,
+          contour: JSON.parse(json),
+          ms: performance.now() - started,
+        });
+        return;
+      }
+      if (request.type === "curve") {
+        const ys = model_curve(
+          request.caseId,
+          new Float64Array(request.values),
+          new Float64Array(request.xs),
+        );
+        scope.postMessage({
+          id: request.id,
+          ok: true,
+          ys: Array.from(ys),
         });
         return;
       }

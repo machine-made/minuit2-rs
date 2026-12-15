@@ -11,6 +11,7 @@
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import tailwind from "bun-plugin-tailwind";
 
 const webDir = import.meta.dir;
 const repoRoot = resolve(webDir, "..");
@@ -99,6 +100,7 @@ const app = await Bun.build({
   outdir: distDir,
   target: "browser",
   minify: true,
+  plugins: [tailwind],
   define: { "process.env.NODE_ENV": '"production"' },
 });
 if (!app.success) {

@@ -30,9 +30,12 @@ const manifest = (await Bun.file(join(webDir, "package.json")).json()) as {
   devDependencies?: Record<string, string>;
 };
 const allowedRuntime: Record<string, true> = {
+  "@radix-ui/react-dialog": true,
   "@radix-ui/react-slider": true,
   "@radix-ui/react-switch": true,
+  "@radix-ui/react-tabs": true,
   "d3-scale": true,
+  motion: true,
   react: true,
   "react-dom": true,
 };
@@ -41,6 +44,8 @@ const allowedDev: Record<string, true> = {
   "@types/d3-scale": true,
   "@types/react": true,
   "@types/react-dom": true,
+  "bun-plugin-tailwind": true,
+  tailwindcss: true,
 };
 for (const name of Object.keys(manifest.dependencies ?? {})) {
   if (allowedRuntime[name] !== true) {
@@ -55,7 +60,7 @@ for (const name of Object.keys(manifest.devDependencies ?? {})) {
   }
 }
 console.log(
-  "dependency allowlist ok (runtime: react, react-dom, d3-scale, Radix slider+switch)",
+  "dependency allowlist ok (runtime: react, react-dom, d3-scale, motion, Radix tabs/dialog/slider/switch)",
 );
 
 run("format", [

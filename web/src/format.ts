@@ -24,3 +24,13 @@ export function sigSigned(
   }
   return `+${text}`;
 }
+
+export function formatSci(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  if (value === 0) return "0";
+  return value.toExponential(2);
+}
+
+export function formatUlp(ulp: bigint): string {
+  return ulp === 0n ? "0 ULP" : `${ulp.toString()} ULP`;
+}

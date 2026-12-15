@@ -91,7 +91,14 @@ fn specs(case: Case) -> Vec<ParamSpec> {
         Case::RadialVelocity => vec![
             s("period_days", 4.23, 0.01, Some(3.5), Some(5.0)),
             s("amplitude_m_s", 55.0, 2.0, Some(0.0), None),
-            c("eccentricity", 0.0),
+            ParamSpec {
+                name: "eccentricity",
+                start: 0.0,
+                step: 0.02,
+                lower: Some(0.0),
+                upper: Some(0.9),
+                konst: true,
+            },
             c("omega_rad", 0.0),
             s("mean_anomaly_rad", 0.0, 0.1, None, None),
             s("zero_point_m_s", 0.0, 2.0, None, None),
@@ -101,7 +108,7 @@ fn specs(case: Case) -> Vec<ParamSpec> {
 }
 
 fn add_migrad(fit: MnMigrad, spec: &ParamSpec, value: f64, force_const: bool) -> MnMigrad {
-    if spec.konst || force_const {
+    if force_const {
         fit.add_const(spec.name, value)
     } else if let (Some(lower), Some(upper)) = (spec.lower, spec.upper) {
         fit.add_limited(spec.name, value, spec.step, lower, upper)
@@ -115,7 +122,7 @@ fn add_migrad(fit: MnMigrad, spec: &ParamSpec, value: f64, force_const: bool) ->
 }
 
 fn add_user(params: &mut MnUserParameters, spec: &ParamSpec, value: f64, force_const: bool) {
-    if spec.konst || force_const {
+    if force_const {
         params.add_const(spec.name, value);
     } else if let (Some(lower), Some(upper)) = (spec.lower, spec.upper) {
         params.add_limited(spec.name, value, spec.step, lower, upper);
@@ -164,7 +171,7 @@ fn fresh_errors(fcn: &ChiSquared, case: Case, values: &[f64]) -> Vec<Option<f64>
     spec_list
         .iter()
         .enumerate()
-        .map(|(index, spec)| (!spec.konst && !fcn.fixed[index]).then(|| errors[index]))
+        .map(|(index, _spec)| (!fcn.fixed[index]).then(|| errors[index]))
         .collect()
 }
 /// Effective start, step and limits of one parameter of a fit.
@@ -213,10 +220,9 @@ pub fn compute(
         .iter()
         .enumerate()
         .map(|(index, spec)| {
-            spec.konst
-                || fixed
-                    .and_then(|flags| flags.get(index).copied())
-                    .unwrap_or(false)
+            fixed
+                .and_then(|flags| flags.get(index).copied())
+                .unwrap_or(spec.konst)
         })
         .collect();
     let fcn = ChiSquared {
@@ -353,4 +359,163 @@ pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
         result.reference["contour"].as_array().map_or(0, Vec::len),
     );
     Ok(())
+}
+
+/// Evaluate the 1D profiled and conditional delta-chi2 around `values` for `param_index`.
+#[allow(dead_code)] // Called by the browser engine.
+pub fn profile_1d(
+    case: Case,
+    values: &[f64],
+    fixed: &[bool],
+    param_index: usize,
+    lo: f64,
+    hi: f64,
+    n_points: usize,
+) -> Result<Value, String> {
+    let spec_list = specs(case);
+    if param_index >= spec_list.len() {
+        return Err(format!("parameter index {param_index} out of range"));
+    }
+    if values.len() != spec_list.len() || fixed.len() != spec_list.len() {
+        return Err("parameter vector length mismatch".to_string());
+    }
+    if n_points < 5 {
+        return Err("n_points must be at least 5".to_string());
+    }
+    let spec = &spec_list[param_index];
+    let eff_lo = spec.lower.map_or(lo, |bound| lo.max(bound + 1e-9));
+    let eff_hi = spec.upper.map_or(hi, |bound| hi.min(bound - 1e-9));
+    if !eff_lo.is_finite() || !eff_hi.is_finite() || eff_hi <= eff_lo {
+        return Err(format!("invalid profile bounds [{eff_lo}, {eff_hi}]"));
+    }
+
+    let data = case.data();
+    let fcn = ChiSquared {
+        case,
+        fixed: fixed.to_vec(),
+        data,
+        calls: Cell::new(0),
+        trace: RefCell::new(Vec::new()),
+    };
+    let chi2_min = fcn.value(values);
+    let has_other_free = spec_list
+        .iter()
+        .enumerate()
+        .any(|(i, s)| i != param_index && !s.konst && !fixed[i]);
+
+    let count = u32::try_from(n_points.min(256)).unwrap_or(256);
+    let mut grid = Vec::with_capacity(count as usize);
+    for i in 0..count {
+        let frac = f64::from(i) / f64::from(count - 1);
+        grid.push(eff_lo + frac * (eff_hi - eff_lo));
+    }
+
+    let mut points = Vec::with_capacity(grid.len());
+    let mut trial = values.to_vec();
+    let mut prof_fixed = fixed.to_vec();
+    prof_fixed[param_index] = true;
+
+    for &x in &grid {
+        trial[param_index] = x;
+        let slice_dchi2 = (fcn.value(&trial) - chi2_min).max(0.0);
+        let profile_dchi2 = if has_other_free {
+            let min = MnMigrad::new();
+            let mut fit = min;
+            for (index, item) in spec_list.iter().enumerate() {
+                fit = add_migrad(fit, item, trial[index], prof_fixed[index]);
+            }
+            let res = fit
+                .with_strategy(1)
+                .tolerance(1e-4)
+                .max_fcn(2_000)
+                .minimize(&fcn);
+            if res.is_valid() {
+                (res.fval() - chi2_min).max(0.0)
+            } else {
+                slice_dchi2
+            }
+        } else {
+            slice_dchi2
+        };
+        points.push(json!({
+            "x": x,
+            "profile": profile_dchi2,
+            "slice": slice_dchi2,
+        }));
+    }
+
+    Ok(json!({
+        "param_index": param_index,
+        "name": spec.name,
+        "best": values[param_index],
+        "lower_bound": spec.lower,
+        "upper_bound": spec.upper,
+        "points": points,
+    }))
+}
+
+/// Compute a 2D `MnContours` polygon for an arbitrary pair of free parameters.
+#[allow(dead_code)] // Called by the browser engine.
+pub fn contour_2d(
+    case: Case,
+    values: &[f64],
+    fixed: &[bool],
+    strategy: u32,
+    axis_x: usize,
+    axis_y: usize,
+    n_points: usize,
+) -> Result<Value, String> {
+    let spec_list = specs(case);
+    if axis_x >= spec_list.len() || axis_y >= spec_list.len() || axis_x == axis_y {
+        return Err("invalid contour axis indices".to_string());
+    }
+    if values.len() != spec_list.len() || fixed.len() != spec_list.len() {
+        return Err("parameter vector length mismatch".to_string());
+    }
+    let fixed_used = fixed.to_vec();
+    if fixed_used[axis_x] || fixed_used[axis_y] {
+        return Err("contour axes must both be free parameters".to_string());
+    }
+    let fcn = ChiSquared {
+        case,
+        fixed: fixed_used.clone(),
+        data: case.data(),
+        calls: Cell::new(0),
+        trace: RefCell::new(Vec::new()),
+    };
+    let minimum = builder(case, values, &fixed_used, strategy).minimize(&fcn);
+    if !minimum.is_valid() {
+        return Err(format!(
+            "{}: MIGRAD did not converge for contour",
+            case.name()
+        ));
+    }
+    let hesse = MnHesse::new().calculate(&fcn, &minimum);
+    if !hesse.is_valid() {
+        return Err(format!("{}: HESSE failed for contour", case.name()));
+    }
+    let contour = MnContours::new(&fcn, &hesse).points(axis_x, axis_y, n_points.clamp(8, 32));
+    Ok(json!({
+        "axis_x": axis_x,
+        "axis_y": axis_y,
+        "points": contour,
+    }))
+}
+
+/// Evaluate the physical model at arbitrary x coordinates for smooth plotting.
+#[allow(dead_code)] // Called by the browser engine.
+pub fn eval_curve(case: Case, values: &[f64], xs: &[f64]) -> Vec<f64> {
+    xs.iter()
+        .map(|&x| {
+            case.predict(
+                values,
+                &Datum {
+                    x,
+                    y: 0.0,
+                    sigma: 1.0,
+                    extra: [0.0, 0.0],
+                },
+            )
+        })
+        .collect()
 }

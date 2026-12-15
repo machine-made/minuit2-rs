@@ -37,3 +37,51 @@ export interface FitResult {
   covariance: (number | null)[][] | null;
   specs: Spec[];
 }
+
+export interface ProfilePoint {
+  x: number;
+  profile: number;
+  slice: number;
+}
+
+export interface ProfileResult {
+  param_index: number;
+  name: string;
+  best: number;
+  lower_bound: number | null;
+  upper_bound: number | null;
+  points: ProfilePoint[];
+}
+
+export interface ContourResult {
+  axis_x: number;
+  axis_y: number;
+  points: number[][];
+}
+
+export interface NativeReference {
+  case: string;
+  data_points: number;
+  chi2: number;
+  edm: number;
+  valid: boolean;
+  nfcn_migrad_hesse: number;
+  nfcn_total: number;
+  parameters: ParamResult[];
+  contour_axes: [number, number];
+  contour: number[][];
+}
+
+export interface ParityComparison {
+  caseId: string;
+  chi2Rel: number;
+  chi2Diff: number;
+  maxValueRel: number;
+  maxSigmaDiff: number;
+  maxErrRel: number;
+  maxUlp: bigint;
+  nfcnWasm: number;
+  nfcnNative: number;
+  bitIdentical: boolean;
+  withinTolerance: boolean;
+}

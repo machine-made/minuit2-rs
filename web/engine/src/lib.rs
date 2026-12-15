@@ -101,3 +101,88 @@ pub fn fit_case(
     }
     serde_json::to_string(&value).map_err(|error| JsValue::from_str(&error.to_string()))
 }
+
+fn parse_case(name: &str) -> Result<Case, JsValue> {
+    match name {
+        "blazar" => Ok(Case::Blazar),
+        "transit" => Ok(Case::Transit),
+        "rotation" => Ok(Case::Rotation),
+        "supernova" => Ok(Case::Supernova),
+        "radial_velocity" => Ok(Case::RadialVelocity),
+        other => Err(JsValue::from_str(&format!("unknown case {other}"))),
+    }
+}
+
+/// Evaluate a 1D likelihood profile (`profile` and `slice` delta-chi2) for one parameter.
+///
+/// # Errors
+///
+/// Returns a JavaScript error for an unknown case name, invalid parameter index or
+/// bounds, or serialization failure.
+#[wasm_bindgen]
+pub fn profile_param(
+    name: &str,
+    values: &Float64Array,
+    fixed: &Uint8Array,
+    param_index: usize,
+    lo: f64,
+    hi: f64,
+    n_points: usize,
+) -> Result<String, JsValue> {
+    let case = parse_case(name)?;
+    let values_vec = values.to_vec();
+    let fixed_vec: Vec<bool> = fixed.to_vec().iter().map(|flag| *flag != 0).collect();
+    let result = fit::profile_1d(case, &values_vec, &fixed_vec, param_index, lo, hi, n_points)
+        .map_err(|message| JsValue::from_str(&message))?;
+    serde_json::to_string(&result).map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+/// Compute a 2D `MnContours` confidence curve for any pair of free parameters.
+///
+/// # Errors
+///
+/// Returns a JavaScript error if the case is unknown, the axes are fixed/invalid,
+/// or the contour fit fails.
+#[wasm_bindgen]
+pub fn contour_pair(
+    name: &str,
+    values: &Float64Array,
+    fixed: &Uint8Array,
+    strategy: u32,
+    axis_x: usize,
+    axis_y: usize,
+    n_points: usize,
+) -> Result<String, JsValue> {
+    let case = parse_case(name)?;
+    let values_vec = values.to_vec();
+    let fixed_vec: Vec<bool> = fixed.to_vec().iter().map(|flag| *flag != 0).collect();
+    let result = fit::contour_2d(
+        case,
+        &values_vec,
+        &fixed_vec,
+        strategy,
+        axis_x,
+        axis_y,
+        n_points,
+    )
+    .map_err(|message| JsValue::from_str(&message))?;
+    serde_json::to_string(&result).map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+/// Evaluate the fitted Rust model across a dense grid of x coordinates.
+///
+/// # Errors
+///
+/// Returns a JavaScript error if the case name is unknown.
+#[wasm_bindgen]
+pub fn model_curve(
+    name: &str,
+    values: &Float64Array,
+    xs: &Float64Array,
+) -> Result<Float64Array, JsValue> {
+    let case = parse_case(name)?;
+    let values_vec = values.to_vec();
+    let xs_vec = xs.to_vec();
+    let ys = fit::eval_curve(case, &values_vec, &xs_vec);
+    Ok(Float64Array::from(ys.as_slice()))
+}
