@@ -7,13 +7,25 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+export type CdpListener = (
+  method: string,
+  params: Record<string, unknown>,
+  sessionId: string | undefined,
+) => void;
+
 export interface CdpPage {
   send: (
     method: string,
     params?: Record<string, unknown>,
+    sessionId?: string,
   ) => Promise<Record<string, unknown>>;
   evaluate: (expression: string) => Promise<unknown>;
+  onEvent: (listener: CdpListener) => void;
   close: () => Promise<void>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 export async function openPage(url: string, port: number): Promise<CdpPage> {
@@ -74,32 +86,45 @@ export async function openPage(url: string, port: number): Promise<CdpPage> {
       reject: (error: Error) => void;
     }
   >();
+  const listeners: CdpListener[] = [];
   socket.onmessage = (event: MessageEvent) => {
-    const message = JSON.parse(String(event.data)) as {
-      id?: number;
-      result?: Record<string, unknown>;
-      error?: { message: string };
-    };
-    if (message.id === undefined) return;
-    const waiter = pending.get(message.id);
-    if (!waiter) return;
-    pending.delete(message.id);
-    if (message.error) {
-      waiter.reject(new Error(message.error.message));
-    } else {
-      waiter.resolve(message.result ?? {});
+    const parsed: unknown = JSON.parse(String(event.data));
+    if (!isRecord(parsed)) return;
+    const sessionId =
+      typeof parsed.sessionId === "string" ? parsed.sessionId : undefined;
+    if (typeof parsed.id === "number") {
+      const waiter = pending.get(parsed.id);
+      if (!waiter) return;
+      pending.delete(parsed.id);
+      if (isRecord(parsed.error) && typeof parsed.error.message === "string") {
+        waiter.reject(new Error(parsed.error.message));
+      } else {
+        waiter.resolve(isRecord(parsed.result) ? parsed.result : {});
+      }
+      return;
     }
+    if (typeof parsed.method !== "string") return;
+    const params = isRecord(parsed.params) ? parsed.params : {};
+    for (const listener of listeners)
+      listener(parsed.method, params, sessionId);
   };
   const send = (
     method: string,
     params?: Record<string, unknown>,
+    sessionId?: string,
   ): Promise<Record<string, unknown>> => {
     const id = nextId;
     nextId += 1;
     const promise = new Promise<Record<string, unknown>>((resolve, reject) => {
       pending.set(id, { resolve, reject });
     });
-    socket.send(JSON.stringify({ id, method, params: params ?? {} }));
+    const payload: Record<string, unknown> = {
+      id,
+      method,
+      params: params ?? {},
+    };
+    if (sessionId) payload.sessionId = sessionId;
+    socket.send(JSON.stringify(payload));
     return promise;
   };
   await send("Page.enable");
@@ -124,6 +149,9 @@ export async function openPage(url: string, port: number): Promise<CdpPage> {
         return raw.value;
       }
       return undefined;
+    },
+    onEvent: (listener: CdpListener) => {
+      listeners.push(listener);
     },
     close: async () => {
       socket.close();

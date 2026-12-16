@@ -17,6 +17,39 @@ const caseIds = [
   "radial_velocity",
 ];
 
+function isAllowedRequest(url: string, origin: string): boolean {
+  return (
+    url.startsWith(origin) || url.startsWith("data:") || url.startsWith("blob:")
+  );
+}
+
+const monitorScript = `(() => {
+  window.__a11yErrors = [];
+  window.__cspViolations = 0;
+  window.__longTasks = [];
+  window.addEventListener("error", (event) => {
+    window.__a11yErrors.push(event.message || "error");
+  });
+  window.addEventListener("unhandledrejection", (event) => {
+    window.__a11yErrors.push(String(event.reason));
+  });
+  document.addEventListener("securitypolicyviolation", () => {
+    window.__cspViolations += 1;
+  });
+  const types =
+    typeof PerformanceObserver !== "undefined"
+      ? PerformanceObserver.supportedEntryTypes
+      : [];
+  if (types && types.indexOf("longtask") !== -1) {
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        if (entry.duration > 50) window.__longTasks.push(Math.round(entry.duration));
+      }
+    });
+    observer.observe({ type: "longtask", buffered: true });
+  }
+})()`;
+
 const server = Bun.spawn(
   ["python3", "-m", "http.server", String(port), "--bind", "127.0.0.1"],
   {
@@ -136,6 +169,51 @@ let failures = 0;
 const fitReadyExpr =
   "document.querySelector('main')?.getAttribute('data-fit-ready') === 'true'";
 
+interface ErrInfo {
+  errors: string[];
+  csp: number;
+  resourceCount: number;
+  originOnly: boolean;
+  longTasks: number[];
+  workerMs: string;
+}
+
+function readErrInfo(value: unknown): ErrInfo | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  if (
+    !("errors" in value) ||
+    !Array.isArray(value.errors) ||
+    !value.errors.every((item) => typeof item === "string")
+  ) {
+    return null;
+  }
+  if (!("csp" in value) || typeof value.csp !== "number") return null;
+  if (!("resourceCount" in value) || typeof value.resourceCount !== "number") {
+    return null;
+  }
+  if (!("originOnly" in value) || typeof value.originOnly !== "boolean") {
+    return null;
+  }
+  if (
+    !("longTasks" in value) ||
+    !Array.isArray(value.longTasks) ||
+    !value.longTasks.every((item) => typeof item === "number")
+  ) {
+    return null;
+  }
+  if (!("workerMs" in value) || typeof value.workerMs !== "string") return null;
+  return {
+    errors: value.errors,
+    csp: value.csp,
+    resourceCount: value.resourceCount,
+    originOnly: value.originOnly,
+    longTasks: value.longTasks,
+    workerMs: value.workerMs,
+  };
+}
+
 async function waitFitReady(
   page: { evaluate(expression: string): Promise<unknown> },
   label: string,
@@ -154,7 +232,76 @@ try {
   await Bun.sleep(700);
   const page = await openPage("about:blank", port + 1000);
   try {
-    // Monitor same-origin / console / runtime errors via injected script per navigation
+    const origin = `http://127.0.0.1:${port}`;
+    const workerSessions = new Set<string>();
+    const workerNet = { requests: 0, foreign: [] as string[], csp: 0 };
+    page.onEvent((method, params, sessionId) => {
+      if (method === "Target.attachedToTarget") {
+        const child =
+          typeof params.sessionId === "string" ? params.sessionId : sessionId;
+        if (!child) return;
+        const info = params.targetInfo;
+        const type =
+          info !== null &&
+          typeof info === "object" &&
+          !Array.isArray(info) &&
+          "type" in info &&
+          typeof info.type === "string"
+            ? info.type
+            : "";
+        if (type === "worker") workerSessions.add(child);
+        void page
+          .send("Network.enable", {}, child)
+          .then(() =>
+            page.send(
+              "Network.setCacheDisabled",
+              { cacheDisabled: true },
+              child,
+            ),
+          )
+          .then(
+            () => page.send("Runtime.runIfWaitingForDebugger", {}, child),
+            (error: unknown) => {
+              console.error(`CDP attach ${type}: ${String(error)}`);
+              return page.send("Runtime.runIfWaitingForDebugger", {}, child);
+            },
+          );
+        return;
+      }
+      if (!sessionId || !workerSessions.has(sessionId)) return;
+      if (method === "Network.requestWillBeSent") {
+        const request = params.request;
+        if (
+          request !== null &&
+          typeof request === "object" &&
+          !Array.isArray(request) &&
+          "url" in request &&
+          typeof request.url === "string"
+        ) {
+          workerNet.requests += 1;
+          if (!isAllowedRequest(request.url, origin)) {
+            workerNet.foreign.push(request.url);
+          }
+        }
+      }
+      if (
+        method === "Network.loadingFailed" &&
+        params.blockedReason === "csp"
+      ) {
+        workerNet.csp += 1;
+      }
+    });
+    await page.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: monitorScript,
+    });
+    await page.send("Network.enable");
+    await page.send("Network.setCacheDisabled", { cacheDisabled: true });
+    await page.send("Target.setAutoAttach", {
+      autoAttach: true,
+      waitForDebuggerOnStart: true,
+      flatten: true,
+    });
+
     for (const vp of [
       { label: "desktop", width: 1440, height: 900, mobile: false },
       { label: "phone", width: 390, height: 844, mobile: true },
@@ -167,26 +314,11 @@ try {
       });
 
       for (const caseId of caseIds) {
+        workerNet.requests = 0;
+        workerNet.foreign = [];
+        workerNet.csp = 0;
         const url = `http://127.0.0.1:${port}/?case=${caseId}&anim=0`;
         await page.send("Page.navigate", { url });
-        await page.evaluate(`(() => {
-          window.__a11yErrors = [];
-          window.__cspViolations = 0;
-          window.__longTasks = [];
-          window.addEventListener('error', (e) => window.__a11yErrors.push(e.message || 'error'));
-          window.addEventListener('unhandledrejection', (e) => window.__a11yErrors.push(String(e.reason)));
-          document.addEventListener('securitypolicyviolation', () => { window.__cspViolations += 1; });
-          if (typeof PerformanceObserver !== 'undefined') {
-            try {
-              const obs = new PerformanceObserver((list) => {
-                for (const entry of list.getEntries()) {
-                  if (entry.duration > 50) window.__longTasks.push(Math.round(entry.duration));
-                }
-              });
-              obs.observe({ type: 'longtask', buffered: true });
-            } catch {}
-          }
-        })()`);
 
         const ready = await waitFitReady(page, `${caseId} (${vp.label})`);
         if (!ready) continue;
@@ -201,15 +333,11 @@ try {
             minRatio: number;
           }>;
         };
-        const errInfo = (await page.evaluate(
-          "({ errors: window.__a11yErrors ?? [], csp: window.__cspViolations ?? 0, originOnly: performance.getEntriesByType('resource').every(e => e.name.startsWith(location.origin)), longTasks: window.__longTasks ?? [], workerMs: (document.querySelector('.fit-meta')?.textContent?.match(/([\\d.]+)\\s*ms/) ?? [])[1] ?? '?' })",
-        )) as {
-          errors: string[];
-          csp: number;
-          originOnly: boolean;
-          longTasks: number[];
-          workerMs: string;
-        };
+        const errInfo = readErrInfo(
+          await page.evaluate(
+            "(() => { const resources = performance.getEntriesByType('resource'); return { errors: window.__a11yErrors ?? [], csp: window.__cspViolations ?? 0, resourceCount: resources.length, originOnly: resources.length > 0 && resources.every((entry) => entry.name.startsWith(location.origin)), longTasks: window.__longTasks ?? [], workerMs: (document.querySelector('.fit-meta')?.textContent?.match(/([\\d.]+)\\s*ms/) ?? [])[1] ?? '?' }; })()",
+          ),
+        );
 
         const overflow = audit.scrollWidth > audit.innerWidth;
         if (overflow) {
@@ -225,23 +353,45 @@ try {
             audit.issues,
           );
         }
-        if (
+        if (!errInfo) {
+          failures += 1;
+          console.error(`FAIL ${caseId} (${vp.label}): page report missing`);
+        } else if (
           errInfo.errors.length > 0 ||
           errInfo.csp > 0 ||
-          !errInfo.originOnly
+          errInfo.resourceCount === 0 ||
+          !errInfo.originOnly ||
+          errInfo.longTasks.length > 0
         ) {
           failures += 1;
           console.error(`FAIL ${caseId} (${vp.label}): runtime/CSP:`, errInfo);
         }
         if (
+          workerNet.requests === 0 ||
+          workerNet.foreign.length > 0 ||
+          workerNet.csp > 0
+        ) {
+          failures += 1;
+          console.error(
+            `FAIL ${caseId} (${vp.label}): worker network requests=${workerNet.requests} csp=${workerNet.csp}`,
+            workerNet.foreign,
+          );
+        }
+        if (
+          errInfo &&
           !overflow &&
           audit.issues.length === 0 &&
           errInfo.errors.length === 0 &&
           errInfo.csp === 0 &&
-          errInfo.originOnly
+          errInfo.resourceCount > 0 &&
+          errInfo.originOnly &&
+          errInfo.longTasks.length === 0 &&
+          workerNet.requests > 0 &&
+          workerNet.foreign.length === 0 &&
+          workerNet.csp === 0
         ) {
           console.log(
-            `PASS ${caseId.padEnd(16)} ${vp.label.padEnd(8)} overflow=0 contrast=AA-ok csp=0 same-origin=true worker=${errInfo.workerMs}ms longTasks(>50ms)=${errInfo.longTasks.length}`,
+            `PASS ${caseId.padEnd(16)} ${vp.label.padEnd(8)} overflow=0 contrast=AA-ok document-csp=0 worker-csp=0 document-same-origin=true worker-same-origin=true worker-requests=${workerNet.requests} worker=${errInfo.workerMs}ms longTasks(>50ms)=0`,
           );
         }
       }
