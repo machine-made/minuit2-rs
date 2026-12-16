@@ -49,7 +49,8 @@ impl<'a> MnContours<'a> {
     /// Compute contour points for parameters `par_x` and `par_y`.
     ///
     /// Requests at least four points, beginning with the MINOS cardinal points.
-    /// Returns an empty vector if either axis has invalid MINOS errors.
+    /// Returns an empty vector if either axis has invalid MINOS errors or if a
+    /// refinement midpoint is more than `1e-15` below the fitted minimum.
     /// # Examples
     ///
     /// ```
@@ -172,13 +173,16 @@ impl<'a> MnContours<'a> {
                 .collect();
             pars[par_x] = mid_x;
             pars[par_y] = mid_y;
-            let f_mid = self.fcn.value(&pars);
+            let increment = self.fcn.value(&pars) - self.minimum.fval();
+            // Keep the existing near-zero floor for the objective increment.
+            let objective_floor = 1e-15;
+            if increment < -objective_floor {
+                return Vec::new();
+            }
 
-            // Adjust: scale to hit the contour F = fmin + up
-            let fmin = self.minimum.fval();
-            let target = fmin + up;
-            let ratio = if (f_mid - fmin).abs() > 1e-15 {
-                (target / (f_mid - fmin)).sqrt()
+            // Scale the midpoint's objective increment to Up.
+            let ratio = if increment > objective_floor {
+                (up / increment).sqrt()
             } else {
                 1.0
             };

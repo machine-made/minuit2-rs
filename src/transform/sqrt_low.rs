@@ -1,4 +1,6 @@
-use super::ParameterTransform;
+use super::{
+    ParameterTransform, one_sided_internal, one_sided_transition_distance, small_one_sided_distance,
+};
 use crate::precision::MnMachinePrecision;
 
 /// Square-root transform for lower-bounded parameters.
@@ -28,18 +30,21 @@ impl SqrtLowTransform {
 
 impl ParameterTransform for SqrtLowTransform {
     fn int2ext(&self, value: f64, _upper: f64, lower: f64) -> f64 {
-        lower - 1.0 + (value * value + 1.0).sqrt()
+        if let Some(distance) = small_one_sided_distance(value) {
+            return lower + distance;
+        }
+        let external = lower - 1.0 + (value * value + 1.0).sqrt();
+        // Roundoff in the ordinary branch can step backwards at the switch.
+        let transition = lower + one_sided_transition_distance();
+        if external < transition {
+            transition
+        } else {
+            external
+        }
     }
 
-    fn ext2int(&self, value: f64, _upper: f64, lower: f64, prec: &MnMachinePrecision) -> f64 {
-        let yy = value - lower + 1.0;
-        let yy2 = yy * yy - 1.0;
-        if yy2 < prec.eps2() {
-            // Too close to the bound — return 0
-            0.0
-        } else {
-            yy2.sqrt()
-        }
+    fn ext2int(&self, value: f64, _upper: f64, lower: f64, _prec: &MnMachinePrecision) -> f64 {
+        one_sided_internal(value - lower)
     }
 
     fn dint2ext(&self, value: f64, _upper: f64, _lower: f64) -> f64 {
