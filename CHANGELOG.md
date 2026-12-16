@@ -8,7 +8,7 @@
 - Changed The crate forbids unsafe code, and CI runs cargo-mutants, cargo-fuzz and cargo-semver-checks. Mutation testing shards the library across eight jobs. These quality checks do not change runtime behavior
 - Fixed The square-root transforms preserve small positive distances to one-sided limits. For example, Migrad now evaluates a start of `7.5e-13` at the supplied value for a lower limit of zero. By Christoph Deil (@cdeil), #58
 - Fixed MINOS backs off toward the fitted minimum when its initial trials overshoot the target on a steep unbounded profile. By Christoph Deil (@cdeil), #60
-- Fixed `MnContours::points` scales each refinement midpoint so that its objective increase above the minimum equals the error definition. Earlier releases scaled by the absolute objective value, so contour points moved off the contour when the objective had an offset. Points now come back empty when a refinement midpoint lies below the fitted minimum. By Christoph Deil (@cdeil), #61
+- Fixed `MnContours::points` scales each refinement midpoint from its objective increase above the minimum. Earlier releases used the absolute objective value, so contour points moved off the contour when the objective had a constant offset. The scaling is exact for a quadratic objective only. Points now come back empty when a refinement midpoint lies below the fitted minimum. By Christoph Deil (@cdeil), #61
 
 ## 0.7.0
 
