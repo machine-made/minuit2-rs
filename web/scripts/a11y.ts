@@ -3,6 +3,7 @@
 
 import { join, resolve } from "node:path";
 import { openPage } from "./cdp.ts";
+import { cssColorFns } from "./cssColor.ts";
 
 const webDir = resolve(import.meta.dir, "..");
 const distDir = join(webDir, "dist");
@@ -26,11 +27,7 @@ const server = Bun.spawn(
 );
 
 const contrastAuditScript = `(() => {
-  function parseColor(raw) {
-    const m = raw.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
-    if (!m) return null;
-    return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
-  }
+  ${cssColorFns}
   function blend(fg, bg) {
     const a = fg[3];
     return [
@@ -51,8 +48,10 @@ const contrastAuditScript = `(() => {
     const chain = [];
     let cur = el;
     while (cur && cur.nodeType === 1) {
-      const c = parseColor(getComputedStyle(cur).backgroundColor);
-      if (c && c[3] > 0) chain.push(c);
+      const raw = getComputedStyle(cur).backgroundColor;
+      const c = parseCssColor(raw);
+      if (!c) return null;
+      if (c[3] > 0) chain.push(c);
       cur = cur.parentElement;
     }
     let acc = [8, 13, 23, 1];
@@ -71,9 +70,41 @@ const contrastAuditScript = `(() => {
     if (!hasDirectText) continue;
     const style = getComputedStyle(el);
     if (style.visibility === "hidden" || Number(style.opacity) === 0) continue;
-    const fg = parseColor(style.color);
-    if (!fg) continue;
+    const fg = parseCssColor(style.color);
+    if (!fg) {
+      issues.push({
+        tag: el.tagName,
+        text: el.textContent.trim().slice(0, 40),
+        ratio: null,
+        minRatio: null,
+        fg: style.color,
+        bg: null,
+        reason: "unparsed-color",
+      });
+      continue;
+    }
+    let opacity = 1;
+    let node = el;
+    while (node && node.nodeType === 1) {
+      const painted = Number(getComputedStyle(node).opacity);
+      if (Number.isFinite(painted)) opacity *= painted;
+      node = node.parentElement;
+    }
+    if (opacity === 0) continue;
+    fg[3] *= opacity;
     const bg = effectiveBg(el);
+    if (!bg) {
+      issues.push({
+        tag: el.tagName,
+        text: el.textContent.trim().slice(0, 40),
+        ratio: null,
+        minRatio: null,
+        fg: style.color,
+        bg: null,
+        reason: "unparsed-background",
+      });
+      continue;
+    }
     const fgOpaque = blend(fg, bg);
     const l1 = relLum(fgOpaque);
     const l2 = relLum(bg);
@@ -101,6 +132,24 @@ const contrastAuditScript = `(() => {
 })()`;
 
 let failures = 0;
+
+const fitReadyExpr =
+  "document.querySelector('main')?.getAttribute('data-fit-ready') === 'true'";
+
+async function waitFitReady(
+  page: { evaluate(expression: string): Promise<unknown> },
+  label: string,
+): Promise<boolean> {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    if ((await page.evaluate(fitReadyExpr)) === true) return true;
+    await Bun.sleep(200);
+  }
+  failures += 1;
+  console.error(`FAIL ${label}: did not become ready`);
+  return false;
+}
+
 try {
   await Bun.sleep(700);
   const page = await openPage("about:blank", port + 1000);
@@ -139,23 +188,8 @@ try {
           }
         })()`);
 
-        let ready = false;
-        const deadline = Date.now() + 60_000;
-        while (Date.now() < deadline) {
-          const ok = await page.evaluate(
-            "document.querySelector('main')?.getAttribute('data-fit-ready') === 'true'",
-          );
-          if (ok === true) {
-            ready = true;
-            break;
-          }
-          await Bun.sleep(200);
-        }
-        if (!ready) {
-          failures += 1;
-          console.error(`FAIL ${caseId} (${vp.label}): did not become ready`);
-          continue;
-        }
+        const ready = await waitFitReady(page, `${caseId} (${vp.label})`);
+        if (!ready) continue;
 
         const audit = (await page.evaluate(contrastAuditScript)) as {
           scrollWidth: number;
@@ -224,16 +258,7 @@ try {
     await page.send("Page.navigate", {
       url: `http://127.0.0.1:${port}/?case=rotation&anim=0`,
     });
-    for (let i = 0; i < 100; i += 1) {
-      if (
-        (await page.evaluate(
-          "document.querySelector('main')?.getAttribute('data-fit-ready') === 'true'",
-        )) === true
-      ) {
-        break;
-      }
-      await Bun.sleep(200);
-    }
+    await waitFitReady(page, "keyboard rotation");
 
     // 1. Focus active tab and press ArrowRight to switch to supernova
     await page.evaluate(
@@ -252,16 +277,7 @@ try {
       windowsVirtualKeyCode: 39,
     });
     await Bun.sleep(400);
-    for (let i = 0; i < 100; i += 1) {
-      if (
-        (await page.evaluate(
-          "document.querySelector('main')?.getAttribute('data-fit-ready') === 'true'",
-        )) === true
-      ) {
-        break;
-      }
-      await Bun.sleep(200);
-    }
+    await waitFitReady(page, "keyboard tab ArrowRight");
     const afterTabHeading = await page.evaluate(
       "document.querySelector('main h2')?.textContent ?? ''",
     );
@@ -354,16 +370,7 @@ try {
       windowsVirtualKeyCode: 32,
     });
     await Bun.sleep(500);
-    for (let i = 0; i < 80; i += 1) {
-      if (
-        (await page.evaluate(
-          "document.querySelector('main')?.getAttribute('data-fit-ready') === 'true'",
-        )) === true
-      ) {
-        break;
-      }
-      await Bun.sleep(150);
-    }
+    await waitFitReady(page, "keyboard switch Space");
     const customBadge = await page.evaluate(
       "document.body.innerText.includes('Custom fit')",
     );
