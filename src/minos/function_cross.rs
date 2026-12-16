@@ -421,7 +421,11 @@ fn is_new_minimum(fval: f64, fmin: f64, fmin_delta: f64) -> bool {
     fval < fmin - fmin_delta
 }
 
-fn add_parameter_to_builder(mut builder: MnMigrad, p: &MinuitParameter, val: f64) -> MnMigrad {
+pub(crate) fn add_parameter_to_builder(
+    mut builder: MnMigrad,
+    p: &MinuitParameter,
+    val: f64,
+) -> MnMigrad {
     let err = p.error();
     if p.has_limits() {
         builder = builder.add_limited(p.name(), val, err, p.lower_limit(), p.upper_limit());

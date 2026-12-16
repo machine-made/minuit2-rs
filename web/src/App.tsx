@@ -1,0 +1,826 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import * as TabsPrimitive from "@radix-ui/react-tabs";
+import { animate } from "motion/mini";
+import { CASES, caseMeta } from "./cases.ts";
+import { CodeDrawer } from "./components/CodeDrawer.tsx";
+import { ContourChart } from "./components/ContourChart.tsx";
+import { CorrelationMatrix } from "./components/CorrelationMatrix.tsx";
+import { MainChart } from "./components/MainChart.tsx";
+import { type Controls, ParameterDeck } from "./components/ParameterDeck.tsx";
+import { ParityBadge } from "./components/ParityBadge.tsx";
+import { ProfileChart } from "./components/ProfileChart.tsx";
+import { TraceChart } from "./components/TraceChart.tsx";
+import { sig } from "./format.ts";
+import { isDefaultFit } from "./nativeRefs.ts";
+import type { ContourResult, FitResult, ProfileResult } from "./types.ts";
+
+interface WorkerReply {
+  id: number;
+  ok: boolean;
+  result?: FitResult;
+  profile?: ProfileResult;
+  contour?: ContourResult;
+  ys?: number[];
+  ms?: number;
+  error?: string;
+}
+
+const pageParams = new URLSearchParams(window.location.search);
+const initialCase = CASES.some((entry) => entry.id === pageParams.get("case"))
+  ? (pageParams.get("case") as string)
+  : "transit";
+const parityMode = pageParams.get("parity") === "1";
+const animationOff =
+  pageParams.get("anim") === "0" ||
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function buildDenseXs(
+  caseId: string,
+  result: FitResult,
+  rvPhaseFolded: boolean,
+): number[] | null {
+  if (caseId === "rotation") return null;
+  if (caseId === "radial_velocity") {
+    if (rvPhaseFolded) {
+      const period = result.parameters[0]?.value ?? 4.23;
+      const count = 180;
+      return Array.from(
+        { length: count },
+        (_, idx) => (idx / (count - 1)) * period,
+      );
+    }
+    const xs = result.data.map((r) => r[0] ?? 0);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const count = 240;
+    return Array.from(
+      { length: count },
+      (_, idx) => minX + (idx / (count - 1)) * (maxX - minX),
+    );
+  }
+  const xs = result.data
+    .map((r) => r[0] ?? 0)
+    .filter((v) => Number.isFinite(v));
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const count = 160;
+  if (caseId === "blazar" || caseId === "supernova") {
+    const logLo = Math.log(minX);
+    const logHi = Math.log(maxX);
+    return Array.from({ length: count }, (_, idx) =>
+      Math.exp(logLo + (idx / (count - 1)) * (logHi - logLo)),
+    );
+  }
+  return Array.from(
+    { length: count },
+    (_, idx) => minX + (idx / (count - 1)) * (maxX - minX),
+  );
+}
+
+export function App() {
+  const workerRef = useRef<Worker | null>(null);
+  const pendingRef = useRef<
+    Map<
+      number,
+      {
+        resolve: (reply: WorkerReply) => void;
+        reject: (error: Error) => void;
+      }
+    >
+  >(new Map());
+  const nextIdRef = useRef(1);
+  const fitTokenRef = useRef(0);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const prevCaseRef = useRef<string | null>(null);
+  const defaultControlsRef = useRef<Record<string, Controls>>({});
+
+  const [caseId, setCaseId] = useState(initialCase);
+  const [result, setResult] = useState<FitResult | null>(null);
+  const [status, setStatus] = useState<
+    "loading" | "fitting" | "ready" | "error"
+  >("loading");
+  const [errorText, setErrorText] = useState("");
+  const [lastMs, setLastMs] = useState<number | null>(null);
+  const [strategy, setStrategy] = useState(2);
+  const [controls, setControls] = useState<Record<string, Controls>>({});
+  const [progress, setProgress] = useState(1);
+  const [replayNonce, setReplayNonce] = useState(0);
+  const [parityText, setParityText] = useState("");
+
+  const [selectedParam, setSelectedParam] = useState(0);
+  const [profile, setProfile] = useState<ProfileResult | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+
+  const [contourAxes, setContourAxes] = useState<[number, number]>([1, 2]);
+  const [contourOverride, setContourOverride] = useState<ContourResult | null>(
+    null,
+  );
+  const [contourLoading, setContourLoading] = useState(false);
+
+  const [curvePoints, setCurvePoints] = useState<[number, number][] | null>(
+    null,
+  );
+  const [hiresCurvePoints, setHiresCurvePoints] = useState<
+    [number, number][] | null
+  >(null);
+  const [rvPhaseFolded, setRvPhaseFolded] = useState(true);
+
+  const meta = caseMeta(caseId);
+
+  useEffect(() => {
+    const worker = new Worker("/worker.js", { type: "module" });
+    workerRef.current = worker;
+    worker.onmessage = (event: MessageEvent<WorkerReply>) => {
+      const reply = event.data;
+      const pending = pendingRef.current.get(reply.id);
+      if (!pending) return;
+      pendingRef.current.delete(reply.id);
+      if (reply.ok) {
+        pending.resolve(reply);
+      } else {
+        pending.reject(new Error(reply.error ?? "worker request failed"));
+      }
+    };
+    worker.onerror = (event) => {
+      setStatus("error");
+      setErrorText(event.message || "worker error");
+    };
+    return () => worker.terminate();
+  }, []);
+
+  const callWorker = useCallback((payload: Record<string, unknown>) => {
+    return new Promise<WorkerReply>((resolve, reject) => {
+      const worker = workerRef.current;
+      if (worker === null) {
+        reject(new Error("worker not ready"));
+        return;
+      }
+      const id = nextIdRef.current;
+      nextIdRef.current += 1;
+      pendingRef.current.set(id, { resolve, reject });
+      worker.postMessage({ id, ...payload });
+    });
+  }, []);
+
+  const runFit = useCallback(
+    async (
+      targetCase: string,
+      starts: number[] | null,
+      fixed: boolean[] | null,
+      fitStrategy: number,
+    ) => {
+      const token = ++fitTokenRef.current;
+      setStatus("fitting");
+      setProfile(null);
+      setContourOverride(null);
+      setCurvePoints(null);
+      try {
+        const reply = await callWorker({
+          type: "fit",
+          caseId: targetCase,
+          starts,
+          fixed,
+          strategy: fitStrategy,
+        });
+        if (token !== fitTokenRef.current) return null;
+        const fitted = reply.result;
+        if (!fitted) throw new Error("missing fit result");
+
+        setResult(fitted);
+        setLastMs(reply.ms ?? 0);
+        setStatus("ready");
+        setErrorText("");
+        if (starts === null && fixed === null) {
+          defaultControlsRef.current[fitted.case] = {
+            starts: fitted.specs.map((spec) => spec.start),
+            fixed: fitted.specs.map((spec) => spec.fixed),
+          };
+        }
+        setControls((previous) => {
+          if (previous[fitted.case]) return previous;
+          return {
+            ...previous,
+            [fitted.case]: {
+              starts: fitted.specs.map((spec) => spec.start),
+              fixed: fitted.specs.map((spec) => spec.fixed),
+            },
+          };
+        });
+
+        const freeIndices = fitted.specs
+          .map((spec, idx) => (spec.fixed ? -1 : idx))
+          .filter((idx) => idx >= 0);
+
+        const defaultProfileParam = freeIndices.includes(fitted.contour_axes[0])
+          ? fitted.contour_axes[0]
+          : (freeIndices[0] ?? 0);
+        const caseChanged = prevCaseRef.current !== fitted.case;
+        prevCaseRef.current = fitted.case;
+        setSelectedParam((prev) =>
+          caseChanged || !freeIndices.includes(prev)
+            ? defaultProfileParam
+            : prev,
+        );
+
+        const [defX, defY] = fitted.contour_axes;
+        if (freeIndices.includes(defX) && freeIndices.includes(defY)) {
+          setContourAxes([defX, defY]);
+        } else if (freeIndices.length >= 2) {
+          setContourAxes([freeIndices[0] as number, freeIndices[1] as number]);
+        }
+        return fitted;
+      } catch (error) {
+        if (token !== fitTokenRef.current) return null;
+        setStatus("error");
+        setErrorText(error instanceof Error ? error.message : String(error));
+        return null;
+      }
+    },
+    [callWorker],
+  );
+
+  // Initial load or parity mode
+  useEffect(() => {
+    if (parityMode) return;
+    void runFit(initialCase, null, null, 2);
+  }, [runFit]);
+
+  useEffect(() => {
+    if (!parityMode) return;
+    void (async () => {
+      const output: unknown[] = [];
+      for (const entry of CASES) {
+        try {
+          const reply = await callWorker({
+            type: "fit",
+            caseId: entry.id,
+            starts: null,
+            fixed: null,
+            strategy: 2,
+          });
+          const fitted = reply.result;
+          if (!fitted) throw new Error("missing fit result");
+          output.push({
+            case: entry.id,
+            chi2: fitted.chi2,
+            values: fitted.parameters.map((param) => param.value),
+            hesse_fresh: fitted.parameters.map((param) => param.hesse_fresh),
+            nfcn_total: fitted.nfcn_total,
+          });
+        } catch (error) {
+          output.push({
+            case: entry.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      setParityText(JSON.stringify(output));
+    })();
+  }, [callWorker]);
+
+  // Evaluation trace replay (eased 60fps loop honoring prefers-reduced-motion)
+  // and Motion WAAPI entrance transition on case body change.
+  useEffect(() => {
+    if (result === null || animationOff) {
+      setProgress(1);
+      return;
+    }
+    let frame = 0;
+    const started = performance.now();
+    const duration = 1400;
+    setProgress(0);
+    const tick = (now: number) => {
+      const linear = Math.min(1, (now - started) / duration);
+      const eased = 1 - (1 - linear) * (1 - linear) * (1 - linear);
+      setProgress(eased);
+      if (linear < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [result, replayNonce]);
+
+  useEffect(() => {
+    if (result === null || animationOff || !bodyRef.current) return;
+    const controls = animate(
+      bodyRef.current,
+      { opacity: [0, 1], transform: ["translateY(6px)", "translateY(0px)"] },
+      { duration: 0.22, ease: "easeOut" },
+    );
+    return () => controls.stop();
+  }, [result?.case]);
+
+  // Dense smooth curve evaluation in Rust/WASM
+  useEffect(() => {
+    if (result === null) return;
+    const xs = buildDenseXs(result.case, result, rvPhaseFolded);
+    if (!xs) {
+      setCurvePoints(null);
+      return;
+    }
+    let cancelled = false;
+    const values = result.parameters.map((p) => p.value);
+    const pairs = (ys: number[] | undefined): [number, number][] =>
+      xs.map((x, idx) => [x, ys?.[idx] ?? Number.NaN]);
+    void callWorker({
+      type: "curve",
+      caseId: result.case,
+      values,
+      xs,
+      instrument: 0,
+    })
+      .then((reply) => {
+        if (cancelled || !reply.ys) return;
+        setCurvePoints(pairs(reply.ys));
+      })
+      .catch(() => {
+        if (!cancelled) setCurvePoints(null);
+      });
+    const wantHires = result.case === "radial_velocity" && !rvPhaseFolded;
+    if (!wantHires) {
+      setHiresCurvePoints(null);
+    } else {
+      void callWorker({
+        type: "curve",
+        caseId: result.case,
+        values,
+        xs,
+        instrument: 1,
+      })
+        .then((reply) => {
+          if (cancelled || !reply.ys) return;
+          setHiresCurvePoints(pairs(reply.ys));
+        })
+        .catch(() => {
+          if (!cancelled) setHiresCurvePoints(null);
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [result, rvPhaseFolded, callWorker]);
+
+  // Live 1D likelihood profile scan in Rust/WASM
+  useEffect(() => {
+    if (result === null) return;
+    const param = result.parameters[selectedParam];
+    const spec = result.specs[selectedParam];
+    if (!param || !spec || spec.fixed) {
+      setProfile(null);
+      return;
+    }
+    const sigma =
+      param.hesse_fresh && param.hesse_fresh > 0
+        ? param.hesse_fresh
+        : Math.max(spec.step * 2, Math.abs(param.value) * 0.05, 1e-4);
+    const halfSpan = Math.max(sigma * 2.7, spec.step * 0.5);
+    const lo =
+      spec.lower !== null
+        ? Math.max(spec.lower + 1e-7, param.value - halfSpan)
+        : param.value - halfSpan;
+    const hi =
+      spec.upper !== null
+        ? Math.min(spec.upper - 1e-7, param.value + halfSpan)
+        : param.value + halfSpan;
+    if (!(hi > lo)) return;
+
+    let cancelled = false;
+    setProfileLoading(true);
+    void callWorker({
+      type: "profile",
+      caseId: result.case,
+      values: result.parameters.map((p) => p.value),
+      fixed: result.specs.map((s) => s.fixed),
+      paramIndex: selectedParam,
+      lo,
+      hi,
+      nPoints: 19,
+    })
+      .then((reply) => {
+        if (!cancelled && reply.profile) {
+          setProfile(reply.profile);
+        }
+      })
+      .catch(() => {
+        // leave previous profile cleared on failure
+      })
+      .finally(() => {
+        if (!cancelled) setProfileLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [result, selectedParam, callWorker]);
+
+  const handleSelectContourAxes = useCallback(
+    (axisX: number, axisY: number) => {
+      setContourAxes([axisX, axisY]);
+      if (!result) return;
+      if (
+        axisX === result.contour_axes[0] &&
+        axisY === result.contour_axes[1]
+      ) {
+        setContourOverride(null);
+        return;
+      }
+      setContourLoading(true);
+      void callWorker({
+        type: "contour",
+        caseId: result.case,
+        values: result.parameters.map((p) => p.value),
+        fixed: result.specs.map((s) => s.fixed),
+        strategy,
+        axisX,
+        axisY,
+        nPoints: 14,
+      })
+        .then((reply) => {
+          if (reply.contour) setContourOverride(reply.contour);
+        })
+        .catch(() => {
+          // keep fallback
+        })
+        .finally(() => setContourLoading(false));
+    },
+    [result, strategy, callWorker],
+  );
+
+  const currentControls = controls[caseId];
+  const defaultFit = useMemo(() => {
+    if (!result) return true;
+    return isDefaultFit(
+      defaultControlsRef.current[result.case],
+      currentControls,
+      strategy,
+    );
+  }, [result, currentControls, strategy]);
+
+  const frameValues = useMemo(() => {
+    if (result === null || progress >= 1 || result.trace.length === 0)
+      return null;
+    const index = Math.min(
+      result.trace.length - 1,
+      Math.floor(progress * result.trace.length),
+    );
+    const entry = result.trace[index];
+    if (!entry || entry.length !== result.parameters.length + 1) return null;
+    return entry.slice(1) as number[];
+  }, [result, progress]);
+
+  const frameChi2 = useMemo(() => {
+    if (result === null || progress >= 1 || result.trace.length === 0)
+      return null;
+    const index = Math.min(
+      result.trace.length - 1,
+      Math.floor(progress * result.trace.length),
+    );
+    const value = result.trace[index]?.[0] as number | undefined;
+    return value !== undefined &&
+      Number.isFinite(value) &&
+      value > 0 &&
+      value < 1e29
+      ? value
+      : null;
+  }, [result, progress]);
+
+  function switchCase(next: string) {
+    if (next === caseId) return;
+    setCaseId(next);
+    setResult(null);
+    setProgress(1);
+    const existing = controls[next];
+    void runFit(
+      next,
+      existing ? existing.starts : null,
+      existing ? existing.fixed : null,
+      strategy,
+    );
+  }
+
+  function refitWith(nextStrategy: number) {
+    setStrategy(nextStrategy);
+    const existing = controls[caseId];
+    void runFit(
+      caseId,
+      existing ? existing.starts : null,
+      existing ? existing.fixed : null,
+      nextStrategy,
+    );
+  }
+
+  function resetControls() {
+    if (result === null) return;
+    setStrategy(2);
+    const savedDefaults = defaultControlsRef.current[result.case];
+    setControls((previous) => {
+      const next = { ...previous };
+      if (savedDefaults) {
+        next[result.case] = {
+          starts: [...savedDefaults.starts],
+          fixed: [...savedDefaults.fixed],
+        };
+      } else {
+        delete next[result.case];
+      }
+      return next;
+    });
+    void runFit(caseId, null, null, 2);
+  }
+
+  function updateStart(index: number, value: number) {
+    if (!currentControls) return;
+    const starts = [...currentControls.starts];
+    starts[index] = value;
+    setControls((previous) => ({
+      ...previous,
+      [caseId]: { ...currentControls, starts },
+    }));
+  }
+
+  function commitStart() {
+    if (!currentControls) return;
+    void runFit(
+      caseId,
+      currentControls.starts,
+      currentControls.fixed,
+      strategy,
+    );
+  }
+
+  function updateFixed(index: number, value: boolean) {
+    if (!currentControls) return;
+    const fixed = [...currentControls.fixed];
+    fixed[index] = value;
+    setControls((previous) => ({
+      ...previous,
+      [caseId]: { ...currentControls, fixed },
+    }));
+    void runFit(caseId, currentControls.starts, fixed, strategy);
+  }
+
+  const fullPlotReady =
+    result !== null &&
+    profile !== null &&
+    (result.case === "rotation" || curvePoints !== null);
+
+  return (
+    <div className="min-h-screen bg-[#080d17] text-slate-50">
+      <pre id="parity-result" hidden>
+        {parityText}
+      </pre>
+
+      <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">
+        <header className="mb-6 flex flex-col gap-4 border-b border-slate-800/80 pb-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="rounded-md border border-sky-400/30 bg-sky-950/50 px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wider text-sky-300 uppercase">
+                minuit2-rs · WebAssembly
+              </span>
+              <span className="font-mono text-xs text-slate-400">
+                MIGRAD · HESSE · MINOS · MnContours
+              </span>
+            </div>
+            <CodeDrawer meta={meta} />
+          </div>
+
+          <div className="flex flex-col gap-2 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-slate-50 sm:text-3xl">
+                Astronomy Fits in the Browser
+              </h1>
+              <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-300">
+                Five open astronomy datasets fitted live inside a Web Worker
+                using the exact Rust models and minimizer compiled to
+                WebAssembly — adjust starts, toggle fixed parameters, and verify
+                browser = native parity.
+              </p>
+            </div>
+          </div>
+
+          <TabsPrimitive.Root value={caseId} onValueChange={switchCase}>
+            <TabsPrimitive.List
+              aria-label="Astronomy cases"
+              className="flex flex-wrap gap-2"
+            >
+              {CASES.map((entry) => (
+                <TabsPrimitive.Trigger
+                  key={entry.id}
+                  value={entry.id}
+                  className="case-tab"
+                >
+                  <span>{entry.shortTitle}</span>
+                  <span className="ml-1.5 hidden font-mono text-[11px] opacity-75 sm:inline">
+                    {entry.instrument}
+                  </span>
+                </TabsPrimitive.Trigger>
+              ))}
+            </TabsPrimitive.List>
+          </TabsPrimitive.Root>
+        </header>
+
+        <main data-fit-ready={fullPlotReady ? "true" : "false"}>
+          <section className="panel mb-5">
+            <div className="flex flex-col gap-3 border-b border-slate-800/80 pb-4 lg:flex-row lg:items-start lg:justify-between">
+              <div className="max-w-3xl">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-xl font-semibold tracking-tight text-slate-50">
+                    {meta.title}
+                  </h2>
+                  <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-slate-300">
+                    {meta.instrument}
+                  </span>
+                </div>
+                <p className="mt-1 text-sm font-medium text-sky-300">
+                  {meta.lesson}
+                </p>
+                <p className="mt-1 text-sm leading-relaxed text-slate-300">
+                  {meta.detail}
+                </p>
+              </div>
+
+              {result !== null ? (
+                <div className="shrink-0">
+                  <ParityBadge
+                    result={result}
+                    isDefault={defaultFit}
+                    animationOff={animationOff}
+                    onReset={resetControls}
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            {status === "error" ? (
+              <p
+                className="mt-4 rounded-xl border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-sm text-rose-200"
+                role="alert"
+              >
+                Fit failed: {errorText}
+              </p>
+            ) : result === null ? (
+              <p className="py-12 text-center font-mono text-sm text-slate-300">
+                {status === "fitting"
+                  ? "Running MIGRAD + HESSE + MINOS in Web Worker…"
+                  : "Initializing WebAssembly engine…"}
+              </p>
+            ) : (
+              <div className="fit-meta mt-4 grid grid-cols-2 gap-3 font-mono text-xs tabular-nums sm:grid-cols-3 lg:grid-cols-6">
+                <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                  <div className="text-[11px] text-slate-400">χ²</div>
+                  <div className="text-sm font-semibold text-slate-50">
+                    {sig(frameChi2 ?? result.chi2, 6)}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                  <div className="text-[11px] text-slate-400">Data points</div>
+                  <div className="text-sm font-semibold text-slate-50">
+                    {result.data_points}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                  <div className="text-[11px] text-slate-400">FCN calls</div>
+                  <div className="text-sm font-semibold text-slate-50">
+                    {result.nfcn_total}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                  <div className="text-[11px] text-slate-400">EDM</div>
+                  <div className="text-sm font-semibold text-slate-50">
+                    {sig(result.edm, 3)}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                  <div className="text-[11px] text-slate-400">
+                    Minimum status
+                  </div>
+                  <div
+                    className={`text-sm font-semibold ${result.valid ? "text-emerald-300" : "text-rose-300"}`}
+                  >
+                    {result.valid ? "Valid" : "Invalid"}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                  <div className="text-[11px] text-slate-400">Worker time</div>
+                  <div className="text-sm font-semibold text-slate-50">
+                    {lastMs !== null ? `${sig(lastMs, 3)} ms` : "—"}
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {result !== null ? (
+            <div ref={bodyRef} key={result.case} className="space-y-5">
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                <div className="flex flex-col gap-5 lg:col-span-7">
+                  <section className="panel">
+                    <MainChart
+                      result={result}
+                      meta={meta}
+                      curvePoints={curvePoints}
+                      hiresCurvePoints={hiresCurvePoints}
+                      rvPhaseFolded={rvPhaseFolded}
+                      onToggleRvPhase={setRvPhaseFolded}
+                    />
+                  </section>
+                  <section className="panel">
+                    <TraceChart
+                      result={result}
+                      progress={progress}
+                      onReplay={() => setReplayNonce((n) => n + 1)}
+                    />
+                  </section>
+                </div>
+
+                <div className="lg:col-span-5">
+                  <ParameterDeck
+                    result={result}
+                    meta={meta}
+                    controls={currentControls}
+                    frameValues={frameValues}
+                    strategy={strategy}
+                    selectedParam={selectedParam}
+                    fitting={status === "fitting"}
+                    onSelectParam={setSelectedParam}
+                    onUpdateStart={updateStart}
+                    onCommitStart={commitStart}
+                    onToggleFixed={updateFixed}
+                    onRefit={refitWith}
+                    onReset={resetControls}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+                <section className="panel">
+                  <h3 className="text-base font-semibold text-slate-50">
+                    2D Confidence Contour
+                  </h3>
+                  <p className="mb-3 text-xs text-slate-400">
+                    Exact profiled Δχ² = 1 contour vs linear HESSE ellipse.
+                  </p>
+                  <ContourChart
+                    result={result}
+                    contourOverride={contourOverride}
+                    axisX={contourAxes[0]}
+                    axisY={contourAxes[1]}
+                    loading={contourLoading}
+                    onSelectAxes={handleSelectContourAxes}
+                  />
+                </section>
+
+                <section className="panel">
+                  <h3 className="text-base font-semibold text-slate-50">
+                    1D Δχ² Likelihood Profile
+                  </h3>
+                  <p className="mb-3 text-xs text-slate-400">
+                    Profiled scan (other parameters re-minimized) vs HESSE
+                    parabola and fixed slice.
+                  </p>
+                  <ProfileChart
+                    result={result}
+                    profile={profile}
+                    selectedParam={selectedParam}
+                    loading={profileLoading}
+                    onSelectParam={setSelectedParam}
+                  />
+                </section>
+
+                <section className="panel">
+                  <h3 className="text-base font-semibold text-slate-50">
+                    HESSE Correlation Matrix
+                  </h3>
+                  <p className="mb-3 text-xs text-slate-400">
+                    Linear parameter correlation ρ(i, j) from the inverse
+                    Hessian.
+                  </p>
+                  <CorrelationMatrix result={result} />
+                </section>
+              </div>
+            </div>
+          ) : null}
+        </main>
+
+        <footer className="mt-8 border-t border-slate-800/80 pt-5 text-xs leading-relaxed text-slate-400">
+          <p>
+            Dataset:{" "}
+            <a
+              href={meta.sourceUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="text-sky-300 underline hover:text-sky-200"
+            >
+              {meta.sourceLabel}
+            </a>
+            . All five tables are vendored in the repository with verified
+            SHA-256 checksums and licences. Zero external runtime network
+            requests (strict same-origin CSP).
+          </p>
+          <p className="mt-1">
+            Built with Bun, React, Tailwind CSS, Radix UI, Motion, and d3-scale.
+            Reduced motion is respected via <code>prefers-reduced-motion</code>.
+          </p>
+        </footer>
+      </div>
+    </div>
+  );
+}

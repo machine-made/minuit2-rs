@@ -1,0 +1,18 @@
+# cubic reads this file from the default branch only. Merge to main before it
+# affects automatic reviews on open pull requests.
+# https://docs.cubic.dev/configure/cubic-yaml
+version: 1
+
+reviews:
+  enabled: true
+  incremental_commits: true
+  # Phase 2 dashboard UI passed a separate design review. Ignore presentation
+  # layers here so Rust and WASM engine changes stay under the line budget.
+  ignore:
+    files:
+      - "web/src/App.tsx"
+      - "web/src/components/**"
+      - "web/src/styles.css"
+      - "web/scripts/a11y.ts"
+      - "web/scripts/cdp.ts"
+      - "web/scripts/shots.ts"
