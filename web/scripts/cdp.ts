@@ -3,7 +3,7 @@
 // send/evaluate so callers can wait for real worker results instead of
 // racing a virtual-time budget.
 
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -24,71 +24,85 @@ export interface CdpPage {
   close: () => Promise<void>;
 }
 
+interface CdpWaiter {
+  resolve: (value: Record<string, unknown>) => void;
+  reject: (error: Error) => void;
+}
+
+export interface CdpSession {
+  send: CdpPage["send"];
+  evaluate: CdpPage["evaluate"];
+  onEvent: CdpPage["onEvent"];
+  close: () => void;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-export async function openPage(url: string, port: number): Promise<CdpPage> {
-  const chromium =
-    process.env.CHROMIUM ?? Bun.which("chromium") ?? "/usr/bin/chromium";
-  const profile = await mkdtemp(join(tmpdir(), "astro-web-cdp-"));
-  const proc = Bun.spawn(
-    [
-      chromium,
-      "--headless=new",
-      "--disable-gpu",
-      "--no-sandbox",
-      "--hide-scrollbars",
-      `--remote-debugging-port=${port}`,
-      `--user-data-dir=${profile}`,
-      "about:blank",
-    ],
-    { stdout: "ignore", stderr: "ignore" },
-  );
-  const base = `http://127.0.0.1:${port}`;
-  let wsUrl = "";
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    try {
-      const response = await fetch(`${base}/json/version`);
-      if (response.ok) break;
-    } catch {
-      // not up yet
+function exceptionDescription(details: unknown): string {
+  if (!isRecord(details)) return "exception";
+  const exception = details.exception;
+  if (isRecord(exception)) {
+    if (
+      typeof exception.description === "string" &&
+      exception.description.length > 0
+    ) {
+      return exception.description;
     }
-    await Bun.sleep(100);
+    if (typeof exception.value === "string" && exception.value.length > 0) {
+      return exception.value;
+    }
+    if (
+      typeof exception.value === "number" ||
+      typeof exception.value === "boolean"
+    ) {
+      return String(exception.value);
+    }
   }
-  const created = await fetch(`${base}/json/new?${encodeURIComponent(url)}`, {
-    method: "PUT",
-  });
-  if (!created.ok) {
-    proc.kill();
-    throw new Error(`cannot create a CDP target: ${created.status}`);
+  if (typeof details.text === "string" && details.text.length > 0) {
+    return details.text;
   }
-  const createdBody: unknown = await created.json();
-  if (
-    createdBody === null ||
-    typeof createdBody !== "object" ||
-    !("webSocketDebuggerUrl" in createdBody)
-  ) {
-    proc.kill();
-    throw new Error("CDP target response has no webSocketDebuggerUrl");
+  return "exception";
+}
+
+export function readEvaluateResult(reply: Record<string, unknown>): unknown {
+  if ("exceptionDetails" in reply && reply.exceptionDetails !== undefined) {
+    throw new Error(
+      `evaluate failed: ${exceptionDescription(reply.exceptionDetails)}`,
+    );
   }
-  wsUrl = String(createdBody.webSocketDebuggerUrl);
-  const socket = new WebSocket(wsUrl);
-  await new Promise<void>((resolve, reject) => {
-    socket.onopen = () => resolve();
-    socket.onerror = () => reject(new Error("CDP websocket failed"));
-  });
+  const raw: unknown = reply.result;
+  if (isRecord(raw) && raw.subtype === "error") {
+    const description =
+      typeof raw.description === "string" ? raw.description : "error";
+    throw new Error(`evaluate failed: ${description}`);
+  }
+  if (isRecord(raw) && "value" in raw) return raw.value;
+  return undefined;
+}
+
+function failWaiters(pending: Map<number, CdpWaiter>, error: Error): void {
+  for (const waiter of pending.values()) waiter.reject(error);
+  pending.clear();
+}
+
+export function bindCdpSocket(socket: WebSocket): CdpSession {
   let nextId = 1;
-  const pending = new Map<
-    number,
-    {
-      resolve: (value: Record<string, unknown>) => void;
-      reject: (error: Error) => void;
-    }
-  >();
+  const pending = new Map<number, CdpWaiter>();
   const listeners: CdpListener[] = [];
+  const closed = new Error("CDP websocket closed");
+  socket.onclose = () => {
+    failWaiters(pending, closed);
+  };
   socket.onmessage = (event: MessageEvent) => {
-    const parsed: unknown = JSON.parse(String(event.data));
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(String(event.data));
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      return;
+    }
     if (!isRecord(parsed)) return;
     const sessionId =
       typeof parsed.sessionId === "string" ? parsed.sessionId : undefined;
@@ -105,17 +119,23 @@ export async function openPage(url: string, port: number): Promise<CdpPage> {
     }
     if (typeof parsed.method !== "string") return;
     const params = isRecord(parsed.params) ? parsed.params : {};
-    for (const listener of listeners)
+    for (const listener of listeners) {
       listener(parsed.method, params, sessionId);
+    }
   };
   const send = (
     method: string,
     params?: Record<string, unknown>,
     sessionId?: string,
   ): Promise<Record<string, unknown>> => {
+    if (socket.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error("CDP websocket is not open"));
+    }
     const id = nextId;
     nextId += 1;
+    let rejectWaiter: (error: Error) => void = () => {};
     const promise = new Promise<Record<string, unknown>>((resolve, reject) => {
+      rejectWaiter = reject;
       pending.set(id, { resolve, reject });
     });
     const payload: Record<string, unknown> = {
@@ -124,11 +144,16 @@ export async function openPage(url: string, port: number): Promise<CdpPage> {
       params: params ?? {},
     };
     if (sessionId) payload.sessionId = sessionId;
-    socket.send(JSON.stringify(payload));
+    try {
+      socket.send(JSON.stringify(payload));
+    } catch (error) {
+      pending.delete(id);
+      const message =
+        error instanceof Error ? error.message : "CDP send failed";
+      rejectWaiter(new Error(message));
+    }
     return promise;
   };
-  await send("Page.enable");
-  await send("Runtime.enable");
   return {
     send,
     evaluate: async (expression: string) => {
@@ -136,27 +161,144 @@ export async function openPage(url: string, port: number): Promise<CdpPage> {
         expression,
         returnByValue: true,
       });
-      const raw: unknown = reply.result;
-      if (
-        raw !== null &&
-        typeof raw === "object" &&
-        "subtype" in raw &&
-        raw.subtype === "error"
-      ) {
-        throw new Error(`evaluate failed: ${expression}`);
-      }
-      if (raw !== null && typeof raw === "object" && "value" in raw) {
-        return raw.value;
-      }
-      return undefined;
+      return readEvaluateResult(reply);
     },
     onEvent: (listener: CdpListener) => {
       listeners.push(listener);
     },
-    close: async () => {
-      socket.close();
-      proc.kill();
-      await proc.exited;
+    close: () => {
+      failWaiters(pending, closed);
+      if (
+        socket.readyState === WebSocket.OPEN ||
+        socket.readyState === WebSocket.CONNECTING
+      ) {
+        socket.close();
+      }
     },
   };
+}
+
+function browserExited(proc: ReturnType<typeof Bun.spawn>): boolean {
+  return proc.exitCode !== null || proc.signalCode !== null;
+}
+
+async function stopBrowser(
+  proc: ReturnType<typeof Bun.spawn>,
+  profile: string,
+): Promise<void> {
+  if (!browserExited(proc)) proc.kill();
+  await proc.exited;
+  await rm(profile, { recursive: true, force: true });
+}
+
+async function waitForOpen(socket: WebSocket): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error("CDP websocket did not open"));
+    }, 10_000);
+    socket.addEventListener(
+      "open",
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+    socket.addEventListener(
+      "error",
+      () => {
+        clearTimeout(timer);
+        reject(new Error("CDP websocket failed"));
+      },
+      { once: true },
+    );
+  });
+}
+
+export async function openPage(url: string, port: number): Promise<CdpPage> {
+  const chromium =
+    process.env.CHROMIUM ?? Bun.which("chromium") ?? "/usr/bin/chromium";
+  const profile = await mkdtemp(join(tmpdir(), "astro-web-cdp-"));
+  let proc: ReturnType<typeof Bun.spawn> | undefined;
+  let socket: WebSocket | undefined;
+  let session: CdpSession | undefined;
+  let handedOff = false;
+  try {
+    proc = Bun.spawn(
+      [
+        chromium,
+        "--headless=new",
+        "--disable-gpu",
+        "--no-sandbox",
+        "--hide-scrollbars",
+        `--remote-debugging-port=${port}`,
+        `--user-data-dir=${profile}`,
+        "about:blank",
+      ],
+      { stdout: "ignore", stderr: "ignore" },
+    );
+    const browser = proc;
+    const base = `http://127.0.0.1:${port}`;
+    let ready = false;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      if (browserExited(browser)) {
+        throw new Error("Chromium exited before the CDP endpoint answered");
+      }
+      try {
+        const response = await fetch(`${base}/json/version`);
+        if (response.ok) {
+          ready = true;
+          break;
+        }
+      } catch {
+        // The endpoint is not listening yet.
+      }
+      await Bun.sleep(100);
+    }
+    if (!ready) throw new Error("CDP endpoint did not answer");
+    const created = await fetch(`${base}/json/new?${encodeURIComponent(url)}`, {
+      method: "PUT",
+    });
+    if (!created.ok) {
+      throw new Error(`cannot create a CDP target: ${created.status}`);
+    }
+    const createdBody: unknown = await created.json();
+    if (
+      createdBody === null ||
+      typeof createdBody !== "object" ||
+      !("webSocketDebuggerUrl" in createdBody)
+    ) {
+      throw new Error("CDP target response has no webSocketDebuggerUrl");
+    }
+    socket = new WebSocket(String(createdBody.webSocketDebuggerUrl));
+    await waitForOpen(socket);
+    session = bindCdpSocket(socket);
+    const bound = session;
+    await bound.send("Page.enable");
+    await bound.send("Runtime.enable");
+    handedOff = true;
+    return {
+      send: bound.send,
+      evaluate: bound.evaluate,
+      onEvent: bound.onEvent,
+      close: async () => {
+        bound.close();
+        await stopBrowser(browser, profile);
+      },
+    };
+  } finally {
+    if (!handedOff) {
+      session?.close();
+      if (
+        !session &&
+        socket &&
+        (socket.readyState === WebSocket.OPEN ||
+          socket.readyState === WebSocket.CONNECTING)
+      ) {
+        socket.close();
+      }
+      if (proc) await stopBrowser(proc, profile);
+      else await rm(profile, { recursive: true, force: true });
+    }
+  }
 }
