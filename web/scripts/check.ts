@@ -110,6 +110,7 @@ export function accountFirstLoad(parts: {
   let jsCss = 0;
   if (parts.js >= 0) jsCss += parts.js;
   if (parts.css >= 0) jsCss += parts.css;
+  if (parts.worker >= 0) jsCss += parts.worker;
   return { firstLoad, jsCss, missing };
 }
 
@@ -230,13 +231,13 @@ async function main(): Promise<number> {
     failures.count += 1;
     console.error(`missing built file: ${name}`);
   }
-  console.log(`js+css: ${accounted.jsCss} bytes gz (budget 150000)`);
+  console.log(`js+css+worker: ${accounted.jsCss} bytes gz (budget 150000)`);
   console.log(
     `first load (html+js+css+wasm+worker): ${accounted.firstLoad} bytes gz (budget 600000)`,
   );
   if (accounted.jsCss > 150_000) {
     failures.count += 1;
-    console.error("js+css over budget");
+    console.error("js+css+worker over budget");
   }
   if (accounted.firstLoad > 600_000) {
     failures.count += 1;

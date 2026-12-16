@@ -72,6 +72,8 @@ export function compareWithNative(result: FitResult): ParityComparison | null {
   let maxErrRel = 0;
   let maxUlp = 0n;
   let withinTolerance = true;
+  let missingError = result.parameters.length !== reference.parameters.length;
+  if (missingError) withinTolerance = false;
 
   const chi2Diff = Math.abs(result.chi2 - reference.chi2);
   const chi2Rel = chi2Diff / Math.max(Math.abs(reference.chi2), 1e-300);
@@ -104,16 +106,22 @@ export function compareWithNative(result: FitResult): ParityComparison | null {
       withinTolerance = false;
     }
 
-    if (expected.hesse_fresh !== null && actual.hesse_fresh !== null) {
-      const errRel =
-        Math.abs(actual.hesse_fresh - expected.hesse_fresh) /
-        Math.abs(expected.hesse_fresh);
-      if (errRel > maxErrRel) maxErrRel = errRel;
-      if (!(errRel <= 5e-3)) withinTolerance = false;
+    if (expected.hesse_fresh !== null) {
+      if (actual.hesse_fresh === null) {
+        withinTolerance = false;
+        missingError = true;
+      } else {
+        const errRel =
+          Math.abs(actual.hesse_fresh - expected.hesse_fresh) /
+          Math.abs(expected.hesse_fresh);
+        if (errRel > maxErrRel) maxErrRel = errRel;
+        if (!(errRel <= 5e-3)) withinTolerance = false;
+      }
     }
   }
 
   const bitIdentical =
+    !missingError &&
     maxUlp === 0n &&
     chi2Diff === 0 &&
     maxErrRel === 0 &&

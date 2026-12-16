@@ -69,7 +69,7 @@ test("first load counts worker.js and rejects a missing index", () => {
   });
   expect(present.missing).toEqual([]);
   expect(present.firstLoad).toBe(15);
-  expect(present.jsCss).toBe(5);
+  expect(present.jsCss).toBe(10);
 });
 
 test("a changed or unpinned table fails the dataset gate", () => {

@@ -57,6 +57,16 @@ test("compareWithNative detects exact bit-identity and drift", () => {
   const badRes = compareWithNative(perturbed);
   expect(badRes?.bitIdentical).toBe(false);
   expect(badRes?.withinTolerance).toBe(false);
+
+  const droppedError: FitResult = {
+    ...exact,
+    parameters: exact.parameters.map((param, index) =>
+      index === 0 ? { ...param, hesse_fresh: null } : param,
+    ),
+  };
+  const dropped = compareWithNative(droppedError);
+  expect(dropped?.bitIdentical).toBe(false);
+  expect(dropped?.withinTolerance).toBe(false);
   expect(ulpDiff(1.0, 1.0)).toBe(0n);
 });
 

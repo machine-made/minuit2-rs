@@ -335,7 +335,7 @@ try {
         };
         const errInfo = readErrInfo(
           await page.evaluate(
-            "(() => { const resources = performance.getEntriesByType('resource'); return { errors: window.__a11yErrors ?? [], csp: window.__cspViolations ?? 0, resourceCount: resources.length, originOnly: resources.length > 0 && resources.every((entry) => entry.name.startsWith(location.origin)), longTasks: window.__longTasks ?? [], workerMs: (document.querySelector('.fit-meta')?.textContent?.match(/([\\d.]+)\\s*ms/) ?? [])[1] ?? '?' }; })()",
+            "(() => { const resources = performance.getEntriesByType('resource'); return { errors: window.__a11yErrors, csp: window.__cspViolations, resourceCount: resources.length, originOnly: resources.length > 0 && resources.every((entry) => entry.name.startsWith(location.origin)), longTasks: window.__longTasks, workerMs: (document.querySelector('.fit-meta')?.textContent?.match(/([\\d.]+)\\s*ms/) ?? [])[1] ?? '?' }; })()",
           ),
         );
 
