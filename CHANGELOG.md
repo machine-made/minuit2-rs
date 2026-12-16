@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed MINOS profiling evaluates feasible coordinates and returns valid displacements for intervals capped by a parameter limit. Exhausted refits retain their call-limit flag. By Christoph Deil (@cdeil), #59
+- Fixed MINOS profiling evaluates feasible coordinates and returns valid displacements for intervals capped by a parameter limit. Exhausted refits retain their call-limit flag. `MnContours` returns no points if any MINOS side is capped. By Christoph Deil (@cdeil), #59
 
 ## 0.7.1
 
