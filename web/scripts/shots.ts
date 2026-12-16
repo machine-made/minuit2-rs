@@ -10,6 +10,7 @@ const repoRoot = resolve(webDir, "..");
 const distDir = join(webDir, "dist");
 const outDir = join(repoRoot, ".scratch", "astro-dashboard");
 const port = 18766;
+const serverStopGraceMs = 2_000;
 
 const caseIds = [
   "blazar",
@@ -42,78 +43,182 @@ const viewports: Array<{
   },
 ];
 
-await mkdir(outDir, { recursive: true });
-// Clean up old single-viewport PNGs so only current desktop/phone PNGs remain.
-for (const caseId of caseIds) {
-  await rm(join(outDir, `${caseId}.png`), { force: true });
+const knownCases = new Set<string>(caseIds);
+
+export function caseReadySource(caseId: string): string {
+  if (!knownCases.has(caseId)) {
+    throw new Error(`unknown case ${caseId}`);
+  }
+  const literal = JSON.stringify(caseId);
+  return `(() => {
+    const params = new URLSearchParams(location.search);
+    const fitReady = document.querySelector("main")?.getAttribute("data-fit-ready") === "true";
+    return params.get("case") === ${literal} && fitReady;
+  })()`;
 }
 
-const server = Bun.spawn(
-  ["python3", "-m", "http.server", String(port), "--bind", "127.0.0.1"],
-  {
-    cwd: distDir,
-    stdout: "ignore",
-    stderr: "ignore",
-  },
-);
+export function reviewPng(
+  outDirPath: string,
+  caseId: string,
+  label: string,
+): string {
+  return join(outDirPath, `${caseId}-${label}.png`);
+}
 
-let failures = 0;
-try {
-  await Bun.sleep(700);
-  const page = await openPage("about:blank", port + 1000);
+export function stalePngs(
+  outDirPath: string,
+  caseId: string,
+  labels: readonly string[],
+): string[] {
+  return [
+    join(outDirPath, `${caseId}.png`),
+    ...labels.map((label) => reviewPng(outDirPath, caseId, label)),
+  ];
+}
+
+function errorCode(error: unknown): string | null {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return null;
+  }
+  return typeof error.code === "string" ? error.code : null;
+}
+
+function isNotListeningYet(error: unknown): boolean {
+  if (error instanceof DOMException) {
+    return error.name === "TimeoutError" || error.name === "AbortError";
+  }
+  return error instanceof TypeError && errorCode(error) === "ECONNREFUSED";
+}
+
+export async function waitUntilListening(
+  listenPort: number,
+  server: Bun.Subprocess,
+  timeoutMs = 10_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  const url = `http://127.0.0.1:${listenPort}/`;
+  while (Date.now() < deadline) {
+    if (server.exitCode !== null) {
+      throw new Error(`static server exited with code ${server.exitCode}`);
+    }
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(500) });
+      if (response.status < 500) return;
+    } catch (error) {
+      if (!isNotListeningYet(error)) throw error;
+    }
+    await Bun.sleep(50);
+  }
+  if (server.exitCode !== null) {
+    throw new Error(`static server exited with code ${server.exitCode}`);
+  }
+  throw new Error(`static server did not listen on port ${listenPort}`);
+}
+
+// Send SIGKILL when the process ignores the first signal for 2 s.
+export async function stopServer(server: Bun.Subprocess): Promise<void> {
+  if (server.exitCode === null) server.kill();
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (server.exitCode === null) server.kill("SIGKILL");
+    }, serverStopGraceMs);
+    server.exited.then(
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(
+          error instanceof Error
+            ? error
+            : new Error("static server did not exit"),
+        );
+      },
+    );
+  });
+}
+
+async function capture(): Promise<void> {
+  await mkdir(outDir, { recursive: true });
+  const labels = viewports.map((viewport) => viewport.label);
+  for (const caseId of caseIds) {
+    for (const path of stalePngs(outDir, caseId, labels)) {
+      await rm(path, { force: true });
+    }
+  }
+
+  const server = Bun.spawn(
+    ["python3", "-m", "http.server", String(port), "--bind", "127.0.0.1"],
+    {
+      cwd: distDir,
+      stdout: "ignore",
+      stderr: "ignore",
+    },
+  );
+
+  let failures = 0;
   try {
-    for (const vp of viewports) {
-      await page.send("Emulation.setDeviceMetricsOverride", {
-        width: vp.width,
-        height: vp.height,
-        deviceScaleFactor: vp.deviceScaleFactor,
-        mobile: vp.mobile,
-      });
-      for (const caseId of caseIds) {
-        const url = `http://127.0.0.1:${port}/?case=${caseId}&anim=0`;
-        await page.send("Page.navigate", { url });
-        let ready = false;
-        const deadline = Date.now() + 120_000;
-        while (Date.now() < deadline) {
-          const value = await page.evaluate(
-            "document.querySelector('main')?.getAttribute('data-fit-ready') === 'true'",
-          );
-          if (value === true) {
-            ready = true;
-            break;
-          }
-          await Bun.sleep(300);
-        }
-        if (!ready) {
-          failures += 1;
-          console.error(`page never became ready for ${caseId} (${vp.label})`);
-          continue;
-        }
-        await Bun.sleep(350);
-        const shot = await page.send("Page.captureScreenshot", {
-          format: "png",
-          captureBeyondViewport: true,
+    await waitUntilListening(port, server);
+    const page = await openPage("about:blank", port + 1000);
+    try {
+      for (const viewport of viewports) {
+        await page.send("Emulation.setDeviceMetricsOverride", {
+          width: viewport.width,
+          height: viewport.height,
+          deviceScaleFactor: viewport.deviceScaleFactor,
+          mobile: viewport.mobile,
         });
-        const data = shot.data;
-        if (typeof data !== "string") {
-          failures += 1;
-          console.error(
-            `screenshot returned no data for ${caseId} (${vp.label})`,
-          );
-          continue;
+        for (const caseId of caseIds) {
+          const url = `http://127.0.0.1:${port}/?case=${caseId}&anim=0`;
+          await page.send("Page.navigate", { url });
+          let ready = false;
+          const deadline = Date.now() + 120_000;
+          while (Date.now() < deadline) {
+            const value = await page.evaluate(caseReadySource(caseId));
+            if (value === true) {
+              ready = true;
+              break;
+            }
+            await Bun.sleep(300);
+          }
+          if (!ready) {
+            failures += 1;
+            console.error(
+              `page never became ready for ${caseId} (${viewport.label})`,
+            );
+            continue;
+          }
+          await Bun.sleep(350);
+          const shot = await page.send("Page.captureScreenshot", {
+            format: "png",
+            captureBeyondViewport: true,
+          });
+          const data = shot.data;
+          if (typeof data !== "string") {
+            failures += 1;
+            console.error(
+              `screenshot returned no data for ${caseId} (${viewport.label})`,
+            );
+            continue;
+          }
+          const out = reviewPng(outDir, caseId, viewport.label);
+          await writeFile(out, Buffer.from(data, "base64"));
+          const size = Bun.file(out).size;
+          console.log(`${out} (${size} bytes)`);
         }
-        const out = join(outDir, `${caseId}-${vp.label}.png`);
-        await writeFile(out, Buffer.from(data, "base64"));
-        const size = Bun.file(out).size;
-        console.log(`${out} (${size} bytes)`);
       }
+    } finally {
+      await page.close();
     }
   } finally {
-    await page.close();
+    await stopServer(server);
   }
-} finally {
-  server.kill();
+
+  if (failures > 0) process.exit(1);
+  console.log(`10 screenshots saved in ${outDir}`);
 }
 
-if (failures > 0) process.exit(1);
-console.log(`10 screenshots saved in ${outDir}`);
+if (import.meta.main) {
+  await capture();
+}
