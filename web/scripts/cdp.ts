@@ -24,9 +24,12 @@ export interface CdpPage {
   close: () => Promise<void>;
 }
 
+const DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
+
 interface CdpWaiter {
   resolve: (value: Record<string, unknown>) => void;
   reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 export interface CdpSession {
@@ -83,11 +86,17 @@ export function readEvaluateResult(reply: Record<string, unknown>): unknown {
 }
 
 function failWaiters(pending: Map<number, CdpWaiter>, error: Error): void {
-  for (const waiter of pending.values()) waiter.reject(error);
+  for (const waiter of pending.values()) {
+    clearTimeout(waiter.timer);
+    waiter.reject(error);
+  }
   pending.clear();
 }
 
-export function bindCdpSocket(socket: WebSocket): CdpSession {
+export function bindCdpSocket(
+  socket: WebSocket,
+  commandTimeoutMs = DEFAULT_COMMAND_TIMEOUT_MS,
+): CdpSession {
   let nextId = 1;
   const pending = new Map<number, CdpWaiter>();
   const listeners: CdpListener[] = [];
@@ -109,6 +118,7 @@ export function bindCdpSocket(socket: WebSocket): CdpSession {
     if (typeof parsed.id === "number") {
       const waiter = pending.get(parsed.id);
       if (!waiter) return;
+      clearTimeout(waiter.timer);
       pending.delete(parsed.id);
       if (isRecord(parsed.error) && typeof parsed.error.message === "string") {
         waiter.reject(new Error(parsed.error.message));
@@ -134,9 +144,15 @@ export function bindCdpSocket(socket: WebSocket): CdpSession {
     const id = nextId;
     nextId += 1;
     let rejectWaiter: (error: Error) => void = () => {};
+    const timer = setTimeout(() => {
+      const waiter = pending.get(id);
+      if (!waiter) return;
+      pending.delete(id);
+      waiter.reject(new Error(`CDP command timed out: ${method}`));
+    }, commandTimeoutMs);
     const promise = new Promise<Record<string, unknown>>((resolve, reject) => {
       rejectWaiter = reject;
-      pending.set(id, { resolve, reject });
+      pending.set(id, { resolve, reject, timer });
     });
     const payload: Record<string, unknown> = {
       id,
@@ -147,6 +163,7 @@ export function bindCdpSocket(socket: WebSocket): CdpSession {
     try {
       socket.send(JSON.stringify(payload));
     } catch (error) {
+      clearTimeout(timer);
       pending.delete(id);
       const message =
         error instanceof Error ? error.message : "CDP send failed";

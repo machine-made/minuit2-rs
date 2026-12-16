@@ -60,6 +60,30 @@ test("a closed socket rejects a pending command and a later send", async () => {
   server.stop(true);
 });
 
+test("an unanswered command times out", async () => {
+  const server = Bun.serve({
+    port: 0,
+    fetch(request, server) {
+      if (server.upgrade(request)) return undefined;
+      return new Response("no", { status: 400 });
+    },
+    websocket: {
+      message() {},
+    },
+  });
+  const socket = new WebSocket(`ws://127.0.0.1:${server.port}`);
+  await new Promise<void>((resolve, reject) => {
+    socket.onopen = () => resolve();
+    socket.onerror = () => reject(new Error("test socket failed"));
+  });
+  const page = bindCdpSocket(socket, 50);
+  await expect(page.send("Page.enable")).rejects.toThrow(
+    "CDP command timed out: Page.enable",
+  );
+  page.close();
+  server.stop(true);
+});
+
 test("a chromium that exits does not leave a profile", async () => {
   const previous = process.env.CHROMIUM;
   process.env.CHROMIUM = "/bin/true";
