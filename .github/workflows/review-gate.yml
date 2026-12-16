@@ -14,7 +14,6 @@ permissions:
   checks: read
   contents: read
   pull-requests: read   # list the PR commits
-  issues: read          # read cubic's quota reply among the PR comments
 # A newer push to the same PR cancels the run that still polls the older commit.
 concurrency:
   group: review-gate-${{ github.event.pull_request.number }}
@@ -78,8 +77,9 @@ jobs:
           cu_out_of_quota() {
             local since n
             since=$(gh api "repos/$REPO/commits/$SHA" --jq '.commit.committer.date') || return 1
+            [[ "$since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]] || return 1
             n=$(gh api --paginate "repos/$REPO/issues/$PR/comments?since=$since&per_page=100" \
-                  --jq '[.[] | select(.user.login == "cubic-dev-ai[bot]" and (.body | test("monthly review limit")))] | length' \
+                  --jq "[.[] | select(.user.login == \"cubic-dev-ai[bot]\" and .created_at >= \"$since\" and (.body | test(\"monthly review limit\")))] | length" \
                   | awk '{ s += $1 } END { print s + 0 }') || return 1
             [ "$n" != 0 ]
           }
