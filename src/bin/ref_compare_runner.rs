@@ -1,4 +1,8 @@
 //! Run local numerical reference comparisons from command line arguments.
+//!
+//! The default output holds the fields the ROOT runner (`tools/ref_runner_cpp/main.cpp`)
+//! prints. `--include-extra-fields` also prints `points`, `contour` and `minos.nfcn`,
+//! which only the browser parity check compares; ROOT has no tolerance rule for them.
 
 use minuit2::{
     FCN, FCNGradient, MnContours, MnHesse, MnMigrad, MnMinimize, MnMinos, MnScan, MnSimplex,
@@ -49,6 +53,12 @@ fn parse_workload_arg() -> Option<String> {
     None
 }
 
+fn include_extra_fields() -> bool {
+    std::env::args()
+        .skip(1)
+        .any(|arg| arg == "--include-extra-fields")
+}
+
 fn vec_json(v: &[f64]) -> String {
     // Debug formatting preserves the exact f64 when the browser parity runner parses JSON.
     let items = v
@@ -73,7 +83,7 @@ fn points_json(points: &[(f64, f64)]) -> String {
     format!("[{rows}]")
 }
 
-fn to_json(result: &RunResult) -> String {
+fn to_json(result: &RunResult, include_extra: bool) -> String {
     let cov_json = result
         .covariance
         .as_ref()
@@ -81,31 +91,41 @@ fn to_json(result: &RunResult) -> String {
     let minos_json = result.minos.as_ref().map_or_else(
         || "null".to_string(),
         |m| {
+            let nfcn_json = if include_extra {
+                format!(",\"nfcn\":{}", m.nfcn)
+            } else {
+                String::new()
+            };
             format!(
-                "{{\"valid\":{},\"parameter\":{},\"lower\":{:?},\"upper\":{:?},\"nfcn\":{}}}",
+                "{{\"valid\":{},\"parameter\":{},\"lower\":{:?},\"upper\":{:?}{}}}",
                 if m.valid { "true" } else { "false" },
                 m.parameter,
                 m.lower,
                 m.upper,
-                m.nfcn
+                nfcn_json
             )
         },
     );
-    let scan_points_json = result
-        .points
-        .as_deref()
-        .map_or_else(|| "null".to_string(), points_json);
-    let contour_json = result.contour.as_ref().map_or_else(
-        || "null".to_string(),
-        |contour| {
-            format!(
-                "{{\"points\":{},\"xMinosValid\":{},\"yMinosValid\":{}}}",
-                points_json(&contour.points),
-                contour.x_minos_valid,
-                contour.y_minos_valid
-            )
-        },
-    );
+    let extra_json = if include_extra {
+        let scan_points_json = result
+            .points
+            .as_deref()
+            .map_or_else(|| "null".to_string(), points_json);
+        let contour_json = result.contour.as_ref().map_or_else(
+            || "null".to_string(),
+            |contour| {
+                format!(
+                    "{{\"points\":{},\"xMinosValid\":{},\"yMinosValid\":{}}}",
+                    points_json(&contour.points),
+                    contour.x_minos_valid,
+                    contour.y_minos_valid
+                )
+            },
+        );
+        format!(",\"points\":{scan_points_json},\"contour\":{contour_json}")
+    } else {
+        String::new()
+    };
 
     format!(
         concat!(
@@ -122,9 +142,8 @@ fn to_json(result: &RunResult) -> String {
             "\"has_covariance\":{},",
             "\"covariance\":{},",
             "\"has_minos\":{},",
-            "\"minos\":{},",
-            "\"points\":{},",
-            "\"contour\":{}",
+            "\"minos\":{}",
+            "{}",
             "}}"
         ),
         result.workload,
@@ -147,8 +166,7 @@ fn to_json(result: &RunResult) -> String {
             "false"
         },
         minos_json,
-        scan_points_json,
-        contour_json
+        extra_json
     )
 }
 
@@ -450,7 +468,9 @@ fn run_quadratic2_no_g2_migrad() -> RunResult {
 
 fn main() {
     let Some(workload) = parse_workload_arg() else {
-        eprintln!("usage: cargo run --bin ref_compare_runner -- --workload <id>");
+        eprintln!(
+            "usage: cargo run --bin ref_compare_runner -- --workload [--include-extra-fields] <id>"
+        );
         std::process::exit(2);
     };
 
@@ -476,5 +496,5 @@ fn main() {
         }
     };
 
-    println!("{}", to_json(&result));
+    println!("{}", to_json(&result, include_extra_fields()));
 }
