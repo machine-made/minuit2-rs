@@ -64,7 +64,8 @@ impl<'a> MnContours<'a> {
     /// Compute contour points for parameters `par_x` and `par_y`.
     ///
     /// Requests at least four points, beginning with the MINOS cardinal points.
-    /// Returns an empty vector if either axis has invalid MINOS errors.
+    /// Returns an empty vector if either axis has invalid MINOS errors or if a
+    /// refinement midpoint is more than `1e-15` below the fitted minimum.
     /// # Examples
     ///
     /// ```
@@ -191,6 +192,10 @@ impl<'a> MnContours<'a> {
                 continue;
             }
 
+            if self.midpoint_below_minimum(par_x, par_y, mid_x, mid_y) {
+                return (Vec::new(), profile_migrad_calls.get());
+            }
+
             let (new_x, new_y) = self.added_point(
                 par_x,
                 par_y,
@@ -248,6 +253,19 @@ impl<'a> MnContours<'a> {
             y_minos,
             nfcn: profile_migrad,
         }
+    }
+
+    /// Return true when this midpoint is below the fitted minimum.
+    fn midpoint_below_minimum(&self, par_x: usize, par_y: usize, mid_x: f64, mid_y: f64) -> bool {
+        let user_state = self.minimum.user_state();
+        let nparams = user_state.len();
+        let mut pars: Vec<f64> = (0..nparams)
+            .map(|i| user_state.parameter(i).value())
+            .collect();
+        pars[par_x] = mid_x;
+        pars[par_y] = mid_y;
+        let increment = self.fcn.value(&pars) - self.minimum.fval();
+        increment < -1e-15
     }
 
     /// Contour point near a gap midpoint, on the profiled contour.

@@ -2,7 +2,8 @@
 # Passes with a warning when CodeRabbit is only rate limited.
 # Passes with a warning when cubic's review quota is used up and CodeRabbit finished a
 # successful review of this commit (decision 0023). Any other CodeRabbit result then fails:
-# one bot must have reviewed the commit.
+# one bot must have reviewed the commit. On a merge-commit head cubic posts no quota check,
+# so the gate reads cubic's quota reply on the PR instead.
 # Reads check runs only. Check titles are matched as text: update them here
 # when a vendor renames one.
 name: review-gate
@@ -70,6 +71,18 @@ jobs:
             done
             return 1
           }
+          # True when cubic replied on this PR, after the head commit, that its monthly
+          # review limit is reached. On a merge commit cubic only reports
+          # "AI review not needed for merge commit", so its check never shows the quota.
+          cu_out_of_quota() {
+            local since n
+            since=$(gh api "repos/$REPO/commits/$SHA" --jq '.commit.committer.date') || return 1
+            [[ "$since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]] || return 1
+            n=$(gh api --paginate "repos/$REPO/issues/$PR/comments?since=$since&per_page=100" \
+                  --jq "[.[] | select(.user.login == \"cubic-dev-ai[bot]\" and .created_at >= \"$since\" and (.body | test(\"monthly review limit\")))] | length" \
+                  | awk '{ s += $1 } END { print s + 0 }') || return 1
+            [ "$n" != 0 ]
+          }
           cr=null; cu=null
           for i in $(seq 1 36); do                     # 36 polls, 30 s apart, the last at 17.5 min
             cr=$(latest 347564 CodeRabbit)             # CodeRabbit app, review check
@@ -82,6 +95,15 @@ jobs:
           cr_concl=$(jq -r '.conclusion // "none"' <<<"$cr")
           cu_title=$(jq -r 'if .status=="completed" then .title else "missing" end' <<<"$cu")
           cu_concl=$(jq -r '.conclusion // "none"' <<<"$cu")
+          # A merge-commit head while cubic is out of quota: decision 0023 applies.
+          # CodeRabbit must have finished a successful review of this exact commit.
+          if [ "$cu_title" = "AI review not needed for merge commit" ] && cu_out_of_quota; then
+            if [ "$cr_title" = "Finished" ] && [ "$cr_concl" = success ]; then
+              echo "::warning::cubic is out of review quota; CodeRabbit reviewed this merge commit."; exit 0
+            fi
+            # Otherwise an unchanged merge can still pass on its parent's reviews below.
+            echo "::notice::cubic is out of review quota and CodeRabbit did not review this merge commit: $cr_title ($cr_concl)."
+          fi
           # Accept an unchanged merge only with two real reviews on its parent.
           if [ "$CHECKOUT_OUTCOME" = success ] &&
              [ "$cu_title" = "AI review not needed for merge commit" ] &&
