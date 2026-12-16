@@ -893,8 +893,8 @@ The analytical workload without g2 now reports 2 calls, matching ROOT, because H
 same-harness, in-process timing protocol. The figure below uses 25 interleaved
 batches, with 41 timed solves per batch and 95% confidence intervals from
 resampling batch medians. Runs are pinned to one core. The Rust/C++ ratios are
-1.019 [1.015, 1.022] for NOAA CO2, 0.861 [0.860, 0.863] for NIST StRD,
-0.607 [0.601, 0.609] for USGS EQ, and 0.898 [0.895, 0.900] for CERN dimuon.
+1.0187 [1.0156, 1.0198] for NOAA CO2, 0.8620 [0.8617, 0.8625] for NIST StRD,
+0.5794 [0.5773, 0.5819] for USGS EQ, and 0.9009 [0.8997, 0.9022] for CERN dimuon.
 Both runners now perform the same fit sequence; their objective-call totals
 agree within 5%. The earlier NIST figure compared unequal work because C++
 omitted fits and Hesse steps. CO2 retains a 1.9% gap: its objective still

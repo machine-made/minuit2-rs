@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-14T18:41:54.651440+00:00",
+  "timestamp_utc": "2026-12-15T11:35:29.230604+00:00",
   "platform": "Linux-7.3.6-17-omarchy-x86_64-with-glibc2.44",
   "system": "Linux",
   "release": "7.3.6-17-omarchy",
@@ -18,9 +18,9 @@
     "intel_pstate_no_turbo": null
   },
   "loadavg": {
-    "1min": 1.7294921875,
-    "5min": 1.81005859375,
-    "15min": 1.9189453125
+    "1min": 1.28173828125,
+    "5min": 1.216796875,
+    "15min": 1.20068359375
   },
   "benchmark_config": {
     "repeats_per_batch": 41,
