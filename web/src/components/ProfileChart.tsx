@@ -42,9 +42,14 @@ export function ProfileChart({
 
   const best = param?.value ?? 0;
   const sigma = param?.hesse_fresh ?? null;
+  const profileValues = points.flatMap((point) =>
+    point.profile !== null && Number.isFinite(point.profile)
+      ? [point.profile]
+      : [],
+  );
   const yCeiling = Math.min(
     9.5,
-    Math.max(5.0, ...points.map((p) => Math.min(9.5, p.profile))),
+    Math.max(5.0, 0, ...profileValues.map((value) => Math.min(9.5, value))),
   );
   const scaleX = makeScale(false, xDomain, [margin.left, margin.left + plotW]);
   const scaleY = makeScale(
@@ -63,8 +68,19 @@ export function ProfileChart({
       )
       .join(" ");
 
-  const profilePath =
-    points.length > 1 ? toClippedPath(points.map((p) => [p.x, p.profile])) : "";
+  const profileSegments: string[] = [];
+  {
+    let current: Array<[number, number]> = [];
+    const flush = () => {
+      if (current.length > 1) profileSegments.push(toClippedPath(current));
+      current = [];
+    };
+    for (const point of points) {
+      if (point.profile === null || !Number.isFinite(point.profile)) flush();
+      else current.push([point.x, point.profile]);
+    }
+    flush();
+  }
   const slicePath =
     points.length > 1 ? toClippedPath(points.map((p) => [p.x, p.slice])) : "";
   const hessePath =
@@ -211,9 +227,14 @@ export function ProfileChart({
         {hessePath ? (
           <path d={hessePath} className="ellipse" fill="none" />
         ) : null}
-        {profilePath ? (
-          <path d={profilePath} className="contour-line" fill="none" />
-        ) : null}
+        {profileSegments.map((segment, index) => (
+          <path
+            key={`profile-${index}`}
+            d={segment}
+            className="contour-line"
+            fill="none"
+          />
+        ))}
 
         <circle cx={scaleX(best)} cy={scaleY(0)} r={4} className="centre-dot" />
 

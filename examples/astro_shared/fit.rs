@@ -20,6 +20,7 @@ struct ChiSquared {
     calls: Cell<usize>,
     fixed: Vec<bool>,
     trace: RefCell<Vec<Vec<f64>>>,
+    record_trace: bool,
 }
 
 impl FCN for ChiSquared {
@@ -29,9 +30,11 @@ impl FCN for ChiSquared {
             let residual = (datum.y - self.case.predict(parameters, datum)) / datum.sigma;
             sum + residual * residual
         });
-        let mut entry = vec![value];
-        entry.extend_from_slice(parameters);
-        self.trace.borrow_mut().push(entry);
+        if self.record_trace {
+            let mut entry = vec![value];
+            entry.extend_from_slice(parameters);
+            self.trace.borrow_mut().push(entry);
+        }
         if value.is_finite() { value } else { 1e30 }
     }
 }
@@ -198,39 +201,54 @@ pub struct FitResult {
 
 /// Run one case. `starts`, `fixed` and `strategy` override the defaults in
 /// `specs` when given; with `None` starts and flags and strategy 2 the
-/// result is the native reference fit.
+/// result is the native reference fit. `record_trace` keeps each evaluation
+/// for the browser. The native writer leaves it false.
 #[allow(clippy::too_many_lines)] // One straight-line fit pipeline: seed, MIGRAD, HESSE, MINOS, contour.
 pub fn compute(
     case: Case,
     starts: Option<&[f64]>,
     fixed: Option<&[bool]>,
     strategy: u32,
+    record_trace: bool,
 ) -> Result<FitResult, String> {
     let spec_list = specs(case);
+    if let Some(values) = starts
+        && values.len() != spec_list.len()
+    {
+        return Err(format!(
+            "{}: start vector length is {}, expected {}",
+            case.name(),
+            values.len(),
+            spec_list.len()
+        ));
+    }
+    if let Some(flags) = fixed
+        && flags.len() != spec_list.len()
+    {
+        return Err(format!(
+            "{}: fixed-flag length is {}, expected {}",
+            case.name(),
+            flags.len(),
+            spec_list.len()
+        ));
+    }
     let starts_used: Vec<f64> = spec_list
         .iter()
         .enumerate()
-        .map(|(index, spec)| {
-            starts
-                .and_then(|values| values.get(index).copied())
-                .unwrap_or(spec.start)
-        })
+        .map(|(index, spec)| starts.map_or(spec.start, |values| values[index]))
         .collect();
     let fixed_used: Vec<bool> = spec_list
         .iter()
         .enumerate()
-        .map(|(index, spec)| {
-            fixed
-                .and_then(|flags| flags.get(index).copied())
-                .unwrap_or(spec.konst)
-        })
+        .map(|(index, spec)| fixed.map_or(spec.konst, |flags| flags[index]))
         .collect();
     let fcn = ChiSquared {
         case,
         fixed: fixed_used.clone(),
-        data: case.data(),
+        data: case.data()?,
         calls: Cell::new(0),
         trace: RefCell::new(Vec::new()),
+        record_trace,
     };
     let minimum = builder(case, &starts_used, &fixed_used, strategy).minimize(&fcn);
     if !minimum.is_valid() {
@@ -344,7 +362,7 @@ pub fn compute(
 }
 
 pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
-    let result = compute(case, None, None, 2)?;
+    let result = compute(case, None, None, 2, false)?;
     let output = format!("examples/data/astro/{}/reference.json", case.name());
     fs::write(
         Path::new(&output),
@@ -383,25 +401,31 @@ pub fn profile_1d(
         return Err("n_points must be at least 5".to_string());
     }
     let spec = &spec_list[param_index];
+    if fixed[param_index] {
+        return Err(format!("parameter {} is fixed", spec.name));
+    }
     let eff_lo = spec.lower.map_or(lo, |bound| lo.max(bound + 1e-9));
     let eff_hi = spec.upper.map_or(hi, |bound| hi.min(bound - 1e-9));
     if !eff_lo.is_finite() || !eff_hi.is_finite() || eff_hi <= eff_lo {
         return Err(format!("invalid profile bounds [{eff_lo}, {eff_hi}]"));
     }
 
-    let data = case.data();
+    let data = case.data()?;
     let fcn = ChiSquared {
         case,
         fixed: fixed.to_vec(),
         data,
         calls: Cell::new(0),
         trace: RefCell::new(Vec::new()),
+        record_trace: false,
     };
     let chi2_min = fcn.value(values);
-    let has_other_free = spec_list
+    // `fixed` is the effective flag. A default-constant parameter is free
+    // when the caller clears that flag, the same rule as `add_migrad`.
+    let has_other_free = fixed
         .iter()
         .enumerate()
-        .any(|(i, s)| i != param_index && !s.konst && !fixed[i]);
+        .any(|(index, flag)| index != param_index && !flag);
 
     let count = u32::try_from(n_points.min(256)).unwrap_or(256);
     let mut grid = Vec::with_capacity(count as usize);
@@ -430,12 +454,12 @@ pub fn profile_1d(
                 .max_fcn(2_000)
                 .minimize(&fcn);
             if res.is_valid() {
-                (res.fval() - chi2_min).max(0.0)
+                Some((res.fval() - chi2_min).max(0.0))
             } else {
-                slice_dchi2
+                None
             }
         } else {
-            slice_dchi2
+            Some(slice_dchi2)
         };
         points.push(json!({
             "x": x,
@@ -479,9 +503,10 @@ pub fn contour_2d(
     let fcn = ChiSquared {
         case,
         fixed: fixed_used.clone(),
-        data: case.data(),
+        data: case.data()?,
         calls: Cell::new(0),
         trace: RefCell::new(Vec::new()),
+        record_trace: false,
     };
     let minimum = builder(case, values, &fixed_used, strategy).minimize(&fcn);
     if !minimum.is_valid() {
@@ -494,7 +519,9 @@ pub fn contour_2d(
     if !hesse.is_valid() {
         return Err(format!("{}: HESSE failed for contour", case.name()));
     }
-    let contour = MnContours::new(&fcn, &hesse).points(axis_x, axis_y, n_points.clamp(8, 32));
+    let contour = MnContours::new(&fcn, &hesse)
+        .with_strategy(strategy)
+        .points(axis_x, axis_y, n_points.clamp(8, 32));
     Ok(json!({
         "axis_x": axis_x,
         "axis_y": axis_y,
@@ -503,9 +530,30 @@ pub fn contour_2d(
 }
 
 /// Evaluate the physical model at arbitrary x coordinates for smooth plotting.
+///
+/// `instrument` is `datum.extra[0]`. Radial velocity uses `1` for the HIRES
+/// zero point and `0` for the reference instrument. Other cases ignore it.
+///
+/// # Errors
+///
+/// Returns an error when `values` does not match the case parameter count.
 #[allow(dead_code)] // Called by the browser engine.
-pub fn eval_curve(case: Case, values: &[f64], xs: &[f64]) -> Vec<f64> {
-    xs.iter()
+pub fn eval_curve(
+    case: Case,
+    values: &[f64],
+    xs: &[f64],
+    instrument: f64,
+) -> Result<Vec<f64>, String> {
+    let count = specs(case).len();
+    if values.len() != count {
+        return Err(format!(
+            "{}: parameter vector length is {}, expected {count}",
+            case.name(),
+            values.len()
+        ));
+    }
+    Ok(xs
+        .iter()
         .map(|&x| {
             case.predict(
                 values,
@@ -513,9 +561,78 @@ pub fn eval_curve(case: Case, values: &[f64], xs: &[f64]) -> Vec<f64> {
                     x,
                     y: 0.0,
                     sigma: 1.0,
-                    extra: [0.0, 0.0],
+                    extra: [instrument, 0.0],
                 },
             )
         })
-        .collect()
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Case, ChiSquared, compute, eval_curve, profile_1d};
+    use minuit2::FCN;
+    use std::cell::{Cell, RefCell};
+
+    #[test]
+    fn vendored_tables_parse() {
+        assert_eq!(Case::Blazar.data().unwrap().len(), 23);
+        assert_eq!(Case::Transit.data().unwrap().len(), 160);
+        assert_eq!(Case::Rotation.data().unwrap().len(), 12);
+        assert_eq!(Case::Supernova.data().unwrap().len(), 80);
+        assert_eq!(Case::RadialVelocity.data().unwrap().len(), 27);
+    }
+
+    #[test]
+    fn trace_records_only_when_requested() {
+        let fcn = ChiSquared {
+            case: Case::Blazar,
+            data: Case::Blazar.data().unwrap(),
+            calls: Cell::new(0),
+            fixed: vec![false; 4],
+            trace: RefCell::new(Vec::new()),
+            record_trace: false,
+        };
+        let parameters = [3.0, 2.2, 0.0, 0.0];
+        let _ = fcn.value(&parameters);
+        assert!(fcn.trace.borrow().is_empty());
+        let recording = ChiSquared {
+            record_trace: true,
+            trace: RefCell::new(Vec::new()),
+            ..fcn
+        };
+        let _ = recording.value(&parameters);
+        assert_eq!(recording.trace.borrow().len(), 1);
+    }
+
+    #[test]
+    fn hires_curve_differs_by_the_offset() {
+        let values = [4.23, 55.0, 0.0, 0.0, 0.0, 1.0, -7.9];
+        let apf = eval_curve(Case::RadialVelocity, &values, &[1_000.0], 0.0).unwrap();
+        let hires = eval_curve(Case::RadialVelocity, &values, &[1_000.0], 1.0).unwrap();
+        assert!((hires[0] - apf[0] - values[6]).abs() < 1e-12);
+    }
+
+    #[test]
+    fn short_vectors_fail_before_a_fit() {
+        let Err(message) = eval_curve(Case::Blazar, &[1.0], &[1.0], 0.0) else {
+            panic!("short curve vector was accepted");
+        };
+        assert!(message.contains("expected 4"));
+        let Err(message) = compute(Case::Blazar, Some(&[1.0]), None, 2, false) else {
+            panic!("short start vector was accepted");
+        };
+        assert!(message.contains("start vector"));
+        let Err(message) = compute(Case::Blazar, None, Some(&[true]), 2, false) else {
+            panic!("short fixed-flag vector was accepted");
+        };
+        assert!(message.contains("fixed-flag"));
+        let values = [4.23, 55.0, 0.0, 0.0, 0.0, 1.0, -7.9];
+        let fixed = [false, false, true, true, false, false, false];
+        let Err(message) = profile_1d(Case::RadialVelocity, &values, &fixed, 2, 0.01, 0.2, 5)
+        else {
+            panic!("fixed eccentricity was profiled");
+        };
+        assert!(message.contains("eccentricity is fixed"));
+    }
 }

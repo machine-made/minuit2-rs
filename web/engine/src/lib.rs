@@ -57,18 +57,11 @@ pub fn fit_case(
     fixed: Option<Uint8Array>,
     strategy: u32,
 ) -> Result<String, JsValue> {
-    let case = match name {
-        "blazar" => Case::Blazar,
-        "transit" => Case::Transit,
-        "rotation" => Case::Rotation,
-        "supernova" => Case::Supernova,
-        "radial_velocity" => Case::RadialVelocity,
-        other => return Err(JsValue::from_str(&format!("unknown case {other}"))),
-    };
+    let case = parse_case(name)?;
     let starts = starts.map(|values| values.to_vec());
     let fixed: Option<Vec<bool>> =
         fixed.map(|flags| flags.to_vec().iter().map(|flag| *flag != 0).collect());
-    let result = fit::compute(case, starts.as_deref(), fixed.as_deref(), strategy)
+    let result = fit::compute(case, starts.as_deref(), fixed.as_deref(), strategy, true)
         .map_err(|message| JsValue::from_str(&message))?;
     let mut value = result.reference;
     let stride = result.trace.len().div_ceil(600).max(1);
@@ -171,18 +164,25 @@ pub fn contour_pair(
 
 /// Evaluate the fitted Rust model across a dense grid of x coordinates.
 ///
+/// `instrument` is the radial-velocity flag in `datum.extra[0]`. Pass `1`
+/// for the HIRES zero point and `0` for the reference instrument. Other
+/// cases ignore it.
+///
 /// # Errors
 ///
-/// Returns a JavaScript error if the case name is unknown.
+/// Returns a JavaScript error if the case name is unknown or `values` has
+/// the wrong length.
 #[wasm_bindgen]
 pub fn model_curve(
     name: &str,
     values: &Float64Array,
     xs: &Float64Array,
+    instrument: f64,
 ) -> Result<Float64Array, JsValue> {
     let case = parse_case(name)?;
     let values_vec = values.to_vec();
     let xs_vec = xs.to_vec();
-    let ys = fit::eval_curve(case, &values_vec, &xs_vec);
+    let ys = fit::eval_curve(case, &values_vec, &xs_vec, instrument)
+        .map_err(|message| JsValue::from_str(&message))?;
     Ok(Float64Array::from(ys.as_slice()))
 }

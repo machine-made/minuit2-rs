@@ -54,6 +54,7 @@ interface CurveRequest {
   caseId: string;
   values: number[];
   xs: number[];
+  instrument: number;
 }
 
 type Request =
@@ -130,6 +131,7 @@ scope.onmessage = (event) => {
           request.caseId,
           new Float64Array(request.values),
           new Float64Array(request.xs),
+          request.instrument,
         );
         scope.postMessage({
           id: request.id,

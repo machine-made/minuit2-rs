@@ -31,7 +31,12 @@ impl Case {
         }
     }
 
-    pub fn data(self) -> Vec<Datum> {
+    /// Read the vendored table for this case.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a row is empty, short, or not numeric.
+    pub fn data(self) -> Result<Vec<Datum>, String> {
         let csv = match self {
             Self::Blazar => include_str!("../data/astro/blazar/data.csv"),
             Self::Transit => include_str!("../data/astro/transit/data.csv"),
@@ -39,24 +44,36 @@ impl Case {
             Self::Supernova => include_str!("../data/astro/supernova/data.csv"),
             Self::RadialVelocity => include_str!("../data/astro/radial_velocity/data.csv"),
         };
-        csv.lines()
-            .skip(1)
-            .map(|line| {
-                let values: Vec<f64> = line
-                    .split(',')
-                    .map(|field| field.parse().expect("validated vendored astronomy table"))
-                    .collect();
-                Datum {
-                    x: values[0],
-                    y: values[1],
-                    sigma: values[2],
-                    extra: [
-                        *values.get(3).unwrap_or(&0.0),
-                        *values.get(4).unwrap_or(&0.0),
-                    ],
-                }
-            })
-            .collect()
+        let mut rows = Vec::new();
+        for (offset, line) in csv.lines().skip(1).enumerate() {
+            if line.is_empty() {
+                continue;
+            }
+            let row = offset + 2;
+            let mut values = Vec::new();
+            for field in line.split(',') {
+                let value = field
+                    .parse::<f64>()
+                    .map_err(|_| format!("{} row {row} has a non-numeric field", self.name()))?;
+                values.push(value);
+            }
+            if values.len() < 3 {
+                return Err(format!("{} row {row} needs x, y and sigma", self.name()));
+            }
+            rows.push(Datum {
+                x: values[0],
+                y: values[1],
+                sigma: values[2],
+                extra: [
+                    values.get(3).copied().unwrap_or(0.0),
+                    values.get(4).copied().unwrap_or(0.0),
+                ],
+            });
+        }
+        if rows.is_empty() {
+            return Err(format!("{} table has no rows", self.name()));
+        }
+        Ok(rows)
     }
 
     pub fn predict(self, p: &[f64], datum: &Datum) -> f64 {

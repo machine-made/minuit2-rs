@@ -40,7 +40,7 @@ export interface FitResult {
 
 export interface ProfilePoint {
   x: number;
-  profile: number;
+  profile: number | null;
   slice: number;
 }
 

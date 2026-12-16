@@ -120,6 +120,9 @@ export function App() {
   const [curvePoints, setCurvePoints] = useState<[number, number][] | null>(
     null,
   );
+  const [hiresCurvePoints, setHiresCurvePoints] = useState<
+    [number, number][] | null
+  >(null);
   const [rvPhaseFolded, setRvPhaseFolded] = useState(true);
 
   const meta = caseMeta(caseId);
@@ -316,23 +319,41 @@ export function App() {
     }
     let cancelled = false;
     const values = result.parameters.map((p) => p.value);
+    const pairs = (ys: number[] | undefined): [number, number][] =>
+      xs.map((x, idx) => [x, ys?.[idx] ?? Number.NaN]);
     void callWorker({
       type: "curve",
       caseId: result.case,
       values,
       xs,
+      instrument: 0,
     })
       .then((reply) => {
         if (cancelled || !reply.ys) return;
-        const pairs: [number, number][] = xs.map((x, idx) => [
-          x,
-          reply.ys?.[idx] ?? Number.NaN,
-        ]);
-        setCurvePoints(pairs);
+        setCurvePoints(pairs(reply.ys));
       })
       .catch(() => {
         if (!cancelled) setCurvePoints(null);
       });
+    const wantHires = result.case === "radial_velocity" && !rvPhaseFolded;
+    if (!wantHires) {
+      setHiresCurvePoints(null);
+    } else {
+      void callWorker({
+        type: "curve",
+        caseId: result.case,
+        values,
+        xs,
+        instrument: 1,
+      })
+        .then((reply) => {
+          if (cancelled || !reply.ys) return;
+          setHiresCurvePoints(pairs(reply.ys));
+        })
+        .catch(() => {
+          if (!cancelled) setHiresCurvePoints(null);
+        });
+    }
     return () => {
       cancelled = true;
     };
@@ -696,6 +717,7 @@ export function App() {
                       result={result}
                       meta={meta}
                       curvePoints={curvePoints}
+                      hiresCurvePoints={hiresCurvePoints}
                       rvPhaseFolded={rvPhaseFolded}
                       onToggleRvPhase={setRvPhaseFolded}
                     />

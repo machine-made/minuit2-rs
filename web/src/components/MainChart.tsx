@@ -8,6 +8,7 @@ interface MainChartProps {
   result: FitResult;
   meta: CaseMeta;
   curvePoints: [number, number][] | null;
+  hiresCurvePoints: [number, number][] | null;
   rvPhaseFolded: boolean;
   onToggleRvPhase: (phaseFolded: boolean) => void;
 }
@@ -26,6 +27,7 @@ export function MainChart({
   result,
   meta,
   curvePoints,
+  hiresCurvePoints,
   rvPhaseFolded,
   onToggleRvPhase,
 }: MainChartProps) {
@@ -98,6 +100,11 @@ export function MainChart({
       if (Number.isFinite(pair[1])) yValues.push(pair[1]);
     }
   }
+  if (hiresCurvePoints && !rvPhaseFolded) {
+    for (const pair of hiresCurvePoints) {
+      if (Number.isFinite(pair[1])) yValues.push(pair[1]);
+    }
+  }
   if (rotationComponents) {
     for (const c of rotationComponents) {
       yValues.push(c.vGas, c.vDisk, c.vHalo);
@@ -147,6 +154,14 @@ export function MainChart({
       .join(" ");
 
   const modelPath = toLinePath(rawCurve);
+  const hiresPath =
+    isRv && !rvPhaseFolded && hiresCurvePoints && hiresCurvePoints.length > 1
+      ? toLinePath(
+          hiresCurvePoints
+            .filter((pair) => Number.isFinite(pair[1]))
+            .sort((a, b) => a[0] - b[0]),
+        )
+      : "";
 
   // Residuals scale
   const maxAbsRes = Math.max(
@@ -184,6 +199,12 @@ export function MainChart({
                 <span className="h-2 w-2 rotate-45 bg-amber-400" />
                 <span>HIRES {rvPhaseFolded ? "(−Δ offset)" : ""}</span>
               </span>
+              {!rvPhaseFolded ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-0.5 w-4 border-t border-dashed border-amber-400" />
+                  <span>HIRES model</span>
+                </span>
+              ) : null}
             </>
           ) : (
             <span className="inline-flex items-center gap-1.5">
@@ -326,6 +347,15 @@ export function MainChart({
         })}
 
         <path d={modelPath} className="model-line" fill="none" />
+        {hiresPath ? (
+          <path
+            d={hiresPath}
+            fill="none"
+            stroke="#fbbf24"
+            strokeWidth={1.6}
+            strokeDasharray="5 4"
+          />
+        ) : null}
 
         {points.map((p) => {
           const cx = scaleX(p.x);
