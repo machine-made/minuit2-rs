@@ -10,6 +10,7 @@
 
 - Fixed Migrad and Hesse now include the second derivative of the bound transformation in analytical curvature, as ROOT does since 6.40.04. For parameters with limits this differs from the ROOT 6.36.08 reference, which lacks the term. A supplied Hessian at a parameter limit can now guide Migrad to an interior minimum. Covariances and call counts of fits with limits and analytical derivatives can change. By Christoph Deil (@cdeil), #53
 - Changed `MnMigrad::minimize_grad` now rejects a function that declares `GradientParameterSpace::Internal`. It returns an invalid minimum with the starting values, an `fval` of `NaN` and zero calls. Earlier releases applied the bound transformation to such gradients twice, so fits with limits used wrong gradients. Supply derivatives in external coordinates, or call `MnMigrad::minimize` for numerical gradients. ROOT accepts internal gradients; this crate does not. By Christoph Deil (@cdeil), #54
+- Fixed MINOS backs off toward the fitted minimum when its initial trials overshoot the target on a steep unbounded profile.
 
 ## 0.6.1
 
