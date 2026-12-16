@@ -140,7 +140,8 @@ def main() -> None:
         raise SystemExit(f'Expected 15 workloads, got {sorted(actual)}')
     runner = TARGET / 'release/ref_compare_runner'
     natives = {
-        name: json.loads(subprocess.check_output([runner, '--workload', name], text=True))
+        name: json.loads(subprocess.check_output(
+            [runner, '--workload', name, '--include-extra-fields'], text=True))
         for name in NAMES
     }
     counts: Counts = {'numbers': 0, 'negative_zero': 0}
