@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import reduce
+from scripts.astro import reduce
 
 
 class TransitReductionTest(unittest.TestCase):
