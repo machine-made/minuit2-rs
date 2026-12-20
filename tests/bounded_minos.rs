@@ -172,3 +172,23 @@ fn minos_finds_a_crossing_inside_a_limit_when_the_bound_step_overshoots() {
     assert!(!lower.at_limit());
     assert!((-0.95 - 1.15 * lower.value() + 0.8).abs() < 1e-3);
 }
+
+#[test]
+fn minos_brackets_a_steep_profile_inside_the_limits() {
+    // At the minimum both initial trials on the left overshoot the unit level.
+    let f = |p: &[f64]| {
+        assert!((-2.0..=0.25).contains(&p[0]));
+        (2.0 * (-0.5 * p[0]).exp_m1()).powi(2) + p[1].powi(2)
+    };
+    let minimum = MnMigrad::new()
+        .add_limited("x", 0.0, 1.0, -2.0, 0.25)
+        .add("y", 0.0, 1.0)
+        .minimize(&f);
+    assert!(minimum.is_valid());
+    let error = MnMinos::new(&f, &minimum).minos(0);
+    assert!(error.is_valid());
+    assert!(!error.at_lower_limit());
+    assert!(error.at_upper_limit());
+    assert!((error.min() + error.lower_error() + 2.0 * 1.5_f64.ln()).abs() < 0.001);
+    assert!((error.min() + error.upper_error() - 0.25).abs() < 1e-10);
+}

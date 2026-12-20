@@ -154,50 +154,24 @@ pub fn find_crossing(
     let mut a_right = a1;
 
     // On a steep profile both trials can overshoot by more than the crossing
-    // tolerance. Bracket against the minimum for unbounded parameters. A
-    // limit can shift the midpoint away from the original error step.
+    // tolerance. Bracket against the minimum on the same scan line.
     let level = fmin + up;
     let a_min = (p.value() - pmid) / pdir;
-    if !p.has_lower_limit()
-        && !p.has_upper_limit()
-        && f0 - level > tlf
-        && f1 - level > tlf
-        && a_min.is_finite()
-        && a_min < a1
-    {
+    if f0 - level > tlf && f1 - level > tlf && a_min.is_finite() && a_min < a1 {
         let mut inner = (a_min, -up);
         let mut outer = (a1, f1 - level);
         for _ in 0..30 {
-            let remaining = maxcalls.saturating_sub(nfcn_total);
-            if remaining == 0 {
-                return MnCross::call_limit_reached(nfcn_total);
-            }
             let fraction = -inner.1 / (outer.1 - inner.1);
             let a = if (0.2..=0.8).contains(&fraction) {
                 inner.0 + fraction * (outer.0 - inner.0)
             } else {
                 inner.0.midpoint(outer.0)
             };
-            let mgr = run_migrad_fixed(
-                fcn,
-                minimum,
-                par,
-                pmid + a * pdir,
-                &mgr_strategy,
-                mgr_tlr,
-                remaining,
-            );
-            nfcn_total += mgr.nfcn();
-            if mgr.reached_call_limit() {
-                return MnCross::call_limit_reached(nfcn_total);
-            }
-            if !mgr.is_valid() || !mgr.fval().is_finite() {
-                return MnCross::invalid(nfcn_total);
-            }
-            if is_new_minimum(mgr.fval(), fmin, tlf) {
-                return MnCross::new_minimum_found(mgr.user_state().clone(), nfcn_total);
-            }
-
+            let (a, mgr, calls) = match fit(a) {
+                Continue(trial) => trial,
+                Break(crossing) => return crossing,
+            };
+            nfcn_total = calls;
             let delta = mgr.fval() - level;
             if delta.abs() < 0.1 * tlf {
                 return MnCross::valid(a, mgr.user_state().clone(), nfcn_total);
