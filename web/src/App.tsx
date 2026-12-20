@@ -42,8 +42,8 @@ function buildDenseXs(
 ): number[] | null {
   if (caseId === "rotation") return null;
   if (caseId === "radial_velocity") {
+    const period = result.parameters[0]?.value ?? 4.23;
     if (rvPhaseFolded) {
-      const period = result.parameters[0]?.value ?? 4.23;
       const count = 180;
       return Array.from(
         { length: count },
