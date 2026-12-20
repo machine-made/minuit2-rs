@@ -2,12 +2,16 @@
 
 ## Unreleased
 
+## 0.7.1
+
 - Added A browser package, `minuit2-wasm`, with synchronous JavaScript cost functions, Migrad, Simplex, Minimize, Hesse, MINOS, contours and scans. Results are bit-identical to native Rust on the 15 reference workloads. It is built locally and is not published to npm
 - Added Five native astronomy fit examples for a gamma-ray spectrum, an exoplanet transit, a rotation curve, a supernova Hubble diagram and a radial-velocity orbit. Each example fits a licensed reduced table and writes reference values, fresh-seed Hesse errors, MINOS errors and contour points. An independent check script compares all five fits against iminuit
 - Changed The crate forbids unsafe code, and CI runs cargo-mutants, cargo-fuzz and cargo-semver-checks. Mutation testing shards the library across eight jobs. These quality checks do not change runtime behavior
 - Fixed The square-root transforms preserve small positive distances to one-sided limits. For example, Migrad now evaluates a start of `7.5e-13` at the supplied value for a lower limit of zero. By Christoph Deil (@cdeil), #58
 - Fixed Hesse now reports the nonlinear transform of the internal error for parameters with limits, as ROOT does. The previous linearised errors were off by up to 25 percent in the regression cases
 - Fixed Contour points now lie on the profiled level above the minimum. The four cardinal points use the profiled values from the MINOS crossings, added points are scaled along their ray with the other parameters minimised, and every generated point stays inside the fit limits of each axis. Contours of objectives with correlated parameters, or with a minimum far from zero, were off that level before
+- Fixed MINOS backs off toward the fitted minimum when its initial trials overshoot the target on a steep unbounded profile. By Christoph Deil (@cdeil), #60
+- Fixed `MnContours::points` scales each refinement midpoint from its objective increase above the minimum. Earlier releases used the absolute objective value, so contour points moved off the contour when the objective had a constant offset. The scaling is exact for a quadratic objective only. Points now come back empty when a refinement midpoint lies below the fitted minimum. By Christoph Deil (@cdeil), #61
 
 ## 0.7.0
 
