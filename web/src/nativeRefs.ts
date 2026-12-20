@@ -102,7 +102,12 @@ export function compareWithNative(result: FitResult): ParityComparison | null {
     const ulp = ulpDiff(actual.value, expected.value);
     if (ulp > maxUlp) maxUlp = ulp;
 
-    if (!(rel <= 1e-6 || (expected.hesse_fresh !== null && expected.hesse_fresh > 0 && sigmaDiff <= 0.01))) {
+    if (!(
+      rel <= 1e-6 ||
+      (expected.hesse_fresh !== null &&
+        expected.hesse_fresh > 0 &&
+        sigmaDiff <= 0.01)
+    )) {
       withinTolerance = false;
     }
 

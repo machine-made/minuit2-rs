@@ -434,13 +434,22 @@ export function App() {
         nPoints: 14,
       })
         .then((reply) => {
-          if (contourToken === contourTokenRef.current && fitToken === fitTokenRef.current && reply.contour) setContourOverride(reply.contour);
+          if (
+            contourToken === contourTokenRef.current &&
+            fitToken === fitTokenRef.current &&
+            reply.contour
+          )
+            setContourOverride(reply.contour);
         })
         .catch(() => {
           // keep fallback
         })
         .finally(() => {
-          if (contourToken === contourTokenRef.current && fitToken === fitTokenRef.current) setContourLoading(false);
+          if (
+            contourToken === contourTokenRef.current &&
+            fitToken === fitTokenRef.current
+          )
+            setContourLoading(false);
         });
     },
     [result, strategy, callWorker],

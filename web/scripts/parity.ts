@@ -199,7 +199,13 @@ function judgeCase(
     if (sigmaDiff > maxSigmaDiff) maxSigmaDiff = sigmaDiff;
     const ulp = ulpDiff(value, expected.value);
     if (ulp > maxUlp) maxUlp = ulp;
-    if (!(rel <= 1e-6 || (expected.hesse_fresh !== null && expected.hesse_fresh > 0 && sigmaDiff <= 0.01))) caseOk = false;
+    if (!(
+      rel <= 1e-6 ||
+      (expected.hesse_fresh !== null &&
+        expected.hesse_fresh > 0 &&
+        sigmaDiff <= 0.01)
+    ))
+      caseOk = false;
     if (expected.hesse_fresh === null) return;
     const actualErr = entry.hesse_fresh?.[index] ?? null;
     if (actualErr === null) {
