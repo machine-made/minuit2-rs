@@ -42,7 +42,7 @@
   "data_points": 23,
   "edm": 6.509416623297232e-13,
   "nfcn_migrad_hesse": 227,
-  "nfcn_total": 3286,
+  "nfcn_total": 3290,
   "parameters": [
     {
       "hesse_fresh": 0.15941879877820453,
