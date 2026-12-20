@@ -21,6 +21,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "examples/data/astro"
+WASP18_PERIOD_DAYS = 0.941452
 SOURCES = {
     "3C454.3_data_seds.npy": (
         "https://zenodo.org/api/records/7573123/files/3C454.3_data_seds.npy/content",
@@ -100,7 +101,8 @@ def transit(data: bytes) -> None:
         flux = point["LC_DETREND"]
         if flux is None or not math.isfinite(flux):
             continue
-        phase = ((point["PHASE"] + 0.5) % 1.0) - 0.5
+        phase_cycles = point["PHASE"] / WASP18_PERIOD_DAYS
+        phase = ((phase_cycles + 0.5) % 1.0) - 0.5
         if abs(phase) > 0.09:
             continue
         index = min(159, int((phase + 0.09) / 0.18 * 160))

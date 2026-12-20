@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { animate } from "motion/mini";
 import { CASES, caseMeta } from "./cases.ts";
+import { radialVelocityTimeXs } from "./curveSampling.ts";
 import { CodeDrawer } from "./components/CodeDrawer.tsx";
 import { ContourChart } from "./components/ContourChart.tsx";
 import { CorrelationMatrix } from "./components/CorrelationMatrix.tsx";
@@ -50,13 +51,7 @@ function buildDenseXs(
       );
     }
     const xs = result.data.map((r) => r[0] ?? 0);
-    const minX = Math.min(...xs);
-    const maxX = Math.max(...xs);
-    const count = 240;
-    return Array.from(
-      { length: count },
-      (_, idx) => minX + (idx / (count - 1)) * (maxX - minX),
-    );
+    return radialVelocityTimeXs(xs, period);
   }
   const xs = result.data
     .map((r) => r[0] ?? 0)
@@ -90,6 +85,7 @@ export function App() {
   >(new Map());
   const nextIdRef = useRef(1);
   const fitTokenRef = useRef(0);
+  const contourTokenRef = useRef(0);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const prevCaseRef = useRef<string | null>(null);
   const defaultControlsRef = useRef<Record<string, Controls>>({});
@@ -362,6 +358,7 @@ export function App() {
   // Live 1D likelihood profile scan in Rust/WASM
   useEffect(() => {
     if (result === null) return;
+    setProfile(null);
     const param = result.parameters[selectedParam];
     const spec = result.specs[selectedParam];
     if (!param || !spec || spec.fixed) {
@@ -413,7 +410,10 @@ export function App() {
 
   const handleSelectContourAxes = useCallback(
     (axisX: number, axisY: number) => {
+      const contourToken = ++contourTokenRef.current;
+      const fitToken = fitTokenRef.current;
       setContourAxes([axisX, axisY]);
+      setContourOverride(null);
       if (!result) return;
       if (
         axisX === result.contour_axes[0] &&
@@ -434,12 +434,14 @@ export function App() {
         nPoints: 14,
       })
         .then((reply) => {
-          if (reply.contour) setContourOverride(reply.contour);
+          if (contourToken === contourTokenRef.current && fitToken === fitTokenRef.current && reply.contour) setContourOverride(reply.contour);
         })
         .catch(() => {
           // keep fallback
         })
-        .finally(() => setContourLoading(false));
+        .finally(() => {
+          if (contourToken === contourTokenRef.current && fitToken === fitTokenRef.current) setContourLoading(false);
+        });
     },
     [result, strategy, callWorker],
   );
