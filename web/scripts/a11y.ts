@@ -542,8 +542,12 @@ try {
     await page.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `(() => {
         const send = Worker.prototype.postMessage;
+        window.__workerMessages = [];
         Worker.prototype.postMessage = function(message, ...args) {
+          window.__workerMessages.push(message?.type);
           if (message?.type === "contour") {
+            setTimeout(() => send.call(this, message, ...args), 1000);
+          } else if (message?.type === "fit") {
             setTimeout(() => send.call(this, message, ...args), 1000);
           } else {
             send.call(this, message, ...args);
@@ -617,6 +621,34 @@ try {
       });
     } else {
       console.log("PASS refit clears contour loading state");
+    }
+    await page.evaluate("window.__workerMessages = []");
+    await page.evaluate("document.querySelector('[role=\"switch\"]')?.click()");
+    await Bun.sleep(80);
+    const axisDuringFit = await page.evaluate(`(() => {
+      const x = document.querySelector('[aria-label="Contour X parameter"]');
+      const y = document.querySelector('[aria-label="Contour Y parameter"]');
+      const alternative = Array.from(x.options).find(option => option.value !== x.value && option.value !== y.value);
+      x.value = alternative.value;
+      x.dispatchEvent(new Event('change', { bubbles: true }));
+      return window.__workerMessages;
+    })()`);
+    await Bun.sleep(80);
+    const requestsDuringFit = await page.evaluate("window.__workerMessages");
+    if (
+      !Array.isArray(requestsDuringFit) ||
+      requestsDuringFit.filter((kind) => kind === "fit").length !== 1 ||
+      requestsDuringFit.includes("contour")
+    ) {
+      failures += 1;
+      console.error("FAIL contour axis during fit used stale values", {
+        axisDuringFit,
+        requestsDuringFit,
+      });
+    } else {
+      console.log(
+        "PASS contour axis during fit sends no stale contour request",
+      );
     }
   } finally {
     await page.close();

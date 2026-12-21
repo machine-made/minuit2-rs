@@ -85,6 +85,7 @@ export function App() {
   >(new Map());
   const nextIdRef = useRef(1);
   const fitTokenRef = useRef(0);
+  const fitPendingRef = useRef(false);
   const contourTokenRef = useRef(0);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const prevCaseRef = useRef<string | null>(null);
@@ -166,6 +167,7 @@ export function App() {
       fitStrategy: number,
     ) => {
       const token = ++fitTokenRef.current;
+      fitPendingRef.current = true;
       setStatus("fitting");
       setContourLoading(false);
       setProfile(null);
@@ -180,6 +182,7 @@ export function App() {
           strategy: fitStrategy,
         });
         if (token !== fitTokenRef.current) return null;
+        fitPendingRef.current = false;
         const fitted = reply.result;
         if (!fitted) throw new Error("missing fit result");
 
@@ -228,6 +231,7 @@ export function App() {
         return fitted;
       } catch (error) {
         if (token !== fitTokenRef.current) return null;
+        fitPendingRef.current = false;
         setStatus("error");
         setErrorText(error instanceof Error ? error.message : String(error));
         return null;
@@ -416,6 +420,7 @@ export function App() {
       setContourAxes([axisX, axisY]);
       setContourOverride(null);
       setContourLoading(false);
+      if (fitPendingRef.current) return;
       if (!result) return;
       if (
         axisX === result.contour_axes[0] &&
