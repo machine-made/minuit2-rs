@@ -167,6 +167,7 @@ export function App() {
     ) => {
       const token = ++fitTokenRef.current;
       setStatus("fitting");
+      setContourLoading(false);
       setProfile(null);
       setContourOverride(null);
       setCurvePoints(null);
@@ -414,6 +415,7 @@ export function App() {
       const fitToken = fitTokenRef.current;
       setContourAxes([axisX, axisY]);
       setContourOverride(null);
+      setContourLoading(false);
       if (!result) return;
       if (
         axisX === result.contour_axes[0] &&

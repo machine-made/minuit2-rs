@@ -537,6 +537,87 @@ try {
     } else {
       console.log("PASS keyboard switch Space -> live refit + custom badge");
     }
+
+    // A superseded contour request must not leave the loading label visible.
+    await page.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        const send = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function(message, ...args) {
+          if (message?.type === "contour") {
+            setTimeout(() => send.call(this, message, ...args), 1000);
+          } else {
+            send.call(this, message, ...args);
+          }
+        };
+      })()`,
+    });
+    await page.send("Page.navigate", {
+      url: `http://127.0.0.1:${port}/?case=transit&anim=0`,
+    });
+    await waitFitReady(page, "contour loading transit");
+    const contourChanged = await page.evaluate(`(() => {
+      const x = document.querySelector('[aria-label="Contour X parameter"]');
+      const y = document.querySelector('[aria-label="Contour Y parameter"]');
+      if (!(x instanceof HTMLSelectElement) || !(y instanceof HTMLSelectElement)) return false;
+      const alternative = Array.from(x.options).find(option => option.value !== x.value && option.value !== y.value);
+      if (!alternative) return false;
+      window.__defaultContourX = x.value;
+      x.value = alternative.value;
+      x.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`);
+    await Bun.sleep(80);
+    const contourWasUpdating = await page.evaluate(
+      "document.body.innerText.includes('updating…')",
+    );
+    await page.evaluate(`(() => {
+      const x = document.querySelector('[aria-label="Contour X parameter"]');
+      x.value = window.__defaultContourX;
+      x.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await Bun.sleep(1500);
+    const contourUpdating = await page.evaluate(
+      "document.body.innerText.includes('updating…')",
+    );
+    if (
+      contourChanged !== true ||
+      contourWasUpdating !== true ||
+      contourUpdating !== false
+    ) {
+      failures += 1;
+      console.error("FAIL superseded contour loading state", {
+        contourChanged,
+        contourWasUpdating,
+        contourUpdating,
+      });
+    } else {
+      console.log("PASS superseded contour clears loading state");
+    }
+    await page.evaluate(`(() => {
+      const x = document.querySelector('[aria-label="Contour X parameter"]');
+      const y = document.querySelector('[aria-label="Contour Y parameter"]');
+      const alternative = Array.from(x.options).find(option => option.value !== x.value && option.value !== y.value);
+      x.value = alternative.value;
+      x.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await Bun.sleep(80);
+    const fitContourWasUpdating = await page.evaluate(
+      "document.body.innerText.includes('updating…')",
+    );
+    await page.evaluate("document.querySelector('[role=\"switch\"]')?.click()");
+    await Bun.sleep(1500);
+    const fitContourUpdating = await page.evaluate(
+      "document.body.innerText.includes('updating…')",
+    );
+    if (fitContourWasUpdating !== true || fitContourUpdating !== false) {
+      failures += 1;
+      console.error("FAIL refit clears contour loading state", {
+        fitContourWasUpdating,
+        fitContourUpdating,
+      });
+    } else {
+      console.log("PASS refit clears contour loading state");
+    }
   } finally {
     await page.close();
   }
