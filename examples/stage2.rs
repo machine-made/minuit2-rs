@@ -1,7 +1,11 @@
-//! Stage-2 benchmark executable. Run only under an exclusive LocalQ allocation.
+//! Stage-2 benchmark executable. Run only under an exclusive `LocalQ` allocation.
 use minuit2::{FCN, FCNGradient, MnMigrad};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
+
+fn index_float(i: usize) -> f64 {
+    f64::from(u32::try_from(i).expect("benchmark dimensions fit in u32"))
+}
 
 struct Problem {
     kind: &'static str,
@@ -28,7 +32,7 @@ impl Problem {
                 .iter()
                 .enumerate()
                 .map(|(i, x)| {
-                    let scale = 1e4_f64.powf(i as f64 / (self.n - 1) as f64);
+                    let scale = 1e4_f64.powf(index_float(i) / index_float(self.n - 1));
                     scale * (x - 1.0).powi(2)
                 })
                 .sum(),
@@ -36,7 +40,7 @@ impl Problem {
                 .iter()
                 .enumerate()
                 .map(|(i, x)| {
-                    let target = 0.25 + 0.5 * i as f64 / self.n as f64;
+                    let target = 0.25 + 0.5 * index_float(i) / index_float(self.n);
                     [-0.5, 0.0, 0.5]
                         .iter()
                         .map(|offset| {
@@ -73,13 +77,15 @@ impl FCNGradient for Problem {
             "quadratic" => p
                 .iter()
                 .enumerate()
-                .map(|(i, x)| 2.0 * 1e4_f64.powf(i as f64 / (self.n - 1) as f64) * (x - 1.0))
+                .map(|(i, x)| {
+                    2.0 * 1e4_f64.powf(index_float(i) / index_float(self.n - 1)) * (x - 1.0)
+                })
                 .collect(),
             "gaussian" => p
                 .iter()
                 .enumerate()
                 .map(|(i, x)| {
-                    let target = 0.25 + 0.5 * i as f64 / self.n as f64;
+                    let target = 0.25 + 0.5 * index_float(i) / index_float(self.n);
                     [-0.5, 0.0, 0.5]
                         .iter()
                         .map(|offset| {
