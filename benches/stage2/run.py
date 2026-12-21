@@ -40,7 +40,38 @@ def flatten(c):
     return [x for row in c for x in row]
 
 
+def write_table(result):
+    rows = result["rows"]
+    parallel = result["parallel"]
+    lines = ["| Problem | n | Mode | Side | nfcn | ngrad | wall ms min/median/max | IQR ms | Δparams | Δcov |",
+             "|---|---:|---|---|---:|---:|---:|---:|---:|---:|"]
+    for r in rows:
+        t = r["wall_ns"]
+        lines.append(f"| {r['problem']} | {r['n']} | {r['mode']} | {r['side']} | {r['nfcn']['median']:g} | {r['ngrad']['median']:g} | {t['min']/1e6:.3f}/{t['median']/1e6:.3f}/{t['max']/1e6:.3f} | {t['iqr']/1e6:.3f} | {r['parameter_distance_from_cpp']:.3g} | {r['covariance_distance_from_cpp'] if r['covariance_distance_from_cpp'] is not None else 'n/a'} |")
+    lines += ["", "| Parallel workers | Fits/s min | Median | Max |", "|---:|---:|---:|---:|"]
+    for p in parallel:
+        t = p["fits_per_second"]
+        lines.append(f"| {p['workers']} | {t['min']:.2f} | {t['median']:.2f} | {t['max']:.2f} |")
+    lines += ["", "| Problem | n | Side | Analytic nfcn saved | Analytic time saved (median ms) |",
+              "|---|---:|---|---:|---:|"]
+    by_key = {(r["problem"], r["n"], r["mode"], r["side"]): r for r in rows}
+    for problem in PROBLEMS:
+        for n in SIZES:
+            for side in ("cpp", "rust"):
+                numeric = by_key[problem, n, "numeric", side]
+                analytic = by_key[problem, n, "analytic", side]
+                saved_calls = numeric["nfcn"]["median"] - analytic["nfcn"]["median"]
+                saved_ms = (numeric["wall_ns"]["median"] - analytic["wall_ns"]["median"]) / 1e6
+                lines.append(f"| {problem} | {n} | {side} | {saved_calls:g} | {saved_ms:.3f} |")
+    lines += ["", "Accuracy uses Euclidean distance for parameters and Frobenius distance for covariance."
+              " Invalid fits and missing covariance are recorded in results.json; see README.md for the measured gaps."]
+    (HERE / "table.md").write_text("\n".join(lines) + "\n")
+
+
 def main():
+    if sys.argv[1:] == ["--render-only"]:
+        write_table(json.loads((HERE / "results.json").read_text()))
+        return
     if os.environ.get("SLURM_JOB_PARTITION") != "LocalQ" or not os.environ.get("SLURM_JOB_ID"):
         sys.exit("Timing requires an exclusive Slurm LocalQ allocation")
     rust = ROOT / "target/release/examples/stage2"
@@ -91,16 +122,7 @@ def main():
                          "fits_per_second": summary([32e9/x["ns"] for x in samples])})
     result = {"provenance": provenance, "rows": rows, "parallel": parallel}
     (HERE / "results.json").write_text(json.dumps(result, indent=2, allow_nan=False)+"\n")
-    lines = ["| Problem | n | Mode | Side | nfcn | ngrad | wall ms min/median/max | IQR ms | Δparams | Δcov |",
-             "|---|---:|---|---|---:|---:|---:|---:|---:|---:|"]
-    for r in rows:
-        t=r["wall_ns"]
-        lines.append(f"| {r['problem']} | {r['n']} | {r['mode']} | {r['side']} | {r['nfcn']['median']:g} | {r['ngrad']['median']:g} | {t['min']/1e6:.3f}/{t['median']/1e6:.3f}/{t['max']/1e6:.3f} | {t['iqr']/1e6:.3f} | {r['parameter_distance_from_cpp']:.3g} | {r['covariance_distance_from_cpp'] if r['covariance_distance_from_cpp'] is not None else 'n/a'} |")
-    lines += ["", "| Parallel workers | Fits/s min | Median | Max |", "|---:|---:|---:|---:|"]
-    for p in parallel:
-        t=p["fits_per_second"]
-        lines.append(f"| {p['workers']} | {t['min']:.2f} | {t['median']:.2f} | {t['max']:.2f} |")
-    (HERE / "table.md").write_text("\n".join(lines)+"\n")
+    write_table(result)
 
 
 if __name__ == "__main__":
