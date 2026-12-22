@@ -108,6 +108,7 @@ def transit(data: bytes) -> None:
         index = min(159, int((phase + 0.09) / 0.18 * 160))
         bins[index].append((phase, flux))
     rows = []
+    sample_rows = []
     for bin_points in bins:
         if len(bin_points) < 5:
             continue
@@ -115,7 +116,11 @@ def transit(data: bytes) -> None:
         flux = sum(f for _, f in bin_points) / len(bin_points)
         scatter = sum((f - flux) ** 2 for _, f in bin_points) / (len(bin_points) - 1)
         rows.append((phase, flux, max(2e-5, math.sqrt(scatter / len(bin_points)))))
+        sample_rows.append(tuple(p for p, _ in bin_points))
     write("transit", ("phase", "delta_flux", "sigma"), rows)
+    with (ROOT / "transit/samples.csv").open("w", newline="") as output:
+        writer = csv.writer(output, lineterminator="\n")
+        writer.writerows(sample_rows)
 
 
 def rotation(data: bytes) -> None:

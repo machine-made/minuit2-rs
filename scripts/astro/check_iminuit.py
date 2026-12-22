@@ -35,23 +35,203 @@ def blazar(p: Sequence[float], row: Sequence[float]) -> float:
     return p[0] * math.exp(-p[1] * le - p[2] * le * le - p[3] * energy)
 
 
+# WASP-18 b transit: same model as examples/astro_shared/mod.rs.
+# Quadratic limb darkening u1=0.2192, u2=0.3127 (Shporer et al. 2019 Sec. 3.1).
+# Eccentric orbit e=0.0091, omega=269 deg. Phase curve Eq. 2-4; the transit
+# dims the star term only. Each bin averages the 120 s exposures of its
+# original cadences. The exposure samples run from -T/2 to T/2, as batman
+# does. Occulted light uses a 512-point cubic table of the 32-node
+# Gauss-Legendre disc integral.
+_TRANSIT_U1 = 0.2192
+_TRANSIT_U2 = 0.3127
+_TRANSIT_E = 0.0091
+_TRANSIT_W = 269.0 * math.pi / 180.0
+_TRANSIT_PERIOD_DAYS = 0.9414526
+_EXPOSURE_SAMPLES = 3
+_OCCULT_TABLE = 512
+_PHASE_NORM = 1.0 + 1e-6 * (341.0 - 174.4)
+_GL_NODES = (
+    -9.97263861849481570e-01, -9.85611511545268382e-01, -9.64762255587506390e-01,
+    -9.34906075937739667e-01, -8.96321155766052091e-01, -8.49367613732569970e-01,
+    -7.94483795967942386e-01, -7.32182118740289711e-01, -6.63044266930215231e-01,
+    -5.87715757240762304e-01, -5.06899908932229359e-01, -4.21351276130635333e-01,
+    -3.31868602282127667e-01, -2.39287362252137065e-01, -1.44471961582796488e-01,
+    -4.83076656877383243e-02, 4.83076656877383243e-02, 1.44471961582796488e-01,
+    2.39287362252137065e-01, 3.31868602282127667e-01, 4.21351276130635333e-01,
+    5.06899908932229359e-01, 5.87715757240762304e-01, 6.63044266930215231e-01,
+    7.32182118740289711e-01, 7.94483795967942386e-01, 8.49367613732569970e-01,
+    8.96321155766052091e-01, 9.34906075937739667e-01, 9.64762255587506390e-01,
+    9.85611511545268382e-01, 9.97263861849481570e-01,
+)
+_GL_WEIGHTS = (
+    7.01861000947050576e-03, 1.62743947309057432e-02, 2.53920653092620241e-02,
+    3.42738629130217645e-02, 4.28358980222268357e-02, 5.09980592623760914e-02,
+    5.86840934785355650e-02, 6.58222227763616829e-02, 7.23457941088483381e-02,
+    7.81938957870702278e-02, 8.33119242269467070e-02, 8.76520930044037833e-02,
+    9.11738786957637798e-02, 9.38443990808045109e-02, 9.56387200792747083e-02,
+    9.65400885147276594e-02, 9.65400885147276594e-02, 9.56387200792747083e-02,
+    9.38443990808045109e-02, 9.11738786957637798e-02, 8.76520930044037833e-02,
+    8.33119242269467070e-02, 7.81938957870702278e-02, 7.23457941088483381e-02,
+    6.58222227763616829e-02, 5.86840934785355650e-02, 5.09980592623760914e-02,
+    4.28358980222268357e-02, 3.42738629130217645e-02, 2.53920653092620241e-02,
+    1.62743947309057432e-02, 7.01861000947050576e-03,
+)
+_OCCULT_CACHE: dict[float, list[float]] = {}
+_TRANSIT_CADENCES: list[list[tuple[list[float], list[float], float, float]]] = []
+
+
+def _blocked_light(separation: float, radius_ratio: float) -> float:
+    if separation >= 1.0 + radius_ratio:
+        return 0.0
+
+    def intensity(r: float) -> float:
+        mu = math.sqrt(max(0.0, 1.0 - r * r))
+        return 1.0 - _TRANSIT_U1 * (1.0 - mu) - _TRANSIT_U2 * (1.0 - mu) * (1.0 - mu)
+
+    def integrate(lo: float, hi: float, covered: bool) -> float:
+        if hi <= lo:
+            return 0.0
+        half = (hi - lo) / 2.0
+        middle = (hi + lo) / 2.0
+        total = 0.0
+        for node, weight in zip(_GL_NODES, _GL_WEIGHTS):
+            r = middle + half * node
+            if covered:
+                fraction = 1.0
+            else:
+                arg = (r * r + separation * separation - radius_ratio * radius_ratio) / (
+                    2.0 * r * separation
+                )
+                fraction = math.acos(max(-1.0, min(1.0, arg))) / math.pi
+            total += weight * 2.0 * r * intensity(r) * fraction
+        return total * half
+
+    if separation <= 0.0:
+        return integrate(0.0, min(radius_ratio, 1.0), True) / (
+            1.0 - _TRANSIT_U1 / 3.0 - _TRANSIT_U2 / 6.0
+        )
+    full = max(0.0, min(1.0, radius_ratio - separation))
+    partial_lo = max(separation - radius_ratio, full)
+    partial_hi = min(separation + radius_ratio, 1.0)
+    return (integrate(0.0, full, True) + integrate(partial_lo, partial_hi, False)) / (
+        1.0 - _TRANSIT_U1 / 3.0 - _TRANSIT_U2 / 6.0
+    )
+
+
+def _orbit_factors(phase: float) -> tuple[float, float]:
+    f0 = math.pi / 2.0 - _TRANSIT_W
+    e0 = 2.0 * math.atan(
+        math.sqrt((1.0 - _TRANSIT_E) / (1.0 + _TRANSIT_E)) * (math.sin(f0 / 2.0) / math.cos(f0 / 2.0))
+    )
+    mean = e0 - _TRANSIT_E * math.sin(e0) + 2.0 * math.pi * phase
+    anomaly = mean
+    for _ in range(5):
+        anomaly -= (anomaly - _TRANSIT_E * math.sin(anomaly) - mean) / (
+            1.0 - _TRANSIT_E * math.cos(anomaly)
+        )
+    true_anomaly = 2.0 * math.atan(
+        math.sqrt((1.0 + _TRANSIT_E) / (1.0 - _TRANSIT_E))
+        * (math.sin(anomaly / 2.0) / math.cos(anomaly / 2.0))
+    )
+    return 1.0 - _TRANSIT_E * math.cos(anomaly), math.sin(true_anomaly + _TRANSIT_W)
+
+
+def _phase_curve_terms(phase: float) -> tuple[float, float]:
+    angle = 2.0 * math.pi * phase
+    star = 1.0 + 1e-6 * (
+        21.0 * math.sin(angle)
+        - 4.0 * math.sin(2.0 * angle)
+        - 14.0 * math.sin(3.0 * angle)
+        - 190.5 * math.cos(2.0 * angle)
+        - 3.9 * math.cos(3.0 * angle)
+    )
+    planet = 1e-6 * (341.0 - 174.4 - 174.4 * math.cos(angle))
+    return star, planet
+
+
+def _cadence(phase: float) -> tuple[list[float], list[float], float, float]:
+    exposure = 120.0 / 86400.0 / _TRANSIT_PERIOD_DAYS
+    radius_over_a: list[float] = []
+    projection: list[float] = []
+    last = _EXPOSURE_SAMPLES - 1
+    for step in range(_EXPOSURE_SAMPLES):
+        sample_phase = phase - 0.5 * exposure + exposure * step / last
+        radius, sine = _orbit_factors(sample_phase)
+        radius_over_a.append(radius)
+        projection.append(sine)
+    star, planet = _phase_curve_terms(phase)
+    return radius_over_a, projection, star, planet
+
+
+def _table_for(radius_ratio: float) -> list[float]:
+    cached = _OCCULT_CACHE.get(radius_ratio)
+    if cached is not None:
+        return cached
+    z_max = 1.0 + radius_ratio
+    table = [
+        _blocked_light(z_max * index / (_OCCULT_TABLE - 1), radius_ratio)
+        for index in range(_OCCULT_TABLE)
+    ]
+    _OCCULT_CACHE[radius_ratio] = table
+    return table
+
+
+def _lookup_blocked(table: list[float], radius_ratio: float, separation: float) -> float:
+    if separation >= 1.0 + radius_ratio:
+        return 0.0
+    z_max = 1.0 + radius_ratio
+    scaled = (separation / z_max) * (_OCCULT_TABLE - 1)
+    index = math.floor(scaled)
+    if index >= _OCCULT_TABLE - 1:
+        return table[_OCCULT_TABLE - 1]
+    frac = scaled - index
+    i1 = index
+    i0 = max(i1 - 1, 0)
+    i2 = min(i1 + 1, _OCCULT_TABLE - 1)
+    i3 = min(i1 + 2, _OCCULT_TABLE - 1)
+    p0, p1, p2, p3 = table[i0], table[i1], table[i2], table[i3]
+    a = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3
+    b = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3
+    c = -0.5 * p0 + 0.5 * p2
+    return ((a * frac + b) * frac + c) * frac + p1
+
+
+def _cosine_inclination(a_over_r: float, impact: float) -> float:
+    return (
+        impact
+        / a_over_r
+        * (1.0 + _TRANSIT_E * math.sin(_TRANSIT_W))
+        / (1.0 - _TRANSIT_E * _TRANSIT_E)
+    )
+
+
+def _separation(
+    a_over_r: float, cos_inc: float, radius_over_a: float, projection: float
+) -> float:
+    radius = a_over_r * radius_over_a
+    return radius * math.sqrt(
+        max(0.0, 1.0 - (1.0 - cos_inc * cos_inc) * projection * projection)
+    )
+
+
 def transit(p: Sequence[float], row: Sequence[float]) -> float:
-    phase = row[0]
-    angle = 2 * math.pi * phase
-    separation = math.sqrt((p[2] * math.sin(angle)) ** 2 + (p[1] * math.cos(angle)) ** 2)
-    radius = p[0]
-    if separation >= 1 + radius:
-        area = 0
-    elif separation <= 1 - radius:
-        area = math.pi * radius * radius
-    else:
-        a = max(-1, min(1, (separation**2 + radius**2 - 1) / (2 * separation * radius)))
-        b = max(-1, min(1, (separation**2 + 1 - radius**2) / (2 * separation)))
-        triangle = math.sqrt(max(0, (1 + radius - separation) * (separation + radius - 1) * (separation + 1 - radius) * (separation + 1 + radius)))
-        area = radius**2 * math.acos(a) + math.acos(b) - triangle / 2
-    mu = math.sqrt(max(0, 1 - separation**2))
-    intensity = 1 - 0.3 * (1 - mu) - 0.2 * (1 - mu)**2
-    return p[3] - area / math.pi * intensity / (1 - 0.3 / 3 - 0.2 / 6)
+    cadences = _TRANSIT_CADENCES[int(row[3])]
+    table = _table_for(p[0])
+    cos_inc = _cosine_inclination(p[2], p[1])
+    total = 0.0
+    for radius_over_a, projection, star, planet in cadences:
+        occulted = 0.0
+        covered = False
+        samples = []
+        for radius, sine in zip(radius_over_a, projection):
+            z = _separation(p[2], cos_inc, radius, sine)
+            samples.append(z)
+            if z < 1.0 + p[0]:
+                covered = True
+        if covered:
+            occulted = sum(_lookup_blocked(table, p[0], z) for z in samples) / _EXPOSURE_SAMPLES
+        total += ((1.0 - occulted) * star + planet) / _PHASE_NORM - 1.0
+    return total / len(cadences) + p[3]
 
 
 def rotation(p: Sequence[float], row: Sequence[float]) -> float:
@@ -89,7 +269,7 @@ def radial_velocity(p: Sequence[float], row: Sequence[float]) -> float:
 # examples/astro_shared/fit.rs. The step tuple is in the same order.
 CASES = {
     "blazar": (blazar, (3, 2.2, 0, 0), ((0, None), (0.5, 5), (-0.5, 0.5), (-0.5, 0.5)), (0.3, 0.1, 0.02, 0.01)),
-    "transit": (transit, (0.1, 0.3, 3.5, 0), ((0.01, 0.2), (0, 1), (1, 8), (None, None)), (0.005, 0.05, 0.2, 0.0001)),
+    "transit": (transit, (0.097, 0.33, 3.55, 0), ((0.01, 0.2), (0, 1), (1, 8), (None, None)), (0.005, 0.05, 0.2, 0.0001)),
     "rotation": (rotation, (0.5, 1, 4), ((0, 2), (0.01, None), (0.1, None)), (0.1, 0.1, 0.3)),
     "supernova": (supernova, (0.3, -1, -19.3), ((0.05, 0.95), (-2, -0.2), (None, None)), (0.02, 0.05, 0.02)),
     "radial_velocity": (radial_velocity, (4.23, 55, 0, 0, 0, 0, 0), ((3.5, 5), (0, None), (None, None), (None, None), (None, None), (None, None), (None, None)), (0.01, 2.0, 0.1, 0.1, 0.1, 2.0, 2.0)),
@@ -122,6 +302,15 @@ def main() -> None:
     for name, (model, starts, limits, steps) in CASES.items():
         with (ROOT / name / "data.csv").open() as source:
             rows = [tuple(map(float, row)) for row in list(csv.reader(source))[1:]]
+        if name == "transit":
+            _TRANSIT_CADENCES.clear()
+            _OCCULT_CACHE.clear()
+            with (ROOT / "transit" / "samples.csv").open() as source:
+                for line in csv.reader(source):
+                    _TRANSIT_CADENCES.append([_cadence(float(phase)) for phase in line])
+            if len(_TRANSIT_CADENCES) != len(rows):
+                raise SystemExit("transit samples.csv row count does not match data.csv")
+            rows = [row + (float(index),) for index, row in enumerate(rows)]
         reference = json.loads((ROOT / name / "reference.json").read_text())
         names = [p["name"] for p in reference["parameters"]]
 

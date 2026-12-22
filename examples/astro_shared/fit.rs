@@ -76,9 +76,9 @@ fn specs(case: Case) -> Vec<ParamSpec> {
             s("inverse_cutoff", 0.0, 0.01, Some(-0.5), Some(0.5)),
         ],
         Case::Transit => vec![
-            s("radius_ratio", 0.1, 0.005, Some(0.01), Some(0.2)),
-            s("impact_parameter", 0.3, 0.05, Some(0.0), Some(1.0)),
-            s("a_over_r", 3.5, 0.2, Some(1.0), Some(8.0)),
+            s("radius_ratio", 0.097, 0.005, Some(0.01), Some(0.2)),
+            s("impact_parameter", 0.33, 0.05, Some(0.0), Some(1.0)),
+            s("a_over_r", 3.55, 0.2, Some(1.0), Some(8.0)),
             s("baseline", 0.0, 0.0001, None, None),
         ],
         Case::Rotation => vec![
@@ -562,6 +562,7 @@ pub fn eval_curve(
                     y: 0.0,
                     sigma: 1.0,
                     extra: [instrument, 0.0],
+                    transit_cadences: Vec::new(),
                 },
             )
         })
