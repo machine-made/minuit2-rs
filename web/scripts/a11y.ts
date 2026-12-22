@@ -107,6 +107,17 @@ const contrastAuditScript = `(() => {
     if (!hasDirectText) continue;
     const style = getComputedStyle(el);
     if (style.visibility === "hidden" || Number(style.opacity) === 0) continue;
+    if (svgText && style.stroke !== "none") {
+      issues.push({
+        tag: el.tagName,
+        text: el.textContent.trim().slice(0, 40),
+        ratio: null,
+        minRatio: null,
+        fg: style.fill,
+        bg: null,
+        reason: "svg-text-stroke: " + style.stroke + " " + style.strokeWidth,
+      });
+    }
     const paint = svgText ? style.fill : style.color;
     const fg = parseCssColor(paint);
     if (!fg) {

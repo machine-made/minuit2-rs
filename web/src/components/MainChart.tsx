@@ -278,7 +278,7 @@ export function MainChart({
             x2={margin.left + plotW}
             y1={scaleY(tick)}
             y2={scaleY(tick)}
-            className="grid"
+            className="plot-grid"
           />
         ))}
         {xTicks.map((tick) => (
@@ -288,7 +288,7 @@ export function MainChart({
             x2={scaleX(tick)}
             y1={margin.top}
             y2={margin.top + plotH}
-            className="grid"
+            className="plot-grid"
           />
         ))}
 

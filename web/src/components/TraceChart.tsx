@@ -82,7 +82,7 @@ export function TraceChart({ result, progress, onReplay }: TraceChartProps) {
               x2={margin.left + plotW}
               y1={scaleY(tick)}
               y2={scaleY(tick)}
-              className="grid"
+              className="plot-grid"
             />
             <text
               x={margin.left - 8}
