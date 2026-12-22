@@ -125,7 +125,7 @@ let contour = MnContours::new(&fcn, &hesse).points(0, 2, 8);`,
     instrument: "Pantheon+ · 80 bins",
     lesson: "Non-linear MnContours vs HESSE ellipse & 1D profile",
     detail:
-      "Flat wCDM luminosity-distance fit to 80 redshift bins of Pantheon+ supernovae using diagonal errors only (v1). Compare the profiled 1σ MnContours curve against the Gaussian HESSE approximation.",
+      "Flat wCDM luminosity-distance fit to 80 redshift bins of Pantheon+ supernovae using diagonal errors only (v1), which understates correlated uncertainty. The model uses zHD for both redshift terms where Pantheon+ uses zHD and zHEL. Compare the profiled 1σ MnContours curve against the Gaussian HESSE approximation.",
     experimentHint:
       "Inspect the 1D Δχ² profile for w and omega_m: the non-quadratic tails separate MINOS from HESSE.",
     xLabel: "Redshift z",
