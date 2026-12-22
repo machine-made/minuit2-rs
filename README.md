@@ -944,6 +944,7 @@ dependency-free, memory-safe, easy-to-embed pure-Rust library.
 | **MnMinimize** | Done | Simplex → Migrad combined strategy |
 | **MnHesse** | Done | Full Hessian calculation for exact parabolic errors |
 | **MnMinos** | Done | Asymmetric error estimation via contour walking |
+| **MnLeastSquares** | Not in ROOT | Opt-in fit from all residuals; reaches all 26 committed NIST fits with default settings |
 | **MnScan** | Done | 1D parameter scans (serial + parallel with `rayon`) |
 | **MnContours** | Done | 2D confidence contours at f_min + UP |
 | **Analytical Gradients** | Done | `FCNGradient` trait for user-provided derivatives |

@@ -7,6 +7,7 @@
 //! Fixed parameters keep their values, and parameter limits use internal coordinate transformations.
 //! Rust minimizers report failure through validity flags on the minimum and covariance, rather than `Result`.
 //! Callers must check these flags before using fitted values or uncertainties.
+//! [`MnLeastSquares`] is an addition that ROOT does not have. It returns an error if a fit cannot start.
 //!
 //! With a deterministic function, the same inputs and build give bit-identical results on one CPU type.
 //! The `parallel` feature evaluates scan points concurrently and returns them in input order.
@@ -76,6 +77,7 @@ pub mod fcn;
 pub mod global_cc;
 pub mod gradient;
 pub mod hesse;
+pub mod least_squares;
 pub mod linesearch;
 pub mod migrad;
 pub mod minimize;
@@ -108,6 +110,7 @@ pub mod python;
 pub use contours::MnContours;
 pub use fcn::{FCN, FCNGradient};
 pub use hesse::MnHesse;
+pub use least_squares::{LeastSquaresError, MnLeastSquares, Residuals, SumOfSquares};
 pub use migrad::MnMigrad;
 pub use minimize::MnMinimize;
 pub use minimum::FunctionMinimum;

@@ -1,0 +1,340 @@
+//! `MnLeastSquares` outside the NIST suite: exact cases, limits, failures and hard starting points.
+
+use std::cell::Cell;
+use std::f64::consts::PI;
+
+use minuit2::{
+    LeastSquaresError, MnContours, MnHesse, MnLeastSquares, MnMigrad, MnMinos, MnUserParameters,
+    SumOfSquares,
+};
+
+/// `y = a + b x` at `x` = 0 to 4 with unit errors.
+fn line(p: &[f64]) -> Vec<f64> {
+    let y = [1.1, 2.9, 5.2, 7.1, 8.7];
+    let points = (0..5).map(f64::from).zip(y);
+    points.map(|(x, y)| y - p[0] - p[1] * x).collect()
+}
+
+#[test]
+fn a_straight_line_gives_the_textbook_result() {
+    let fit = MnLeastSquares::new().add("a", 0.0, 0.1).add("b", 0.0, 0.1);
+    let minimum = fit.minimize(&line).unwrap();
+    assert!(minimum.is_valid());
+    // Normal equations with sums n = 5, x = 10, x^2 = 30: the determinant is 50.
+    let (a, b) = (1.12, 1.94);
+    assert!((minimum.params()[0] - a).abs() < 1e-6 && (minimum.params()[1] - b).abs() < 1e-6);
+    let covariance = minimum.user_state().covariance().unwrap();
+    for (i, j, expected) in [(0, 0, 0.6), (0, 1, -0.2), (1, 1, 0.1)] {
+        assert!((covariance.get(i, j) - expected).abs() < 1e-9);
+    }
+    let sum = SumOfSquares(&line);
+    let hesse = MnHesse::new().calculate(&sum, &minimum);
+    assert!((hesse.user_state().errors()[0] - 0.6_f64.sqrt()).abs() < 1e-3);
+    let (lower, upper) = MnMinos::new(&sum, &minimum).errors(0);
+    assert!((upper - 0.6_f64.sqrt()).abs() < 0.01 && (lower + upper).abs() < 0.02);
+    assert_eq!(MnContours::new(&sum, &minimum).points(0, 1, 8).len(), 8);
+}
+
+#[test]
+fn every_call_is_counted() {
+    let calls = Cell::new(0);
+    let counted = |p: &[f64]| {
+        calls.set(calls.get() + 1);
+        line(p)
+    };
+    let fit = MnLeastSquares::new().add("a", 0.0, 0.1).add("b", 0.0, 0.1);
+    assert_eq!(fit.minimize(&counted).unwrap().nfcn(), calls.get());
+}
+
+#[test]
+fn limits_and_fixed_parameters_hold() {
+    let mut params = MnUserParameters::new();
+    params.add("a", 0.5, 0.1);
+    params.add_limited("b", 0.5, 0.1, 0.0, 1.5);
+    let inside = |p: &[f64]| {
+        assert!((0.0..=1.5).contains(&p[1]), "b = {}", p[1]);
+        line(p)
+    };
+    // The best slope inside the limits is 1.5. The mean of y - 1.5 x is 2.
+    let minimum = MnLeastSquares::with_parameters(params.clone())
+        .minimize(&inside)
+        .unwrap();
+    assert!(
+        (minimum.params()[1] - 1.5).abs() < 1e-3,
+        "{:?}",
+        minimum.params()
+    );
+    assert!(
+        (minimum.params()[0] - 2.0).abs() < 1e-2,
+        "{:?}",
+        minimum.params()
+    );
+
+    params.fix(1);
+    let minimum = MnLeastSquares::with_parameters(params)
+        .minimize(&line)
+        .unwrap();
+    assert!(minimum.is_valid());
+    assert_eq!(minimum.params()[1].to_bits(), 0.5_f64.to_bits());
+    assert!((minimum.params()[0] - 4.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_fit_that_cannot_start_returns_an_error() {
+    let fit = MnLeastSquares::new().add("a", 0.0, 0.1).add("b", 0.0, 0.1);
+    let nan = |_: &[f64]| vec![f64::NAN; 3];
+    assert_eq!(
+        fit.minimize(&nan).unwrap_err(),
+        LeastSquaresError::NotFiniteAtStart
+    );
+    let one = |p: &[f64]| vec![p[0]];
+    let error = fit.minimize(&one).unwrap_err();
+    let expected = LeastSquaresError::TooFewResiduals {
+        residuals: 1,
+        parameters: 2,
+    };
+    assert_eq!(error, expected);
+    assert_eq!(
+        error.to_string(),
+        "1 residuals cannot determine 2 free parameters"
+    );
+}
+
+#[test]
+fn a_fit_without_free_parameters_or_calls_does_not_panic() {
+    let fit = MnLeastSquares::new();
+    let _ = fit.minimize(&|_: &[f64]| vec![1.0]).unwrap();
+    let fit = fit.add("a", 0.0, 0.1).add("b", 0.0, 0.1).max_fcn(1);
+    assert!(!fit.minimize(&line).unwrap().is_valid());
+}
+
+#[test]
+fn a_parameter_without_effect_does_not_stop_the_others() {
+    let residuals = |p: &[f64]| vec![p[0] - 3.0, p[0] - 5.0, 1.0];
+    let fit = MnLeastSquares::new()
+        .add("a", 0.0, 0.1)
+        .add("unused", 7.0, 0.1);
+    let minimum = fit.minimize(&residuals).unwrap();
+    assert!((minimum.params()[0] - 4.0).abs() < 1e-3);
+}
+
+type Problem = (&'static str, fn(&[f64]) -> Vec<f64>, Vec<f64>, Vec<f64>);
+
+/// Test functions of More, Garbow and Hillstrom, ACM TOMS 7 (1981) 17: name, residuals, start,
+/// and the sums of squares of the known minima. The constants of the search
+/// were not tuned on them.
+#[expect(clippy::too_many_lines, reason = "a table of test functions")]
+fn more_garbow_hillstrom() -> Vec<Problem> {
+    vec![
+        (
+            "rosenbrock",
+            |p| vec![10.0 * (p[1] - p[0] * p[0]), 1.0 - p[0]],
+            vec![-1.2, 1.0],
+            vec![0.0],
+        ),
+        (
+            "freudenstein",
+            |p| {
+                let (x, y) = (p[0], p[1]);
+                vec![
+                    -13.0 + x + ((5.0 - y) * y - 2.0) * y,
+                    -29.0 + x + ((y + 1.0) * y - 14.0) * y,
+                ]
+            },
+            vec![0.5, -2.0],
+            vec![0.0, 48.98425],
+        ),
+        (
+            "powell bad",
+            |p| {
+                vec![
+                    1e4 * p[0] * p[1] - 1.0,
+                    (-p[0]).exp() + (-p[1]).exp() - 1.0001,
+                ]
+            },
+            vec![0.0, 1.0],
+            vec![0.0],
+        ),
+        (
+            "brown bad",
+            |p| vec![p[0] - 1e6, p[1] - 2e-6, p[0] * p[1] - 2.0],
+            vec![1.0, 1.0],
+            vec![0.0],
+        ),
+        (
+            "beale",
+            |p| {
+                [1.5, 2.25, 2.625]
+                    .iter()
+                    .zip(1..)
+                    .map(|(y, i)| y - p[0] * (1.0 - p[1].powi(i)))
+                    .collect()
+            },
+            vec![1.0, 1.0],
+            vec![0.0],
+        ),
+        (
+            "jennrich",
+            |p| {
+                (1..=10)
+                    .map(|i| {
+                        let i = f64::from(i);
+                        2.0 + 2.0 * i - ((i * p[0]).exp() + (i * p[1]).exp())
+                    })
+                    .collect()
+            },
+            vec![0.3, 0.4],
+            vec![124.362_182],
+        ),
+        (
+            "helical",
+            |p| {
+                let mut t = (p[1] / p[0]).atan() / (2.0 * PI);
+                if p[0] < 0.0 {
+                    t += 0.5;
+                }
+                vec![
+                    10.0 * (p[2] - 10.0 * t),
+                    10.0 * ((p[0] * p[0] + p[1] * p[1]).sqrt() - 1.0),
+                    p[2],
+                ]
+            },
+            vec![-1.0, 0.0, 0.0],
+            vec![0.0],
+        ),
+        (
+            "box3d",
+            |p| {
+                (1..=10)
+                    .map(|i| {
+                        let t = 0.1 * f64::from(i);
+                        (-t * p[0]).exp()
+                            - (-t * p[1]).exp()
+                            - p[2] * ((-t).exp() - (-10.0 * t).exp())
+                    })
+                    .collect()
+            },
+            vec![0.0, 10.0, 20.0],
+            vec![0.0],
+        ),
+        (
+            "powell sing",
+            |p| {
+                vec![
+                    p[0] + 10.0 * p[1],
+                    5_f64.sqrt() * (p[2] - p[3]),
+                    (p[1] - 2.0 * p[2]).powi(2),
+                    10_f64.sqrt() * (p[0] - p[3]).powi(2),
+                ]
+            },
+            vec![3.0, -1.0, 0.0, 1.0],
+            vec![0.0],
+        ),
+        (
+            "wood",
+            |p| {
+                vec![
+                    10.0 * (p[1] - p[0] * p[0]),
+                    1.0 - p[0],
+                    90_f64.sqrt() * (p[3] - p[2] * p[2]),
+                    1.0 - p[2],
+                    10_f64.sqrt() * (p[1] + p[3] - 2.0),
+                    (p[1] - p[3]) / 10_f64.sqrt(),
+                ]
+            },
+            vec![-3.0, -1.0, -3.0, -1.0],
+            vec![0.0],
+        ),
+        (
+            "brown-dennis",
+            |p| {
+                (1..=20)
+                    .map(|i| {
+                        let t = f64::from(i) / 5.0;
+                        (p[0] + t * p[1] - t.exp()).powi(2)
+                            + (p[2] + p[3] * t.sin() - t.cos()).powi(2)
+                    })
+                    .collect()
+            },
+            vec![25.0, 5.0, -5.0, -1.0],
+            vec![85822.2016],
+        ),
+        (
+            "biggs6",
+            |p| {
+                (1..=13)
+                    .map(|i| {
+                        let t = 0.1 * f64::from(i);
+                        let y = (-t).exp() - 5.0 * (-10.0 * t).exp() + 3.0 * (-4.0 * t).exp();
+                        p[2] * (-t * p[0]).exp() - p[3] * (-t * p[1]).exp()
+                            + p[5] * (-t * p[4]).exp()
+                            - y
+                    })
+                    .collect()
+            },
+            vec![1.0, 2.0, 1.0, 1.0, 1.0, 1.0],
+            vec![0.0, 5.65565e-3],
+        ),
+        (
+            "trig5",
+            |p| {
+                let s: f64 = p.iter().map(|x| x.cos()).sum();
+                p.iter()
+                    .zip(1..=5)
+                    .map(|(x, i)| 5.0 - s + f64::from(i) * (1.0 - x.cos()) - x.sin())
+                    .collect()
+            },
+            vec![0.2; 5],
+            vec![0.0],
+        ),
+        (
+            "vardim10",
+            |p| {
+                let s: f64 = p
+                    .iter()
+                    .zip(1..=10)
+                    .map(|(x, i)| f64::from(i) * (x - 1.0))
+                    .sum();
+                let mut r: Vec<f64> = p.iter().map(|x| x - 1.0).collect();
+                r.push(s);
+                r.push(s * s);
+                r
+            },
+            (1..=10).map(|i| 1.0 - f64::from(i) / 10.0).collect(),
+            vec![0.0],
+        ),
+    ]
+}
+
+/// Default settings, from the standard start and from 10 and 100 times that start.
+#[test]
+fn hard_starting_points_are_solved_more_often_than_by_migrad() {
+    let (mut solved, mut migrad_solved, mut only_migrad) = (0, 0, Vec::new());
+    for (name, residuals, start, minima) in more_garbow_hillstrom() {
+        for factor in [1.0, 10.0, 100.0] {
+            let mut fit = MnLeastSquares::new();
+            let mut migrad = MnMigrad::new();
+            for (i, &value) in start.iter().enumerate() {
+                let (value, step) = (factor * value, (0.1 * factor * value).abs().max(0.1));
+                fit = fit.add(format!("x{i}"), value, step);
+                migrad = migrad.add(format!("x{i}"), value, step);
+            }
+            let reached = |valid: bool, sum: f64| {
+                let known = |m: &f64| (sum - m).abs() <= 1e-3 * m.max(1.0);
+                valid && minima.iter().any(known)
+            };
+            let plain = migrad.minimize(&SumOfSquares(&residuals));
+            let plain = reached(plain.is_valid(), plain.fval());
+            let fit = fit.minimize(&residuals);
+            let fit = fit.is_ok_and(|fit| reached(fit.is_valid(), fit.fval()));
+            solved += u32::from(fit);
+            migrad_solved += u32::from(plain);
+            if plain && !fit {
+                only_migrad.push((name, factor));
+            }
+        }
+    }
+    println!("solved {solved}, Migrad {migrad_solved}");
+    assert!(only_migrad.is_empty(), "{only_migrad:?}");
+    assert_eq!((solved, migrad_solved), (35, 31));
+}

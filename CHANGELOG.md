@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `MnLeastSquares` fits a function that returns all residuals. It is opt-in and not part of ROOT; Migrad is unchanged. With default settings it reaches the certified values and standard deviations of all 26 committed NIST fits, where Migrad reaches the values of 23. `SumOfSquares` passes the same function to Hesse, MINOS and contours
 - Fixed Converting a covariance to internal coordinates no longer drops the variance and correlations of a two-sided parameter just because its units are small
 - Fixed MINOS profiling evaluates feasible coordinates and returns valid displacements for intervals capped by a parameter limit. Exhausted refits retain their call-limit flag. `MnContours` returns no points if any MINOS side is capped. By Christoph Deil (@cdeil), #59
 
