@@ -8,20 +8,15 @@
 //! - A start point that is already on the level is returned as it is.
 
 use crate::fcn::FCN;
-use crate::migrad::MnMigrad;
 use crate::minimum::FunctionMinimum;
-use crate::minos::function_cross::add_parameter_to_builder;
-use crate::parabola::{MnParabola, MnParabolaPoint, from_3_points};
+use crate::minos::MnCross;
+use crate::minos::function_cross::{external_values, run_migrad_fixed};
+use crate::minos::search::{CrossingSearch, SearchError, TOLERANCE, Trial};
 use crate::parameter::MinuitParameter;
 use crate::strategy::MnStrategy;
-use crate::user_parameter_state::MnUserParameterState;
 
-/// Tolerance for the step and, scaled by the error definition, for the level.
-const TOLERANCE: f64 = 0.01;
 /// MIGRAD tolerance of each refit: half the MINOS default of 0.1.
 const REFIT_TOLERANCE: f64 = 0.05;
-/// Largest number of refits in one search.
-const MAX_TRIALS: usize = 30;
 /// Largest step along the line when no parameter limit is closer.
 const MAX_STEP: f64 = 100.0;
 
@@ -37,24 +32,6 @@ pub(super) enum CrossingError {
     CallLimit,
     /// A refit failed, or the line does not reach the level.
     NotFound,
-}
-
-/// One refit on the line.
-#[derive(Debug, Clone, Copy)]
-struct Trial {
-    step: f64,
-    /// Refitted objective above the contour level.
-    excess: f64,
-}
-
-impl Trial {
-    fn error(self) -> f64 {
-        self.excess.abs()
-    }
-
-    fn slope_to(self, other: Self) -> f64 {
-        (other.excess - self.excess) / (other.step - self.step)
-    }
 }
 
 /// Search line, with the steps that keep both parameters inside their limits.
@@ -120,7 +97,7 @@ pub(super) struct CrossingFinder<'a> {
     minimum: &'a FunctionMinimum,
     x: usize,
     y: usize,
-    strategy: u32,
+    strategy: MnStrategy,
     max_calls: usize,
     calls: usize,
 }
@@ -139,7 +116,7 @@ impl<'a> CrossingFinder<'a> {
             minimum,
             x,
             y,
-            strategy: strategy.strategy().saturating_sub(1),
+            strategy: MnStrategy::new(strategy.strategy().saturating_sub(1)),
             max_calls,
             calls: 0,
         }
@@ -151,8 +128,15 @@ impl<'a> CrossingFinder<'a> {
     }
 
     /// Fix one contour parameter at `value` and return the refitted value of `other`.
-    pub(super) fn refit_other(&mut self, fixed: usize, value: f64, other: usize) -> Option<f64> {
-        let start = external_values(self.minimum.user_state());
+    ///
+    /// The refit starts from the state of a MINOS crossing close to that value.
+    pub(super) fn refit_other(
+        &mut self,
+        near: &MnCross,
+        (fixed, value): (usize, f64),
+        other: usize,
+    ) -> Option<f64> {
+        let start = external_values(near.state());
         let fit = self.refit(&start, &[(fixed, value)]).ok()?;
         Some(fit.user_state().parameter(other).value())
     }
@@ -171,13 +155,30 @@ impl<'a> CrossingFinder<'a> {
             state.parameter(self.x),
             state.parameter(self.y),
         );
-        let step = LineSearch {
-            values: external_values(self.minimum.user_state()),
-            finder: self,
-            line: &line,
-            trials: 0,
-        }
-        .run()?;
+        let (x, y) = (self.x, self.y);
+        let (fitted, up) = (self.minimum.fval(), self.minimum.up());
+        // Each refit starts from the result of the last one.
+        let mut values = external_values(state);
+        let refit = |step: f64| {
+            let feasible = line.feasible(step);
+            let point = line.at(feasible);
+            let fit = self.refit(&values, &[(x, point.0), (y, point.1)])?;
+            let excess = (fit.fval() - fitted) - up;
+            if step > line.last_step && excess < 0.0 {
+                return Err(CrossingError::NotFound);
+            }
+            values = external_values(fit.user_state());
+            Ok(Trial {
+                step: feasible,
+                excess,
+            })
+        };
+        let step = CrossingSearch::new(refit, up, None)
+            .run()
+            .map_err(|error| match error {
+                SearchError::Refit(error) => error,
+                SearchError::NotFound => CrossingError::NotFound,
+            })?;
         Ok(line.at(line.feasible(step)))
     }
 
@@ -191,21 +192,15 @@ impl<'a> CrossingFinder<'a> {
         if remaining == 0 {
             return Err(CrossingError::CallLimit);
         }
-        let state = self.minimum.user_state();
-        let mut builder = MnMigrad::new()
-            .with_strategy(self.strategy)
-            .tolerance(REFIT_TOLERANCE)
-            .max_fcn(remaining);
-        for (i, &value) in values.iter().enumerate() {
-            let parameter = state.parameter(i);
-            let held = fixed.iter().find(|(index, _)| *index == i);
-            let value = held.map_or(value, |&(_, value)| value);
-            builder = add_parameter_to_builder(builder, parameter, value);
-            if held.is_some() || (parameter.is_fixed() && !parameter.is_const()) {
-                builder = builder.fix(i);
-            }
-        }
-        let fit = builder.minimize(self.fcn);
+        let fit = run_migrad_fixed(
+            self.fcn,
+            self.minimum,
+            values,
+            fixed,
+            &self.strategy,
+            REFIT_TOLERANCE,
+            remaining,
+        );
         self.calls = self.calls.saturating_add(fit.nfcn());
         let up = self.minimum.up();
         if fit.fval() < self.minimum.fval() - TOLERANCE * up {
@@ -221,201 +216,9 @@ impl<'a> CrossingFinder<'a> {
     }
 }
 
-/// State of one search along a line.
-struct LineSearch<'s, 'a> {
-    finder: &'s mut CrossingFinder<'a>,
-    line: &'s Line,
-    /// Start values of the next refit: the result of the last one.
-    values: Vec<f64>,
-    trials: usize,
-}
-
-impl LineSearch<'_, '_> {
-    fn run(mut self) -> Result<f64, CrossingError> {
-        let up = self.finder.minimum.up();
-        let tolerance = TOLERANCE * up;
-
-        let first = self.trial(0.0)?;
-        if self.line.last_step < TOLERANCE && first.excess < 0.0 {
-            return Err(CrossingError::NotFound);
-        }
-        let mut older = Trial {
-            step: first.step,
-            excess: first.excess.max(-0.9 * up),
-        };
-        // ROOT returns an extrapolated step here. That step assumes a minimum at
-        // step -1, so on a narrow contour it moves the point off the level.
-        if older.error() < tolerance {
-            return Ok(older.step);
-        }
-        // Exact for a parabola with its minimum at step -1.
-        let step = (up / (older.excess + up)).sqrt() - 1.0;
-        let mut newer = self.trial(step.clamp(-0.5, 1.0))?;
-
-        loop {
-            // The objective must rise along the line at the crossing.
-            let mut advance = 0.0;
-            while older.slope_to(newer) < 0.0 {
-                advance += 0.2;
-                older = newer;
-                newer = self.trial(older.step + advance)?;
-            }
-
-            // Follow the straight line through two trials to the level.
-            let step = newer.step - newer.excess / older.slope_to(newer);
-            if step.is_nan() {
-                return Err(CrossingError::NotFound);
-            }
-            let step_error = (step - older.step).abs().min((step - newer.step).abs());
-            let level_error = older.error().min(newer.error());
-            if step_error < step_tolerance(step) && level_error < tolerance {
-                return Ok(step);
-            }
-            let lowest = older.step.min(newer.step) - 1.0;
-            let highest = older.step.max(newer.step) + 1.0;
-            let third = self.trial(step.max(lowest).min(highest))?;
-
-            let below = [older, newer, third]
-                .iter()
-                .filter(|trial| trial.excess < 0.0)
-                .count();
-            if below == 1 || below == 2 {
-                return self.between([older, newer, third], tolerance);
-            }
-            let third_is_best = third.error() <= older.error().min(newer.error());
-            if !third_is_best && below == 0 {
-                return Err(CrossingError::NotFound);
-            }
-            // Three trials below the level without progress: look again for
-            // the rising side from the last two. Drop the worst one otherwise.
-            if !third_is_best || older.error() >= newer.error() {
-                older = newer;
-            }
-            newer = third;
-        }
-    }
-
-    /// Converge with a parabola through three trials on both sides of the level.
-    fn between(&mut self, mut trials: [Trial; 3], tolerance: f64) -> Result<f64, CrossingError> {
-        let [a, b, c] = trials;
-        let mut best = [a, b]
-            .into_iter()
-            .fold(c, |best, t| if t.error() < best.error() { t } else { best });
-        loop {
-            let [p1, p2, p3] = trials.map(|trial| MnParabolaPoint::new(trial.step, trial.excess));
-            let (mut step, slope) =
-                rising_root(&from_3_points(p1, p2, p3)).ok_or(CrossingError::NotFound)?;
-            let step_tolerance = step_tolerance(step);
-            if (step - best.step).abs() < step_tolerance && best.error() < tolerance {
-                return Ok(step);
-            }
-
-            // The order by value gives the two trials next to the level and the odd one.
-            trials.sort_by(|a, b| a.excess.total_cmp(&b.excess));
-            let [low, middle, high] = trials;
-            let (left, right, odd) = if middle.excess > 0.0 {
-                (low, middle, high)
-            } else {
-                (middle, high, low)
-            };
-            // Pull toward the middle if one end of the bracket is far off.
-            if left.error().max(right.error()) > 10.0 * odd.error() {
-                step = step.midpoint(left.step.midpoint(right.step));
-            }
-            // Keep the next trial away from the ends of the bracket.
-            let margin = (0.1 * step_tolerance).min(tolerance / slope);
-            let (first, last) = (left.step + margin, right.step - margin);
-            let next = if first > last {
-                first.midpoint(last)
-            } else {
-                step.max(first).min(last)
-            };
-            best = self.trial(next)?;
-            trials = [left, right, best];
-        }
-    }
-
-    /// Refit at one step. A step past a limit moves onto the limit.
-    fn trial(&mut self, step: f64) -> Result<Trial, CrossingError> {
-        if self.trials >= MAX_TRIALS {
-            return Err(CrossingError::NotFound);
-        }
-        self.trials += 1;
-        let feasible = self.line.feasible(step);
-        let point = self.line.at(feasible);
-        let fixed = [(self.finder.x, point.0), (self.finder.y, point.1)];
-        let fit = self.finder.refit(&self.values, &fixed)?;
-        let minimum = self.finder.minimum;
-        let excess = (fit.fval() - minimum.fval()) - minimum.up();
-        if step > self.line.last_step && excess < 0.0 {
-            return Err(CrossingError::NotFound);
-        }
-        self.values = external_values(fit.user_state());
-        Ok(Trial {
-            step: feasible,
-            excess,
-        })
-    }
-}
-
-fn external_values(state: &MnUserParameterState) -> Vec<f64> {
-    (0..state.len())
-        .map(|i| state.parameter(i).value())
-        .collect()
-}
-
-/// The step tolerance grows with steps longer than one.
-fn step_tolerance(step: f64) -> f64 {
-    TOLERANCE * step.abs().max(1.0)
-}
-
-/// Root of the parabola at which it rises, and the slope there.
-fn rising_root(parabola: &MnParabola) -> Option<(f64, f64)> {
-    let (a, b, c) = (parabola.a(), parabola.b(), parabola.c());
-    let discriminant = b * b - 4.0 * a * c;
-    if discriminant.is_nan() || discriminant <= 0.0 {
-        return None;
-    }
-    let slope = discriminant.sqrt();
-    // Both forms are the same root. Each avoids the cancellation of the other.
-    let step = if b > 0.0 {
-        -2.0 * c / (b + slope)
-    } else {
-        (slope - b) / (2.0 * a)
-    };
-    step.is_finite().then_some((step, slope))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn root_of(a: f64, b: f64, c: f64) -> Option<(f64, f64)> {
-        rising_root(&MnParabola::new(a, b, c))
-    }
-
-    #[test]
-    fn rising_root_has_positive_slope() {
-        // (s - 1)(s - 3) rises at 3. Its negative rises at 1.
-        assert_eq!(root_of(1.0, -4.0, 3.0), Some((3.0, 2.0)));
-        assert_eq!(root_of(-1.0, 4.0, -3.0), Some((1.0, 2.0)));
-        // (s + 1)(s + 3) rises at -1.
-        assert_eq!(root_of(1.0, 4.0, 3.0), Some((-1.0, 2.0)));
-    }
-
-    #[test]
-    fn rising_root_of_a_straight_line() {
-        assert_eq!(root_of(0.0, 2.0, -4.0), Some((2.0, 2.0)));
-        assert_eq!(root_of(0.0, -2.0, 4.0), None);
-        assert_eq!(root_of(0.0, 0.0, 4.0), None);
-    }
-
-    #[test]
-    fn no_root_above_or_touching_the_level() {
-        assert_eq!(root_of(1.0, 0.0, 1.0), None);
-        assert_eq!(root_of(1.0, 0.0, 0.0), None);
-        assert_eq!(root_of(f64::NAN, 1.0, 0.0), None);
-    }
 
     #[test]
     fn line_stops_at_the_limits_of_both_parameters() {

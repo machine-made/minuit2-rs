@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed MINOS finds the crossing on curved valleys. The last stage of its search could lose the crossing and return an invalid error, for example the lower error of `y` for the Rosenbrock function. It now keeps one trial on each side of the level, as in ROOT, and shares this search with `MnContours`
+- Changed MINOS starts its refits as ROOT does: hidden parameters first move along the error ellipse, and each refit starts from the last one. Call counts change
 - Fixed `MnContours` returns points on the contour for correlated parameters and for curved contours. Earlier releases put the four MINOS extremes at the fitted value of the other parameter, and searched for the other points along rays from the minimum without refitting hidden parameters. At a correlation of -0.99, points sat at 50 times the requested level, and a curved contour could miss one side. Each extreme now has its refitted partner, and each further point comes from a search at right angles between two neighbours, as in ROOT. Points now start at the highest `par_x` and may be fewer than requested if a search fails
 - Changed `ContoursError::nfcn` returns the number of objective calls. It was always zero
 - Fixed `MnHesse` returns ROOT's errors for parameters with limits. It used the slope of the limit transform alone, so errors were wrong near a limit and close to zero at one. MINOS starts from these errors, so its call counts can change for such parameters. The covariance is unchanged
