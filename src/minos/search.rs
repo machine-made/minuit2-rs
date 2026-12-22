@@ -79,11 +79,10 @@ impl<E, F: FnMut(f64) -> Result<Trial, E>> CrossingSearch<F> {
                 .map_or(older.step, |_| stretch(scale - 1.0)));
         }
         let mut newer = self.trial(stretch((scale - 1.0).clamp(-0.5, 1.0)))?;
-        if older.excess > tolerance
-            && newer.excess > tolerance
-            && let Some(inside) = self.minimum_step.filter(|&step| step < newer.step)
-        {
-            return self.back_off(inside, newer);
+        if older.excess > tolerance && newer.excess > tolerance {
+            if let Some(inside) = self.minimum_step.filter(|&step| step < newer.step) {
+                return self.back_off(inside, newer);
+            }
         }
 
         loop {
