@@ -4,6 +4,8 @@
 //! Migrad runs with the scanned parameter fixed.
 //! A first fit inside the crossing tolerance is the returned crossing.
 
+use std::ops::ControlFlow::{Break, Continue};
+
 use crate::fcn::FCN;
 use crate::migrad::MnMigrad;
 use crate::minimum::FunctionMinimum;
@@ -46,6 +48,9 @@ pub fn find_crossing(
     maxcalls: usize,
     strategy: &MnStrategy,
 ) -> MnCross {
+    if !pdir.is_finite() || pdir == 0.0 {
+        return MnCross::invalid(0);
+    }
     let up = minimum.up();
     let fmin = minimum.fval();
     let _nvar = minimum.n_variable_params();
@@ -61,45 +66,59 @@ pub fn find_crossing(
     let mgr_tlr = 0.5 * tlr;
     let tlr = 0.01;
 
-    let npar = minimum.user_state().len();
-
-    // Tolerances
     let tlf = tlr * up;
     let tla = tlr;
-    let fmin_delta = tlf;
+    let target = fmin + up;
 
-    // --- Phase 1: Check limits ---
     let p = minimum.user_state().parameter(par);
-    let limset = p.has_lower_limit() || p.has_upper_limit() || p.has_limits();
-    if limset && npar == 1 {
-        // Single parameter at limit — can't cross
-        if pdir > 0.0 && p.has_upper_limit() && pmid >= p.upper_limit() {
-            return MnCross::limit_reached(0);
+    let line = CrossingLine::new(p, pmid, pdir);
+    let mut nfcn_total = 0;
+    let mut fit = |a| {
+        let remaining = maxcalls.saturating_sub(nfcn_total);
+        if remaining == 0 {
+            return Break(MnCross::call_limit_reached(nfcn_total));
         }
-        if pdir < 0.0 && p.has_lower_limit() && pmid <= p.lower_limit() {
-            return MnCross::limit_reached(0);
+        let (step, value, at_limit) = line.position(a);
+        if !value.is_finite() {
+            return Break(MnCross::invalid(nfcn_total));
         }
-    }
 
-    // --- Phase 2: First Migrad at pmid ---
-    let migrad_result = run_migrad_fixed(fcn, minimum, par, pmid, &mgr_strategy, mgr_tlr, maxcalls);
+        let minimum = run_migrad_fixed(fcn, minimum, par, value, &mgr_strategy, mgr_tlr, remaining);
+        nfcn_total += minimum.nfcn();
+        let score = minimum.fval();
+        if minimum.reached_call_limit() {
+            return Break(MnCross::call_limit_with_state(
+                minimum.user_state().clone(),
+                nfcn_total,
+            ));
+        }
+        if !minimum.is_valid() || !score.is_finite() {
+            return Break(MnCross::invalid(nfcn_total));
+        }
+        if is_new_minimum(score, fmin, tlf) {
+            return Break(MnCross::new_minimum_found(
+                minimum.user_state().clone(),
+                nfcn_total,
+            ));
+        }
+        if at_limit && score <= target {
+            return Break(MnCross::bounded_endpoint(
+                step,
+                minimum.user_state().clone(),
+                nfcn_total,
+            ));
+        }
+        Continue((step, minimum, nfcn_total))
+    };
 
-    let mut nfcn_total = migrad_result.nfcn();
-    if !migrad_result.is_valid() {
-        return MnCross::invalid(nfcn_total);
-    }
-
-    // Check if we found a new minimum
-    if is_new_minimum(migrad_result.fval(), fmin, fmin_delta) {
-        let state = migrad_result.user_state().clone();
-        return MnCross::new_minimum_found(state, nfcn_total);
-    }
-
+    let (a0, migrad_result, mut nfcn_total) = match fit(0.0) {
+        Continue(trial) => trial,
+        Break(crossing) => return crossing,
+    };
     let f0 = migrad_result.fval();
-    let a0 = 0.0_f64; // relative position along scan direction
 
     // --- Phase 3: Heuristic step ---
-    let aopt = if (f0 - fmin).abs() < up * 0.01 {
+    let adjustment = if (f0 - fmin).abs() < up * 0.01 {
         // Very close to fmin — take a unit step
         1.0
     } else {
@@ -111,28 +130,22 @@ pub fn find_crossing(
         }
     };
 
-    // ROOT returns this first fit when F is inside the crossing tolerance.
-    if (f0 - fmin - up).abs() < tlf {
+    // Scale the adjustment from the distance actually traveled if the first
+    // step was clipped. The returned multiplier keeps the original scan scale.
+    let aopt = a0 + adjustment * (1.0 + a0);
+    if (f0 - target).abs() < tlf {
+        let (step, _, _) = line.position(aopt);
         let state = migrad_result.user_state().clone();
-        return MnCross::valid(aopt, state, nfcn_total);
+        return MnCross::valid(step, state, nfcn_total);
     }
 
     // --- Phase 4: Second Migrad ---
-    let p1 = pmid + aopt * pdir;
-    let migrad2 = run_migrad_fixed(fcn, minimum, par, p1, &mgr_strategy, mgr_tlr, maxcalls);
-    nfcn_total += migrad2.nfcn();
-
-    if !migrad2.is_valid() {
-        return MnCross::invalid(nfcn_total);
-    }
-
-    if is_new_minimum(migrad2.fval(), fmin, fmin_delta) {
-        let state = migrad2.user_state().clone();
-        return MnCross::new_minimum_found(state, nfcn_total);
-    }
-
+    let (a1, migrad2, calls) = match fit(aopt) {
+        Continue(trial) => trial,
+        Break(crossing) => return crossing,
+    };
+    nfcn_total = calls;
     let f1 = migrad2.fval();
-    let a1 = aopt;
 
     // --- Phase 5: Ensure positive slope ---
     let f_left = f0;
@@ -141,50 +154,24 @@ pub fn find_crossing(
     let mut a_right = a1;
 
     // On a steep profile both trials can overshoot by more than the crossing
-    // tolerance. Bracket against the minimum for unbounded parameters. A
-    // limit can shift the midpoint away from the original error step.
+    // tolerance. Bracket against the minimum on the same scan line.
     let level = fmin + up;
     let a_min = (p.value() - pmid) / pdir;
-    if !p.has_lower_limit()
-        && !p.has_upper_limit()
-        && f0 - level > tlf
-        && f1 - level > tlf
-        && a_min.is_finite()
-        && a_min < a1
-    {
+    if f0 - level > tlf && f1 - level > tlf && a_min.is_finite() && a_min < a1 {
         let mut inner = (a_min, -up);
         let mut outer = (a1, f1 - level);
         for _ in 0..30 {
-            let remaining = maxcalls.saturating_sub(nfcn_total);
-            if remaining == 0 {
-                return MnCross::call_limit_reached(nfcn_total);
-            }
             let fraction = -inner.1 / (outer.1 - inner.1);
             let a = if (0.2..=0.8).contains(&fraction) {
                 inner.0 + fraction * (outer.0 - inner.0)
             } else {
                 inner.0.midpoint(outer.0)
             };
-            let mgr = run_migrad_fixed(
-                fcn,
-                minimum,
-                par,
-                pmid + a * pdir,
-                &mgr_strategy,
-                mgr_tlr,
-                remaining,
-            );
-            nfcn_total += mgr.nfcn();
-            if mgr.reached_call_limit() {
-                return MnCross::call_limit_reached(nfcn_total);
-            }
-            if !mgr.is_valid() || !mgr.fval().is_finite() {
-                return MnCross::invalid(nfcn_total);
-            }
-            if is_new_minimum(mgr.fval(), fmin, tlf) {
-                return MnCross::new_minimum_found(mgr.user_state().clone(), nfcn_total);
-            }
-
+            let (a, mgr, calls) = match fit(a) {
+                Continue(trial) => trial,
+                Break(crossing) => return crossing,
+            };
+            nfcn_total = calls;
             let delta = mgr.fval() - level;
             if delta.abs() < 0.1 * tlf {
                 return MnCross::valid(a, mgr.user_state().clone(), nfcn_total);
@@ -209,50 +196,32 @@ pub fn find_crossing(
     let mut maxiter_slope = 15;
     while dfda < 0.0 && maxiter_slope > 0 {
         maxiter_slope -= 1;
-        a_right += 0.2;
-        let p_try = pmid + a_right * pdir;
-
-        // Check limits
-        if limset && at_limit(pdir, p, p_try) {
-            return MnCross::limit_reached(nfcn_total);
+        let (step, mgr, calls) = match fit(a_right + 0.2) {
+            Continue(trial) => trial,
+            Break(crossing) => return crossing,
+        };
+        if step <= a_right {
+            return MnCross::invalid(calls);
         }
-
-        let mgr = run_migrad_fixed(fcn, minimum, par, p_try, &mgr_strategy, mgr_tlr, maxcalls);
-        nfcn_total += mgr.nfcn();
-
-        if !mgr.is_valid() {
-            return MnCross::invalid(nfcn_total);
-        }
-        if is_new_minimum(mgr.fval(), fmin, fmin_delta) {
-            let state = mgr.user_state().clone();
-            return MnCross::new_minimum_found(state, nfcn_total);
-        }
+        a_right = step;
+        nfcn_total = calls;
 
         f_right = mgr.fval();
         dfda = (f_right - f_left) / (a_right - a_left);
     }
 
-    if dfda < 0.0 {
+    if dfda <= 0.0 || !dfda.is_finite() {
         return MnCross::invalid(nfcn_total);
     }
 
     // --- Phase 6: Linear extrapolation to crossing ---
-    // We want f(a) = fmin + up
-    // Linear: a_cross = a_left + (fmin + up - f_left) / dfda
-    let mut a_cross = a_left + (fmin + up - f_left) / dfda;
-
-    // Evaluate
-    let p_cross = pmid + a_cross * pdir;
-    let mgr_cross = run_migrad_fixed(fcn, minimum, par, p_cross, &mgr_strategy, mgr_tlr, maxcalls);
-    nfcn_total += mgr_cross.nfcn();
-
-    if !mgr_cross.is_valid() {
-        return MnCross::invalid(nfcn_total);
-    }
-    if is_new_minimum(mgr_cross.fval(), fmin, fmin_delta) {
-        let state = mgr_cross.user_state().clone();
-        return MnCross::new_minimum_found(state, nfcn_total);
-    }
+    let mut a_cross = a_left + (target - f_left) / dfda;
+    let (step, mgr_cross, calls) = match fit(a_cross) {
+        Continue(trial) => trial,
+        Break(crossing) => return crossing,
+    };
+    a_cross = step;
+    nfcn_total = calls;
 
     let f_cross = mgr_cross.fval();
 
@@ -277,10 +246,6 @@ pub fn find_crossing(
 
     let maxitr = 15;
     for _itr in 0..maxitr {
-        if nfcn_total >= maxcalls {
-            return MnCross::call_limit_reached(nfcn_total);
-        }
-
         // Sort points by parameter value
         pts.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
 
@@ -294,7 +259,6 @@ pub fn find_crossing(
         // Where does the parabola equal fmin + up?
         // a*x^2 + b*x + c = fmin + up
         // a*x^2 + b*x + (c - fmin - up) = 0
-        let target = fmin + up;
         let disc = parab.b() * parab.b() - 4.0 * parab.a() * (parab.c() - target);
 
         if disc < 0.0 || parab.a().abs() < 1e-15 {
@@ -324,24 +288,12 @@ pub fn find_crossing(
         let a_hi = pts[2].0 + smalla;
         a_cross = a_cross.clamp(a_lo, a_hi);
 
-        // Evaluate at new point
-        let p_try = pmid + a_cross * pdir;
-
-        // Check limits
-        if limset && at_limit(pdir, p, p_try) {
-            return MnCross::limit_reached(nfcn_total);
-        }
-
-        let mgr = run_migrad_fixed(fcn, minimum, par, p_try, &mgr_strategy, mgr_tlr, maxcalls);
-        nfcn_total += mgr.nfcn();
-
-        if !mgr.is_valid() {
-            return MnCross::invalid(nfcn_total);
-        }
-        if is_new_minimum(mgr.fval(), fmin, fmin_delta) {
-            let state = mgr.user_state().clone();
-            return MnCross::new_minimum_found(state, nfcn_total);
-        }
+        let (step, mgr, calls) = match fit(a_cross) {
+            Continue(trial) => trial,
+            Break(crossing) => return crossing,
+        };
+        a_cross = step;
+        nfcn_total = calls;
 
         let f_new = mgr.fval();
 
@@ -412,9 +364,57 @@ fn run_migrad_fixed(
     builder.minimize(fcn)
 }
 
-fn at_limit(pdir: f64, p: &MinuitParameter, val: f64) -> bool {
-    (pdir > 0.0 && p.has_upper_limit() && val > p.upper_limit())
-        || (pdir < 0.0 && p.has_lower_limit() && val < p.lower_limit())
+/// Maps trial multipliers to feasible external values.
+struct CrossingLine {
+    midpoint: f64,
+    direction: f64,
+    inward: Option<(f64, f64)>,
+    outward: Option<(f64, f64)>,
+}
+
+impl CrossingLine {
+    fn new(p: &MinuitParameter, midpoint: f64, direction: f64) -> Self {
+        let lower = p.has_lower_limit().then(|| p.lower_limit());
+        let upper = p.has_upper_limit().then(|| p.upper_limit());
+        let (inward, outward) = if direction < 0.0 {
+            (upper, lower)
+        } else {
+            (lower, upper)
+        };
+        let limit = |value| ((value - midpoint) / direction, value);
+        Self {
+            midpoint,
+            direction,
+            inward: inward.map(limit),
+            outward: outward.map(limit),
+        }
+    }
+
+    fn position(&self, step: f64) -> (f64, f64, bool) {
+        let value = self.midpoint + step * self.direction;
+        // Check the external value too, since mapping back from the
+        // multiplier can round past the bound.
+        let beyond = |limit| {
+            if self.direction > 0.0 {
+                value >= limit
+            } else {
+                value <= limit
+            }
+        };
+        if let Some((a, limit)) = self
+            .outward
+            .filter(|&(a, limit)| step >= a || beyond(limit))
+        {
+            return (a, limit, true);
+        }
+        if let Some((a, limit)) = self
+            .inward
+            .filter(|&(a, limit)| step <= a || !beyond(limit))
+        {
+            return (a, limit, false);
+        }
+        (step, value, false)
+    }
 }
 
 fn is_new_minimum(fval: f64, fmin: f64, fmin_delta: f64) -> bool {

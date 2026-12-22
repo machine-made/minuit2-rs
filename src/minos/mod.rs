@@ -268,35 +268,6 @@ impl<'a> MnMinos<'a> {
         // Starting point: current value + step in direction
         let pmid = val + pdir;
 
-        // Check limits
-        if direction > 0.0 && p.has_upper_limit() && pmid > p.upper_limit() {
-            let pmid = p.upper_limit() - 1e-6 * (p.upper_limit() - val).abs().max(1e-10);
-            return function_cross::find_crossing(
-                self.fcn,
-                self.minimum,
-                par,
-                pmid,
-                pdir,
-                self.tolerance,
-                maxcalls,
-                &self.strategy,
-            );
-        }
-
-        if direction < 0.0 && p.has_lower_limit() && pmid < p.lower_limit() {
-            let pmid = p.lower_limit() + 1e-6 * (val - p.lower_limit()).abs().max(1e-10);
-            return function_cross::find_crossing(
-                self.fcn,
-                self.minimum,
-                par,
-                pmid,
-                pdir,
-                self.tolerance,
-                maxcalls,
-                &self.strategy,
-            );
-        }
-
         function_cross::find_crossing(
             self.fcn,
             self.minimum,

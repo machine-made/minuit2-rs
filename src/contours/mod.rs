@@ -49,8 +49,9 @@ impl<'a> MnContours<'a> {
     /// Compute contour points for parameters `par_x` and `par_y`.
     ///
     /// Requests at least four points, beginning with the MINOS cardinal points.
-    /// Returns an empty vector if either axis has invalid MINOS errors or if a
-    /// refinement midpoint is more than `1e-15` below the fitted minimum.
+    /// Returns an empty vector if any MINOS side is invalid or capped at a
+    /// parameter limit, or if a refinement midpoint is more than `1e-15` below
+    /// the fitted minimum. A capped interval can end below the contour level.
     /// # Examples
     ///
     /// ```
@@ -82,7 +83,10 @@ impl<'a> MnContours<'a> {
 
         let (x_minos, y_minos) = self.minos_errors(par_x, par_y);
 
-        if !x_minos.is_valid() || !y_minos.is_valid() {
+        if [&x_minos, &y_minos]
+            .into_iter()
+            .any(|error| !error.is_valid() || error.at_lower_limit() || error.at_upper_limit())
+        {
             return Vec::new();
         }
 
