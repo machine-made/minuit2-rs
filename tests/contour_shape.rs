@@ -7,6 +7,11 @@ use minuit2::{MnContours, MnHesse, MnMigrad};
 
 type Point = (f64, f64);
 
+/// Largest distance of a point from the requested level, with `up` at 1.
+///
+/// The crossing search accepts a point within 1 percent of `up`, as in ROOT.
+const LEVEL_TOLERANCE: f64 = 0.01;
+
 /// Signed area of the polygon through the points, positive counterclockwise.
 fn area(points: &[Point]) -> f64 {
     let next = points.iter().cycle().skip(1);
@@ -59,12 +64,14 @@ fn correlated_ellipses_have_the_right_level_area_and_centre() {
             for &(x, y) in &points {
                 let rise = objective(&[x, y]) - minimum.fval();
                 assert!(
-                    (rise - 1.0).abs() < 0.01,
+                    (rise - 1.0).abs() < LEVEL_TOLERANCE,
                     "rho {rho}, {n} points: ({x}, {y}) rises by {rise}"
                 );
             }
             assert!(encloses(&points, (1.0, 2.0)), "rho {rho}, {n} points");
-            // No inscribed polygon beats equal angles. The bisected one comes close.
+            // No inscribed polygon beats equal angles. The excess is the level
+            // tolerance: the area grows in proportion to the level. The deficit
+            // is for 12 points, where some gaps are bisected and others are not.
             let share = area(&points) / exact;
             assert!(
                 share < polygon_share(n) + 0.01 && share > polygon_share(n) - 0.15,
@@ -95,7 +102,10 @@ fn hidden_parameters_are_refitted_at_each_point() {
     for (x, y) in points {
         let (x, y) = (x - 1.0, y - 2.0);
         let rise = x * x + y * y + x * y;
-        assert!((rise - 1.0).abs() < 0.01, "({x}, {y}) rises by {rise}");
+        assert!(
+            (rise - 1.0).abs() < LEVEL_TOLERANCE,
+            "({x}, {y}) rises by {rise}"
+        );
     }
 }
 
@@ -149,6 +159,7 @@ fn curved_contour_visits_both_sides_and_matches_iminuit() {
     assert!(minimum.is_valid());
 
     // Polygon areas of `Minuit.mncontour` in iminuit 2.33.0 at the same level.
+    // Both searches accept 1 percent in the level, so the areas agree to 1 percent.
     for (n, reference) in REFERENCE_AREAS {
         let points = MnContours::new(&objective, &minimum).points(0, 1, n);
         assert_eq!(points.len(), n);
@@ -178,7 +189,10 @@ fn trials_stay_inside_limits_that_touch_the_contour() {
     assert_eq!(points.len(), 40);
     for (x, y) in points {
         let rise = objective(&[x, y]) - minimum.fval();
-        assert!((rise - 1.0).abs() < 0.01, "({x}, {y}) rises by {rise}");
+        assert!(
+            (rise - 1.0).abs() < LEVEL_TOLERANCE,
+            "({x}, {y}) rises by {rise}"
+        );
     }
 }
 
@@ -207,4 +221,31 @@ fn trials_stay_inside_limits_close_to_the_contour() {
         assert_eq!(points.len(), 40, "limits {lower} and {upper}");
         assert_eq!(outside.get(), 0, "limits {lower} and {upper}");
     }
+}
+
+/// The result grows with the points found, not with the number requested.
+#[test]
+fn a_huge_request_returns_the_points_found() {
+    let calls = Cell::new(0);
+    let budget = Cell::new(usize::MAX);
+    let objective = |p: &[f64]| {
+        calls.set(calls.get() + 1);
+        if calls.get() > budget.get() {
+            return f64::NAN;
+        }
+        p[0] * p[0] + p[0] * p[1] + p[1] * p[1]
+    };
+    let minimum = MnMigrad::new()
+        .add("x", 0.5, 0.1)
+        .add("y", 0.5, 0.1)
+        .minimize(&objective);
+    let minimum = MnHesse::new().calculate(&objective, &minimum);
+    calls.set(0);
+    let extremes = MnContours::new(&objective, &minimum).points(0, 1, 4);
+    assert_eq!(extremes.len(), 4);
+
+    // The objective fails right after the four extremes.
+    budget.set(calls.replace(0));
+    let points = MnContours::new(&objective, &minimum).points(0, 1, usize::MAX);
+    assert_eq!(points.len(), 4);
 }

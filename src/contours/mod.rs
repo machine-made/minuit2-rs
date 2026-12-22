@@ -96,7 +96,10 @@ impl<'a> MnContours<'a> {
     pub fn contour(&self, par_x: usize, par_y: usize, npoints: usize) -> ContoursError {
         let (x_minos, y_minos) = self.minos_errors(par_x, par_y);
         let npoints = npoints.max(4);
-        let budget = 100 * (npoints + 5) * (self.minimum.n_variable_params() + 1);
+        let budget = npoints
+            .saturating_add(5)
+            .saturating_mul(100)
+            .saturating_mul(self.minimum.n_variable_params().saturating_add(1));
         let mut finder = CrossingFinder::new(
             self.fcn,
             self.minimum,
@@ -149,8 +152,8 @@ fn trace(
         1.0 / (y_minos.upper_error() - y_minos.lower_error()),
     );
 
-    let mut points = Vec::with_capacity(npoints);
-    points.extend(extremes);
+    // The caller's `npoints` has no upper bound, so the list grows with the points found.
+    let mut points = extremes.to_vec();
     while points.len() < npoints {
         let Some((index, from, to)) = widest_gap(&points, scale) else {
             break;
