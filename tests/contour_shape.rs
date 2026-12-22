@@ -1,5 +1,6 @@
 //! Contours of correlated and curved objectives: level, area and enclosure.
 
+use std::cell::Cell;
 use std::f64::consts::PI;
 
 use minuit2::{MnContours, MnHesse, MnMigrad};
@@ -178,5 +179,32 @@ fn trials_stay_inside_limits_that_touch_the_contour() {
     for (x, y) in points {
         let rise = objective(&[x, y]) - minimum.fval();
         assert!((rise - 1.0).abs() < 0.01, "({x}, {y}) rises by {rise}");
+    }
+}
+
+/// The objective is `NaN` outside its limits. Rounding must not put a trial there.
+#[test]
+fn trials_stay_inside_limits_close_to_the_contour() {
+    let (rho, centre) = (0.98, 0.137);
+    for k in 1..=60 {
+        let upper = centre + 1.0 + 0.0007 * f64::from(k);
+        let lower = centre - 1.0 - 0.0011 * f64::from(k);
+        let outside = Cell::new(0);
+        let objective = |p: &[f64]| {
+            if p.iter().any(|v| !(lower..=upper).contains(v)) {
+                outside.set(outside.get() + 1);
+                return f64::NAN;
+            }
+            let (x, y) = (p[0] - centre, p[1] - centre);
+            (x * x - 2.0 * rho * x * y + y * y) / (1.0 - rho * rho)
+        };
+        let minimum = MnMigrad::new()
+            .add_limited("x", centre + 0.2, 0.1, lower, upper)
+            .add_limited("y", centre + 0.1, 0.1, lower, upper)
+            .minimize(&objective);
+        let minimum = MnHesse::new().calculate(&objective, &minimum);
+        let points = MnContours::new(&objective, &minimum).points(0, 1, 40);
+        assert_eq!(points.len(), 40, "limits {lower} and {upper}");
+        assert_eq!(outside.get(), 0, "limits {lower} and {upper}");
     }
 }
