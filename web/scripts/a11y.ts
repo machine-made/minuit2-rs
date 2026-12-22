@@ -717,6 +717,78 @@ try {
         "PASS contour axis during fit sends no stale contour request",
       );
     }
+    // A superseded scan must clear its spinner when selection becomes fixed.
+    await page.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        const send = Worker.prototype.postMessage;
+        let profileRequests = 0;
+        Worker.prototype.postMessage = function(message, ...args) {
+          if (message?.type === "profile" && ++profileRequests >= 2) {
+            setTimeout(() => send.call(this, message, ...args), 10000);
+          } else {
+            send.call(this, message, ...args);
+          }
+        };
+      })()`,
+    });
+    await page.send("Page.navigate", {
+      url: `http://127.0.0.1:${port}/?case=radial_velocity&anim=0`,
+    });
+    await waitFitReady(page, "profile loading radial velocity");
+    const changedProfile = await page.evaluate(`(() => {
+      const panel = Array.from(document.querySelectorAll('section.panel')).find(
+        item => item.querySelector('h3')?.textContent?.includes('Likelihood Profile')
+      );
+      const button = panel?.querySelector('button[aria-pressed="false"]');
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`);
+    let scanStarted = false;
+    for (let attempt = 0; attempt < 100 && !scanStarted; attempt += 1) {
+      scanStarted =
+        (await page.evaluate(
+          "document.body.innerText.includes('scanning…')",
+        )) === true;
+      if (!scanStarted) await Bun.sleep(50);
+    }
+    const selectedFixed = await page.evaluate(`(() => {
+      const panel = Array.from(document.querySelectorAll('section.panel')).find(
+        item => item.querySelector('h3')?.textContent?.includes('Likelihood Profile')
+      );
+      const selected = panel?.querySelector('button[aria-pressed="true"]');
+      const name = selected?.textContent?.trim();
+      const toggle = name && document.querySelector('button[aria-label="Fix ' + name + '"]');
+      if (!toggle || toggle.disabled) return null;
+      toggle.click();
+      return name;
+    })()`);
+    await Bun.sleep(150);
+    const staleScan = await page.evaluate(
+      "document.body.innerText.includes('scanning…')",
+    );
+    await waitFitReady(page, "profile refit after fixing selected parameter");
+    const fixedAfterRefit = await page.evaluate(
+      `document.querySelector('button[aria-label="Fix ${selectedFixed}"]')?.getAttribute('aria-checked') === 'true'`,
+    );
+    if (
+      !changedProfile ||
+      !scanStarted ||
+      !selectedFixed ||
+      !fixedAfterRefit ||
+      staleScan
+    ) {
+      failures += 1;
+      console.error("FAIL fixed profile selection clears loading", {
+        changedProfile,
+        scanStarted,
+        selectedFixed,
+        fixedAfterRefit,
+        staleScan,
+      });
+    } else {
+      console.log("PASS fixed profile selection clears loading");
+    }
   } finally {
     await page.close();
   }

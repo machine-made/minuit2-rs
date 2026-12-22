@@ -172,6 +172,7 @@ export function App() {
       setStatus("fitting");
       setContourLoading(false);
       setProfile(null);
+      setProfileLoading(false);
       setContourOverride(null);
       setCurvePoints(null);
       try {
@@ -374,6 +375,7 @@ export function App() {
 
   // Live 1D likelihood profile scan in Rust/WASM
   useEffect(() => {
+    setProfileLoading(false);
     if (result === null) return;
     setProfile(null);
     const param = result.parameters[selectedParam];
