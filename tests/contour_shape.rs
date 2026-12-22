@@ -1,0 +1,182 @@
+//! Contours of correlated and curved objectives: level, area and enclosure.
+
+use std::f64::consts::PI;
+
+use minuit2::{MnContours, MnHesse, MnMigrad};
+
+type Point = (f64, f64);
+
+/// Signed area of the polygon through the points, positive counterclockwise.
+fn area(points: &[Point]) -> f64 {
+    let next = points.iter().cycle().skip(1);
+    points
+        .iter()
+        .zip(next)
+        .map(|(p, q)| 0.5 * (p.0 * q.1 - p.1 * q.0))
+        .sum()
+}
+
+/// Whether the polygon through the points holds `centre` (ray crossing count).
+fn encloses(points: &[Point], centre: Point) -> bool {
+    let next = points.iter().cycle().skip(1);
+    points
+        .iter()
+        .zip(next)
+        .filter(|(p, q)| {
+            (p.1 > centre.1) != (q.1 > centre.1)
+                && centre.0 < (q.0 - p.0) * (centre.1 - p.1) / (q.1 - p.1) + p.0
+        })
+        .count()
+        % 2
+        == 1
+}
+
+/// Area of the polygon with `n` corners at equal angles, over that of its ellipse.
+fn polygon_share(n: u32) -> f64 {
+    let angle = 2.0 * PI / f64::from(n);
+    angle.sin() / angle
+}
+
+#[test]
+fn correlated_ellipses_have_the_right_level_area_and_centre() {
+    for rho in [0.0, 0.9, 0.98, -0.99, 0.999] {
+        let objective = move |p: &[f64]| {
+            let (x, y) = (p[0] - 1.0, p[1] - 2.0);
+            (x * x - 2.0 * rho * x * y + y * y) / (1.0 - rho * rho)
+        };
+        let minimum = MnMigrad::new()
+            .add("x", 0.5, 0.1)
+            .add("y", 1.5, 0.1)
+            .minimize(&objective);
+        let minimum = MnHesse::new().calculate(&objective, &minimum);
+        assert!(minimum.is_valid(), "rho {rho}");
+        let exact = PI * (1.0 - rho * rho).sqrt();
+
+        for n in [8, 12, 20, 80] {
+            let points = MnContours::new(&objective, &minimum).points(0, 1, n as usize);
+            assert_eq!(points.len(), n as usize, "rho {rho}");
+            for &(x, y) in &points {
+                let rise = objective(&[x, y]) - minimum.fval();
+                assert!(
+                    (rise - 1.0).abs() < 0.01,
+                    "rho {rho}, {n} points: ({x}, {y}) rises by {rise}"
+                );
+            }
+            assert!(encloses(&points, (1.0, 2.0)), "rho {rho}, {n} points");
+            // No inscribed polygon beats equal angles. The bisected one comes close.
+            let share = area(&points) / exact;
+            assert!(
+                share < polygon_share(n) + 0.01 && share > polygon_share(n) - 0.15,
+                "rho {rho}, {n} points: area share {share}"
+            );
+        }
+    }
+}
+
+#[test]
+fn hidden_parameters_are_refitted_at_each_point() {
+    // The profile over z is x^2 + y^2 + xy up to a shift, while the slice at
+    // the fitted z is narrower.
+    let objective = |p: &[f64]| {
+        let (x, y, z) = (p[0] - 1.0, p[1] - 2.0, p[2] - 3.0);
+        x * x + y * y + x * y + 5.0 * (z - 2.0 * x + y).powi(2)
+    };
+    let minimum = MnMigrad::new()
+        .add("x", 0.5, 0.1)
+        .add("y", 0.5, 0.1)
+        .add("z", 0.0, 0.1)
+        .minimize(&objective);
+    let minimum = MnHesse::new().calculate(&objective, &minimum);
+    assert!(minimum.is_valid());
+
+    let points = MnContours::new(&objective, &minimum).points(0, 1, 24);
+    assert_eq!(points.len(), 24);
+    for (x, y) in points {
+        let (x, y) = (x - 1.0, y - 2.0);
+        let rise = x * x + y * y + x * y;
+        assert!((rise - 1.0).abs() < 0.01, "({x}, {y}) rises by {rise}");
+    }
+}
+
+/// Distance modulus in a flat universe with constant dark energy, up to a constant.
+fn distance_modulus(z: f64, omega_m: f64, w: f64) -> f64 {
+    let inverse_rate = |z: f64| {
+        let matter = omega_m * (1.0 + z).powi(3);
+        let dark_energy = (1.0 - omega_m) * (1.0 + z).powf(3.0 * (1.0 + w));
+        (matter + dark_energy).sqrt().recip()
+    };
+    // Simpson rule with 16 intervals.
+    let sum: f64 = (0..=16_u32)
+        .map(|k| {
+            let weight = match k {
+                0 | 16 => 1.0,
+                k if k % 2 == 1 => 4.0,
+                _ => 2.0,
+            };
+            weight * inverse_rate(z * f64::from(k) / 16.0)
+        })
+        .sum();
+    5.0 * ((1.0 + z) * sum * z / 48.0).log10()
+}
+
+/// iminuit 2.33.0 polygon areas for the curved case: number of points, area.
+const REFERENCE_AREAS: [(usize, f64); 4] = [
+    (8, 0.011_579_933_066),
+    (16, 0.013_348_339_215),
+    (40, 0.013_905_109_772),
+    (80, 0.014_027_262_867),
+];
+
+#[test]
+fn curved_contour_visits_both_sides_and_matches_iminuit() {
+    // Noise-free distances at 40 redshifts: a curved valley in (omega_m, w).
+    let objective = |p: &[f64]| {
+        (0..40_u32)
+            .map(|i| {
+                let z = 0.02 + 0.03 * f64::from(i);
+                let model = distance_modulus(z, p[0], p[1]) + p[2];
+                ((model - distance_modulus(z, 0.3, -1.0)) / 0.05).powi(2)
+            })
+            .sum()
+    };
+    let minimum = MnMigrad::new()
+        .add_limited("omega_m", 0.25, 0.05, 0.0, 1.0)
+        .add("w", -0.9, 0.1)
+        .add("offset", 0.01, 0.02)
+        .minimize(&objective);
+    let minimum = MnHesse::new().calculate(&objective, &minimum);
+    assert!(minimum.is_valid());
+
+    // Polygon areas of `Minuit.mncontour` in iminuit 2.33.0 at the same level.
+    for (n, reference) in REFERENCE_AREAS {
+        let points = MnContours::new(&objective, &minimum).points(0, 1, n);
+        assert_eq!(points.len(), n);
+        assert!(encloses(&points, (0.3, -1.0)), "{n} points: {points:?}");
+        let ratio = area(&points) / reference;
+        assert!((ratio - 1.0).abs() < 0.01, "{n} points: area ratio {ratio}");
+    }
+}
+
+#[test]
+fn trials_stay_inside_limits_that_touch_the_contour() {
+    // The extremes are at 1 and -1. Search lines start inside the ellipse and
+    // would step past limits this close.
+    let limit = 1.001;
+    let objective = |p: &[f64]| {
+        assert!(p[0].abs() <= limit && p[1].abs() <= limit, "{p:?}");
+        (p[0] * p[0] - 1.6 * p[0] * p[1] + p[1] * p[1]) / 0.36
+    };
+    let minimum = MnMigrad::new()
+        .add_limited("x", 0.2, 0.1, -limit, limit)
+        .add_limited("y", 0.1, 0.1, -limit, limit)
+        .minimize(&objective);
+    let minimum = MnHesse::new().calculate(&objective, &minimum);
+    assert!(minimum.is_valid());
+
+    let points = MnContours::new(&objective, &minimum).points(0, 1, 40);
+    assert_eq!(points.len(), 40);
+    for (x, y) in points {
+        let rise = objective(&[x, y]) - minimum.fval();
+        assert!((rise - 1.0).abs() < 0.01, "({x}, {y}) rises by {rise}");
+    }
+}
