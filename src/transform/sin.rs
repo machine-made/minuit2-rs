@@ -26,8 +26,23 @@ impl SinTransform {
     #[must_use]
     pub fn dext2int(&self, value: f64, upper: f64, lower: f64, prec: &MnMachinePrecision) -> f64 {
         let int = self.ext2int(value, upper, lower, prec);
-        let d = self.dint2ext(int, upper, lower);
-        if d.abs() > prec.eps2() { 1.0 / d } else { 0.0 }
+        Self::inverse_at_angle(int, upper, lower, prec)
+    }
+
+    pub(crate) fn inverse_at_angle(
+        angle: f64,
+        upper: f64,
+        lower: f64,
+        prec: &MnMachinePrecision,
+    ) -> f64 {
+        // Test the dimensionless cosine. The size of dx/du also depends
+        // on the external unit, even at the midpoint of the interval.
+        let cosine = angle.cos();
+        if cosine.abs() <= prec.eps2() {
+            return 0.0;
+        }
+        let inverse = (0.5 * ((upper - lower) * cosine)).recip();
+        if inverse.is_finite() { inverse } else { 0.0 }
     }
 }
 
