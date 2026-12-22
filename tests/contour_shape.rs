@@ -249,3 +249,36 @@ fn a_huge_request_returns_the_points_found() {
     let points = MnContours::new(&objective, &minimum).points(0, 1, usize::MAX);
     assert_eq!(points.len(), 4);
 }
+
+/// MINOS can end on a limit without a capped error. The sum of the fitted value and that
+/// error must not round past the limit.
+#[test]
+fn extremes_on_a_limit_do_not_round_past_it() {
+    for k in 0..60 {
+        let centre = 0.137 * f64::from(k + 1);
+        let lower = centre - 0.9 - 0.0002 * f64::from(k);
+        let upper = centre + 0.9 + 0.0003 * f64::from(k);
+        let outside = Cell::new(0);
+        // Near its limits each term is one rounding step above the level, so MINOS
+        // accepts its first trial there. The objective is NaN outside the limits.
+        let term = |v: f64| {
+            if !(lower..=upper).contains(&v) {
+                outside.set(outside.get() + 1);
+                f64::NAN
+            } else if (v - centre).abs() < 0.8 {
+                (v - centre).powi(2)
+            } else {
+                1.0 + f64::EPSILON
+            }
+        };
+        let objective = |p: &[f64]| term(p[0]) + term(p[1]);
+        let minimum = MnMigrad::new()
+            .add_limited("x", centre, 0.1, lower, upper)
+            .add_limited("y", centre, 0.1, lower, upper)
+            .minimize(&objective);
+        let minimum = MnHesse::new().calculate(&objective, &minimum);
+        let points = MnContours::new(&objective, &minimum).points(0, 1, 4);
+        assert_eq!(points.len(), 4, "limits {lower} and {upper}");
+        assert_eq!(outside.get(), 0, "limits {lower} and {upper}");
+    }
+}

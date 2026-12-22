@@ -218,10 +218,10 @@ fn extremes(
     y_minos: &MinosError,
 ) -> Option<[Point; 4]> {
     let (x, y) = (x_minos.parameter(), y_minos.parameter());
-    let left = x_minos.min() + x_minos.lower_error();
-    let right = x_minos.min() + x_minos.upper_error();
-    let bottom = y_minos.min() + y_minos.lower_error();
-    let top = y_minos.min() + y_minos.upper_error();
+    let left = finder.inside(x, x_minos.min() + x_minos.lower_error());
+    let right = finder.inside(x, x_minos.min() + x_minos.upper_error());
+    let bottom = finder.inside(y, y_minos.min() + y_minos.lower_error());
+    let top = finder.inside(y, y_minos.min() + y_minos.upper_error());
     Some([
         (left, finder.refit_other(x_minos.lower(), (x, left), y)?),
         (finder.refit_other(y_minos.lower(), (y, bottom), x)?, bottom),

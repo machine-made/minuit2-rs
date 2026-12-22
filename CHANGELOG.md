@@ -5,6 +5,7 @@
 - Added `ParameterError`, with `MnMinos::try_minos_error`, `MnContours::try_contour` and `MnScan::try_scan`. They name an unknown, fixed or repeated parameter instead of a panic or an invalid result
 - Fixed An analytical gradient that does not cover every free parameter gives an invalid fit. It caused a panic
 - Fixed `MnContours` accepts any number of requested points. A very large number overflowed its call budget
+- Fixed `MnContours` holds the ends of a contour at the parameter limits. Rounding could put an end just past a limit, and the contour was empty if the objective is undefined there
 - Changed Lints deny `unwrap`, `expect`, `panic!`, unchecked indexing and overflowing arithmetic in the library. Each exception states its reason. Fit results are unchanged
 - Added The ROOT comparison covers contour points, on a weakly correlated quadratic and on a strongly correlated curved valley. The comparison script now returns exit status 1 if a workload fails
 - Fixed MINOS finds the crossing on curved valleys. The last stage of its search could lose the crossing and return an invalid error, for example the lower error of `y` for the Rosenbrock function. It now keeps one trial on each side of the level, as in ROOT, and shares this search with `MnContours`
