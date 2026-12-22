@@ -320,6 +320,8 @@ def main() -> None:
         fit = make_fit(name, chi2, starts, steps, limits, names)
         fit.strategy = 2
         fit.migrad()
+        chi2_rel = abs(fit.fval - reference["chi2"]) / max(abs(reference["chi2"]), 1e-12)
+        chi2_ok = math.isfinite(chi2_rel) and chi2_rel <= 1e-6
         fresh = make_fit(name, chi2, tuple(p["value"] for p in reference["parameters"]), steps, limits, names)
         fresh.strategy = 1
         fresh.hesse()
@@ -360,16 +362,16 @@ def main() -> None:
             for axis in contour_axes:
                 profile.fixed[names[axis]] = True
             profile.migrad()
-            dev = abs(profile.fval - reference["chi2"] - 1.0)
+            dev = abs(profile.fval - fit.fval - 1.0)
             if math.isnan(dev) or dev > max_contour_dev:
                 max_contour_dev = dev
             contour_ok = contour_ok and profile.valid and not (dev > 0.01 or math.isnan(dev))
-        passed = fit.valid and fresh.valid and max_value <= 1e-6 and max_error <= 1e-4
+        passed = fit.valid and fresh.valid and chi2_ok and max_value <= 1e-6 and max_error <= 1e-4
         passed = passed and contour_ok
         successes += passed
         print(
             f"{name}: valid={fit.valid}, fresh_valid={fresh.valid}, "
-            f"max value rel={max_value:.3g} ({worst_value}), "
+            f"chi2 rel={chi2_rel:.3g}, max value rel={max_value:.3g} ({worst_value}), "
             f"max fresh error rel={max_error:.3g} ({worst_error}), "
             f"contour profile dev={max_contour_dev:.3g}, pass={passed}"
         )

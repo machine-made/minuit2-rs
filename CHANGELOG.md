@@ -7,7 +7,7 @@
 ## 0.7.1
 
 - Added A browser package, `minuit2-wasm`, with synchronous JavaScript cost functions, Migrad, Simplex, Minimize, Hesse, MINOS, contours and scans. Results are bit-identical to native Rust on the 15 reference workloads. It is built locally and is not published to npm
-- Added Five native astronomy fit examples for a gamma-ray spectrum, an exoplanet transit, a rotation curve, a supernova Hubble diagram and a radial-velocity orbit. Each example fits a licensed reduced table and writes reference values, fresh-seed Hesse errors, MINOS errors and contour points. An independent check script compares all five fits against iminuit
+- Added five native astronomy fit examples: a gamma-ray spectrum, an exoplanet transit, a rotation curve, a supernova Hubble diagram, and a radial-velocity orbit. Each fits a licensed reduced table and writes reference values, fresh-seed Hesse errors, MINOS errors, and contour points. An independent script compares all five fits against iminuit.
 - Changed The crate forbids unsafe code, and CI runs cargo-mutants, cargo-fuzz and cargo-semver-checks. Mutation testing shards the library across eight jobs. These quality checks do not change runtime behavior
 - Fixed The square-root transforms preserve small positive distances to one-sided limits. For example, Migrad now evaluates a start of `7.5e-13` at the supplied value for a lower limit of zero. By Christoph Deil (@cdeil), #58
 - Fixed Hesse now reports the nonlinear transform of the internal error for parameters with limits, as ROOT does. The previous linearised errors were off by up to 25 percent in the regression cases

@@ -53,8 +53,8 @@ wasm tools (`wasm-bindgen-cli` 0.2.108 and `binaryen` `wasm-opt`).
 ```sh
 cd web
 bun install
-WASM_BINDGEN=$HOME/.cache/coders/wasm-tools/bin/wasm-bindgen \
-WASM_OPT=$HOME/.cache/coders/MAC-437/cargo-target/tools/npm/node_modules/binaryen/bin/wasm-opt \
+WASM_BINDGEN=/path/to/wasm-bindgen \
+WASM_OPT=/path/to/wasm-opt \
 bun run check
 bun run scripts/parity.ts
 bun run scripts/a11y.ts
@@ -64,35 +64,35 @@ bun run preview   # build + serve on http://127.0.0.1:8000
 
 `CARGO_TARGET_DIR` is honoured. Without `WASM_OPT` the wasm is bundled
 unoptimized (larger).
+Install the wasm tools as described in `minuit2-wasm/README.md`.
 
 ## Budgets (measured by `bun run check`, gzip)
 
 | Artifact | Measured | Budget |
 | --- | ---: | ---: |
-| wasm | 139,034 B | 250,000 B |
-| JS | 128,907 B | 150,000 B |
-| CSS | 6,684 B | 150,000 B |
-| JS + CSS | 135,591 B | 150,000 B |
-| First load (html+js+css+wasm) | 275,098 B | 600,000 B |
-| Largest dataset (transit) | 4,607 B | 200,000 B |
+| wasm | 186,856 B | 250,000 B |
+| JS | 128,183 B | 150,000 B |
+| CSS | 6,557 B | 150,000 B |
+| JS + CSS + worker | 136,918 B | 150,000 B |
+| First load (html+js+css+wasm+worker) | 324,255 B | 600,000 B |
+| Largest dataset (transit) | 4,319 B | 200,000 B |
 
 ## Browser == native
 
 `scripts/parity.ts` fits all five cases in headless Chromium and compares
-with the native reference JSONs: transit, supernova, and radial velocity
-are bit-identical (`0 ULP`, equal `nfcn`); blazar and rotation agree to
-`7.07e-10` / `1.91e-10` relative in values and `1.56e-7` / `2.58e-6` in
-fresh-seed HESSE errors (`nfcn` `3286/3286` and `2070/2068`).
+with the native reference JSONs. Supernova and radial velocity are
+bit-identical in the checked fit values and HESSE errors. The largest
+relative value difference is `7.07e-10` (blazar); the largest fresh-seed
+HESSE error difference is `9.46e-6` (transit). Transit uses `2476/2476`
+evaluations and rotation uses `2074/2072` (browser/native).
 
 ## Deviations from the plan file
 
 - Motion uses `motion/mini` (`animate()`) for DOM entrance transitions
   alongside an eased `requestAnimationFrame` loop for the numeric trace
-  cursor. Using `motion/react` `LazyMotion` + `domAnimation` with
-  Tailwind v4 and Radix `tabs`/`dialog`/`slider`/`switch` was measured at
-  `178,731 B` gz for `JS + CSS` (`172,036 B` JS + `6,695 B` CSS),
-  exceeding the `150,000 B` gz budget; switching to `motion/mini` brings
-  `JS + CSS` to `135,591 B` gz (`~14.4 KB` margin).
+  cursor. With Tailwind v4 and Radix, `motion/react` `LazyMotion` +
+  `domAnimation` produces `178,731 B` gz of JS + CSS, above the
+  `150,000 B` budget. `motion/mini` produces `135,591 B` gz of JS + CSS.
 - Screenshots (1440 px desktop and 390 px phone for all five cases) and
   `scripts/a11y.ts` replace screen recordings and Lighthouse as the local
   verification artifacts; `vercel` is not run here.

@@ -8,15 +8,17 @@ interface CodeDrawerProps {
 
 export function CodeDrawer({ meta }: CodeDrawerProps) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const cliCommand = `cargo run --release --example astro_${meta.id}`;
 
   async function copyCommand() {
     try {
       await navigator.clipboard.writeText(cliCommand);
       setCopied(true);
+      setCopyFailed(false);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      // clipboard unavailable in restricted environments
+      setCopyFailed(true);
     }
   }
 
@@ -83,7 +85,11 @@ export function CodeDrawer({ meta }: CodeDrawerProps) {
                   onClick={() => void copyCommand()}
                   className="rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:border-sky-400"
                 >
-                  {copied ? "Copied" : "Copy command"}
+                  {copyFailed
+                    ? "Copy failed"
+                    : copied
+                      ? "Copied"
+                      : "Copy command"}
                 </button>
               </div>
               <pre className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-3.5 font-mono text-xs text-emerald-300">

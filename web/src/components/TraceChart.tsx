@@ -33,7 +33,7 @@ export function TraceChart({ result, progress, onReplay }: TraceChartProps) {
     [margin.left, margin.left + plotW],
   );
   const scaleY = makeScale(true, yDomain, [margin.top + plotH, margin.top]);
-  const yTicks = logTicks(scaleY.domain()).slice(0, 4);
+  const yTicks = logTicks(scaleY.domain());
 
   const path = usable
     .map(
@@ -53,7 +53,7 @@ export function TraceChart({ result, progress, onReplay }: TraceChartProps) {
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-slate-100">
-            MIGRAD evaluation trace
+            Full fit evaluation trace
           </h3>
           <p className="text-xs text-slate-400">
             Real χ² path recorded inside the Rust FCN wrapper (

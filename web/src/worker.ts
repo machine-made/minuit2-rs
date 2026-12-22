@@ -71,7 +71,15 @@ const scope = globalThis as unknown as WorkerScope;
 let ready: Promise<unknown> | null = null;
 
 function ensureReady(): Promise<unknown> {
-  ready ??= init(new URL("minuit2_astro_engine_bg.wasm", scope.location.href));
+  ready ??= init({
+    module_or_path: new URL(
+      "minuit2_astro_engine_bg.wasm",
+      scope.location.href,
+    ),
+  }).catch((error: unknown) => {
+    ready = null;
+    throw error;
+  });
   return ready;
 }
 

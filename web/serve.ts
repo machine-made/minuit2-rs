@@ -16,6 +16,7 @@ const types: Record<string, string> = {
 
 Bun.serve({
   port,
+  hostname: "127.0.0.1",
   fetch(request) {
     const url = new URL(request.url);
     const pathname = url.pathname === "/" ? "/index.html" : url.pathname;

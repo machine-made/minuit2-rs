@@ -95,8 +95,11 @@ export function CorrelationMatrix({ result }: { result: FitResult }) {
                       key={other}
                       style={{ backgroundColor: background }}
                       title={label}
+                      tabIndex={0}
                       onMouseEnter={() => setHovered(label)}
                       onMouseLeave={() => setHovered(null)}
+                      onFocus={() => setHovered(label)}
+                      onBlur={() => setHovered(null)}
                       className={`rounded border border-slate-800/80 text-center text-slate-50 ${
                         compact ? "px-1 py-1" : "min-w-[38px] px-1.5 py-1.5"
                       }`}
@@ -113,7 +116,7 @@ export function CorrelationMatrix({ result }: { result: FitResult }) {
       <div className="mt-2 min-h-[18px] font-mono text-xs text-slate-300">
         {hovered ?? (
           <span className="text-slate-400">
-            Hover a cell to inspect exact HESSE correlation ρ(i, j).
+            Hover or focus a cell to inspect exact HESSE correlation ρ(i, j).
           </span>
         )}
       </div>

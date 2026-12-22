@@ -66,23 +66,10 @@ run([
   wasmPath,
 ]);
 
-const wasmOptCandidates = [
-  process.env.WASM_OPT,
-  join(
-    targetDir,
-    "tools",
-    "npm",
-    "node_modules",
-    "binaryen",
-    "bin",
-    "wasm-opt",
-  ),
-  Bun.which("wasm-opt") ?? undefined,
-].filter(
-  (candidate): candidate is string =>
-    candidate !== undefined && candidate.length > 0,
-);
-const wasmOpt = wasmOptCandidates.find((candidate) => existsSync(candidate));
+const wasmOpt = process.env.WASM_OPT;
+if (wasmOpt && !existsSync(wasmOpt)) {
+  throw new Error(`WASM_OPT does not exist: ${wasmOpt}`);
+}
 const boundWasm = join(pkgDir, "minuit2_astro_engine_bg.wasm");
 if (wasmOpt) {
   const optimized = `${boundWasm}.opt`;

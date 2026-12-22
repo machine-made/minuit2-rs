@@ -19,6 +19,7 @@ pub mod contours_error;
 pub use contours_error::ContoursError;
 
 use std::cell::Cell;
+use std::collections::HashSet;
 
 use crate::fcn::FCN;
 use crate::migrad::MnMigrad;
@@ -27,6 +28,41 @@ use crate::minos::MnMinos;
 use crate::minos::function_cross::add_parameter_to_builder;
 use crate::minos::minos_error::MinosError;
 use crate::strategy::MnStrategy;
+
+type GapKey = (u64, u64, u64, u64);
+
+fn gap_key(points: &[(f64, f64)], index: usize) -> GapKey {
+    let next = (index + 1) % points.len();
+    (
+        points[index].0.to_bits(),
+        points[index].1.to_bits(),
+        points[next].0.to_bits(),
+        points[next].1.to_bits(),
+    )
+}
+
+fn largest_gap(
+    points: &[(f64, f64)],
+    horizontal_scale: f64,
+    vertical_scale: f64,
+    failed: &HashSet<GapKey>,
+) -> Option<usize> {
+    (0..points.len())
+        .filter(|&i| !failed.contains(&gap_key(points, i)))
+        .map(|i| {
+            let next = (i + 1) % points.len();
+            let dx = (points[next].0 - points[i].0) * horizontal_scale;
+            let dy = (points[next].1 - points[i].1) * vertical_scale;
+            (i, dx * dx + dy * dy)
+        })
+        .filter(|(_, distance)| distance.is_finite() && *distance > 0.0)
+        .max_by(|left, right| {
+            left.1
+                .total_cmp(&right.1)
+                .then_with(|| right.0.cmp(&left.0))
+        })
+        .map(|(index, _)| index)
+}
 
 /// Compute 2D confidence contours.
 /// # Examples
@@ -162,24 +198,17 @@ impl<'a> MnContours<'a> {
 
         // Add more points by bisecting largest gaps
         let remaining = npoints - 4;
+        // Skip a gap after a failed solve, so the next attempt tries another gap.
+        let mut failed_gaps = HashSet::new();
         for _ in 0..remaining {
             if pts.len() < 2 {
                 break;
             }
 
-            // Find largest gap (in scaled distance)
-            let mut max_dist = 0.0_f64;
-            let mut max_idx = 0;
-            for i in 0..pts.len() {
-                let j = (i + 1) % pts.len();
-                let dx = (pts[j].0 - pts[i].0) * horizontal_scale;
-                let dy = (pts[j].1 - pts[i].1) * vertical_scale;
-                let dist = (dx * dx + dy * dy).sqrt();
-                if dist > max_dist {
-                    max_dist = dist;
-                    max_idx = i;
-                }
-            }
+            let Some(max_idx) = largest_gap(&pts, horizontal_scale, vertical_scale, &failed_gaps)
+            else {
+                break;
+            };
 
             let j = (max_idx + 1) % pts.len();
             let mid_x = 0.5 * (pts[max_idx].0 + pts[j].0);
@@ -193,6 +222,7 @@ impl<'a> MnContours<'a> {
             let ny = dx * vertical_scale;
             let norm = (nx * nx + ny * ny).sqrt();
             if norm < 1e-15 {
+                failed_gaps.insert(gap_key(&pts, max_idx));
                 continue;
             }
 
@@ -212,6 +242,7 @@ impl<'a> MnContours<'a> {
                 &profile_migrad_calls,
             );
             if !new_x.is_finite() || !new_y.is_finite() {
+                failed_gaps.insert(gap_key(&pts, max_idx));
                 continue;
             }
 
@@ -219,6 +250,7 @@ impl<'a> MnContours<'a> {
             let seg_dist =
                 ((new_x - pts[max_idx].0).powi(2) + (new_y - pts[max_idx].1).powi(2)).sqrt();
             if seg_dist < 1e-10 {
+                failed_gaps.insert(gap_key(&pts, max_idx));
                 continue;
             }
 
@@ -569,5 +601,20 @@ impl<'a> MnContours<'a> {
         let minos = MnMinos::new(self.fcn, self.minimum).with_strategy(self.strategy.strategy());
 
         (minos.minos_error(par_x), minos.minos_error(par_y))
+    }
+}
+
+#[cfg(test)]
+mod gap_tests {
+    use super::{gap_key, largest_gap};
+    use std::collections::HashSet;
+
+    #[test]
+    fn failed_largest_gap_moves_to_next_gap() {
+        let points = [(0.0, 0.0), (3.0, 0.0), (3.0, 2.0), (0.0, 2.0)];
+        let mut failed = HashSet::new();
+        assert_eq!(largest_gap(&points, 1.0, 1.0, &failed), Some(0));
+        failed.insert(gap_key(&points, 0));
+        assert_eq!(largest_gap(&points, 1.0, 1.0, &failed), Some(2));
     }
 }

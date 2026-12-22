@@ -78,9 +78,10 @@ let contour = MnContours::new(&fcn, &hesse).points(0, 1, 8);`,
     .with_strategy(2)
     .minimize(&fcn);
 let minos_b = MnMinos::new(&fcn, &hesse).minos(1);`,
-    sourceLabel: "TESS data-validation product via MAST (CC0)",
+    sourceLabel:
+      "TESS WASP-18 b product via MAST (NASA mission data: CC0 absent a restrictive notice)",
     sourceUrl:
-      "https://exo.mast.stsci.edu/api/v0.1/dvdata/tess/100100827/table/?tce=TCE_1&sector=s0001-s0003",
+      "https://spacetelescope.github.io/notebooks/notebooks/MAST/TESS/beginner_tess_exomast/beginner_tess_exomast.html",
     paramLabels: {
       radius_ratio: "R_p / R★",
       impact_parameter: "Impact parameter b",

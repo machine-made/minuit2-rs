@@ -182,7 +182,7 @@ export function ParameterDeck({
                   max={hi}
                   step={(hi - lo) / 200}
                   value={[Math.min(hi, Math.max(lo, startValue))]}
-                  disabled={!controls}
+                  disabled={!controls || fitting}
                   onValueChange={(values) => {
                     const next = values[0];
                     if (next !== undefined) onUpdateStart(index, next);

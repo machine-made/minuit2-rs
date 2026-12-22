@@ -9,9 +9,13 @@ export function sig(value: number | null | undefined, digits = 4): string {
   }
   const magnitude = Math.abs(value);
   if (magnitude < 1e-3 || magnitude >= 1e5) {
-    return value.toExponential(2);
+    return value.toExponential(Math.max(digits - 1, 0));
   }
-  return String(parseFloat(value.toPrecision(digits)));
+  const rounded = Number(value.toPrecision(digits));
+  if (Math.abs(rounded) >= 1e5) {
+    return rounded.toExponential(Math.max(digits - 1, 0));
+  }
+  return String(rounded);
 }
 
 export function sigSigned(

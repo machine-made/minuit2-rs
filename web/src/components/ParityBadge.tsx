@@ -61,7 +61,7 @@ export function ParityBadge({
     : "border-rose-400/40 bg-rose-950/60 text-rose-200 hover:border-rose-300";
 
   const statusText = comparison.bitIdentical
-    ? "Browser = Native · 0 ULP (bit-identical)"
+    ? "Fit values + HESSE = Native · 0 ULP"
     : comparison.withinTolerance
       ? `Browser = Native · Δmax ${formatSci(comparison.maxValueRel)} (${formatUlp(comparison.maxUlp)})`
       : `Parity mismatch · Δmax ${formatSci(comparison.maxValueRel)}`;
@@ -92,7 +92,7 @@ export function ParityBadge({
               WASM vs Native Reference JSON
             </span>
             <span className="font-mono text-emerald-300">
-              {comparison.withinTolerance ? "PASS 5/5 rule" : "CHECK"}
+              {comparison.withinTolerance ? "PASS this case" : "CHECK"}
             </span>
           </div>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 font-mono tabular-nums sm:grid-cols-3">
