@@ -25,3 +25,9 @@ The actual build uses the absolute paths under the repository's `third_party` di
 The table uses Euclidean parameter distance and **relative Frobenius covariance distance**, the latter divided by the norm of the C++ covariance. For valid fits, comparison thresholds are 1e-4 for parameters and 1e-3 for relative covariance. Invalid fits are labeled INVALID and have no reported accuracy distance. These thresholds report agreement; they do not change library acceptance criteria.
 
 Timing columns report observations, not a claim that a difference exceeds noise. MAC-174 has not supplied an applicable completed noise calibration for this benchmark; no timing difference is classified as real until that band is available. The min, median, max, and IQR expose variation in the 30 samples.
+
+## Measured accuracy gaps
+
+All valid Gaussian and quadratic cells, and Rosenbrock n = 2 and 5, meet both reporting thresholds. Across Gaussian n = 2..50, the largest Rust-to-C++ parameter distance is 2.25e-11 and the largest relative covariance distance is 8.09e-12.
+
+The remaining valid Rosenbrock exceptions are n = 10 with numerical gradients (parameter distance 0.00396, relative covariance distance 0.00989), n = 20 with analytic gradients (0.00450 and 0.0446), and n = 50 with analytic gradients (0.000956 and 0.0719). These are different stopping points and local covariance estimates at the default Migrad tolerance; they are reported as gaps, not parity passes. For numerical gradients at n = 20 and 50, both sides are INVALID after roughly the default call limits: C++ and Rust use 4,201/4,235 calls at n = 20 against 4,200, and 17,776/17,766 at n = 50 against 17,700. The table reports no accuracy distance for those cells.
