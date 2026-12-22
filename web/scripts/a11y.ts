@@ -94,23 +94,28 @@ const contrastAuditScript = `(() => {
     return acc;
   }
   const issues = [];
+  let svgTextCount = 0;
+  let svgTextMinRatio = Infinity;
   const all = Array.from(document.querySelectorAll("body *"));
   for (const el of all) {
-    if (el.closest("[hidden]") || el.offsetParent === null) continue;
+    const svgText = el instanceof SVGTextContentElement;
+    if (el.closest("[hidden]") || (!svgText && el.offsetParent === null)) continue;
+    if (svgText && el.getClientRects().length === 0) continue;
     const hasDirectText = Array.from(el.childNodes).some(
       (n) => n.nodeType === 3 && n.textContent && n.textContent.trim().length > 0,
     );
     if (!hasDirectText) continue;
     const style = getComputedStyle(el);
     if (style.visibility === "hidden" || Number(style.opacity) === 0) continue;
-    const fg = parseCssColor(style.color);
+    const paint = svgText ? style.fill : style.color;
+    const fg = parseCssColor(paint);
     if (!fg) {
       issues.push({
         tag: el.tagName,
         text: el.textContent.trim().slice(0, 40),
         ratio: null,
         minRatio: null,
-        fg: style.color,
+        fg: paint,
         bg: null,
         reason: "unparsed-color",
       });
@@ -124,7 +129,7 @@ const contrastAuditScript = `(() => {
       node = node.parentElement;
     }
     if (opacity === 0) continue;
-    fg[3] *= opacity;
+    fg[3] *= opacity * (svgText ? Number(style.fillOpacity) : 1);
     const bg = effectiveBg(el);
     if (!bg) {
       issues.push({
@@ -132,7 +137,7 @@ const contrastAuditScript = `(() => {
         text: el.textContent.trim().slice(0, 40),
         ratio: null,
         minRatio: null,
-        fg: style.color,
+        fg: paint,
         bg: null,
         reason: "unparsed-background",
       });
@@ -142,6 +147,10 @@ const contrastAuditScript = `(() => {
     const l1 = relLum(fgOpaque);
     const l2 = relLum(bg);
     const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    if (svgText) {
+      svgTextCount += 1;
+      svgTextMinRatio = Math.min(svgTextMinRatio, ratio);
+    }
     const fontSize = parseFloat(style.fontSize);
     const bold = Number(style.fontWeight) >= 700;
     const isLarge = fontSize >= 24 || (fontSize >= 18.66 && bold);
@@ -152,7 +161,7 @@ const contrastAuditScript = `(() => {
         text: el.textContent.trim().slice(0, 40),
         ratio: Number(ratio.toFixed(2)),
         minRatio,
-        fg: style.color,
+        fg: paint,
         bg: bg.slice(0, 3).map((x) => Math.round(x)),
       });
     }
@@ -161,7 +170,23 @@ const contrastAuditScript = `(() => {
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth,
     issues,
+    svgTextCount,
+    svgTextMinRatio,
   };
+})()`;
+
+// Exercise the browser audit with a colour that is too dark for the card.
+// This catches regressions where SVG text is silently skipped again.
+const svgNegativeControlScript = `(() => {
+  const rule = Array.from(document.styleSheets)
+    .flatMap((sheet) => Array.from(sheet.cssRules))
+    .find((entry) => entry instanceof CSSStyleRule && entry.selectorText === ".tick");
+  if (!rule) throw new Error("tick CSS rule missing from SVG contrast negative control");
+  const original = rule.style.getPropertyValue("fill");
+  const priority = rule.style.getPropertyPriority("fill");
+  rule.style.setProperty("fill", "#475569", "important");
+  try { return ${contrastAuditScript}; }
+  finally { rule.style.setProperty("fill", original, priority); }
 })()`;
 
 let failures = 0;
@@ -326,6 +351,8 @@ try {
         const audit = (await page.evaluate(contrastAuditScript)) as {
           scrollWidth: number;
           innerWidth: number;
+          svgTextCount: number;
+          svgTextMinRatio: number;
           issues: Array<{
             tag: string;
             text: string;
@@ -352,6 +379,35 @@ try {
             `FAIL ${caseId} (${vp.label}): contrast issues:`,
             audit.issues,
           );
+        }
+        if (audit.svgTextCount < 20) {
+          failures += 1;
+          console.error(
+            `FAIL ${caseId} (${vp.label}): only ${audit.svgTextCount} SVG text labels audited`,
+          );
+        }
+        console.log(
+          `SVG ${caseId} (${vp.label}): ${audit.svgTextCount} text labels, minimum contrast ${audit.svgTextMinRatio.toFixed(2)}:1`,
+        );
+        if (caseId === "blazar" && vp.label === "desktop") {
+          const negative = (await page.evaluate(
+            svgNegativeControlScript,
+          )) as typeof audit;
+          const caught = negative.issues.filter(
+            (issue) => issue.tag.toLowerCase() === "text",
+          );
+          if (caught.length === 0) {
+            failures += 1;
+            console.error(
+              "FAIL SVG contrast negative control: dark ticks went undetected",
+              negative.svgTextMinRatio,
+              negative.issues.slice(0, 3),
+            );
+          } else {
+            console.log(
+              `PASS SVG contrast negative control: ${caught.length} dark ticks rejected at ${caught[0].ratio}:1`,
+            );
+          }
         }
         if (!errInfo) {
           failures += 1;
