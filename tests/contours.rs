@@ -250,3 +250,43 @@ fn contour_contains_same_points_as_points_call() {
     let contour = contours.contour(0, 1, 12);
     assert_eq!(points, contour.points);
 }
+
+#[test]
+fn contour_rejects_valid_minos_endpoints_below_the_level() {
+    let f = |p: &[f64]| 0.5 * (1.0 - (-(p[0] - 0.2).powi(2)).exp()) + p[1].powi(2);
+    let minimum = MnMigrad::new()
+        .add_limited("x", 0.2, 0.1, -1.0, 1.0)
+        .add("y", 0.0, 0.1)
+        .minimize(&f);
+    assert!(minimum.is_valid());
+
+    let contour = MnContours::new(&f, &minimum).contour(0, 1, 4);
+    assert!(contour.x_minos.is_valid() && contour.y_minos.is_valid());
+    assert!(contour.x_minos.at_lower_limit() && contour.x_minos.at_upper_limit());
+    for x in [-1.0, 1.0] {
+        assert!(f(&[x, 0.0]) < minimum.fval() + minimum.up());
+    }
+    assert!(contour.points.is_empty(), "{:?}", contour.points);
+}
+
+#[test]
+fn contour_requires_both_crossings_on_each_axis() {
+    let f = |p: &[f64]| p[0].powi(2) + p[1].powi(2);
+    // The unit circle crosses each axis at ±1. Wide limits leave all four crossings intact.
+    for (lo, hi) in [(-0.5, 2.0), (-2.0, 0.5), (-2.0, 2.0)] {
+        let minimum = MnMigrad::new()
+            .add_limited("x", 0.0, 0.1, lo, hi)
+            .add("y", 0.0, 0.1)
+            .minimize(&f);
+        assert!(minimum.is_valid());
+        let x = MnMinos::new(&f, &minimum).minos(0);
+        assert!(x.is_valid());
+        assert_eq!(x.at_lower_limit(), lo > -1.0);
+        assert_eq!(x.at_upper_limit(), hi < 1.0);
+
+        let contours = MnContours::new(&f, &minimum);
+        let expected = if lo > -1.0 || hi < 1.0 { 0 } else { 8 };
+        assert_eq!(contours.points(0, 1, 8).len(), expected);
+        assert_eq!(contours.points(1, 0, 8).len(), expected);
+    }
+}

@@ -52,10 +52,13 @@ impl MinosError {
 
     /// The lower (negative) MINOS error.
     ///
-    /// Returns: -err * (1 + lower.value) if valid, else -`hesse_error`.
+    /// Returns the fitted displacement at a limit, the crossing displacement
+    /// on success, or the lower parabolic error on failure.
     #[must_use]
     pub fn lower_error(&self) -> f64 {
-        if self.lower.is_valid() {
+        if self.lower.is_valid() && self.lower.at_limit() {
+            self.lower.state().parameter(self.parameter).value() - self.min
+        } else if self.lower.is_valid() {
             -self.hesse_error * (1.0 + self.lower.value())
         } else {
             -self.hesse_error
@@ -64,10 +67,13 @@ impl MinosError {
 
     /// The upper (positive) MINOS error.
     ///
-    /// Returns: err * (1 + upper.value) if valid, else `hesse_error`.
+    /// Returns the fitted displacement at a limit, the crossing displacement
+    /// on success, or the upper parabolic error on failure.
     #[must_use]
     pub fn upper_error(&self) -> f64 {
-        if self.upper.is_valid() {
+        if self.upper.is_valid() && self.upper.at_limit() {
+            self.upper.state().parameter(self.parameter).value() - self.min
+        } else if self.upper.is_valid() {
             self.hesse_error * (1.0 + self.upper.value())
         } else {
             self.hesse_error
