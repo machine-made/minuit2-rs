@@ -319,15 +319,21 @@ fn separation(a_over_r: f64, cos_inc: f64, radius_over_a: f64, projection: f64) 
 }
 
 struct OccultCache {
-    key: u64,
-    table: Vec<f64>,
+    tables: std::collections::HashMap<u64, Vec<f64>>,
+    oldest: std::collections::VecDeque<u64>,
 }
 
+// A 2476-evaluation fit trace found 34/120/545 distinct radius-ratio keys in
+// MIGRAD/MINOS/contour. FIFO replay misses 653 times at 384 entries versus 650
+// with no bound; 16 entries miss 1000 times. The bound holds at most
+// 384 * 512 * 8 = 1,572,864 bytes of table values, plus map/deque metadata.
+const OCCULT_CACHE_CAPACITY: usize = 384;
+
 thread_local! {
-    static OCCULT_CACHE: std::cell::RefCell<OccultCache> = const { std::cell::RefCell::new(OccultCache {
-        key: 0,
-        table: Vec::new(),
-    }) };
+    static OCCULT_CACHE: std::cell::RefCell<OccultCache> = std::cell::RefCell::new(OccultCache {
+        tables: std::collections::HashMap::new(),
+        oldest: std::collections::VecDeque::new(),
+    });
 }
 
 /// Fill or reuse the occultation table for this radius ratio.
@@ -337,7 +343,7 @@ fn ensure_occultation_table(radius_ratio: f64) {
         usize::try_from(OCCULT_TABLE).expect("the occultation table length fits in usize");
     OCCULT_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if cache.key == key && cache.table.len() == table_len {
+        if cache.tables.contains_key(&key) {
             return;
         }
         let z_max = 1.0 + radius_ratio;
@@ -348,8 +354,15 @@ fn ensure_occultation_table(radius_ratio: f64) {
             let z = z_max * f64::from(step) / last;
             *slot = blocked_light(z, radius_ratio);
         }
-        cache.table = table;
-        cache.key = key;
+        if cache.tables.len() == OCCULT_CACHE_CAPACITY {
+            let oldest = cache
+                .oldest
+                .pop_front()
+                .expect("a full cache has an oldest key");
+            cache.tables.remove(&oldest);
+        }
+        cache.oldest.push_back(key);
+        cache.tables.insert(key, table);
     });
 }
 
@@ -419,7 +432,11 @@ fn transit_bin(p: &[f64], cadences: &[TransitCadence]) -> f64 {
     let cos_inc = cosine_inclination(p[2], p[1]);
     OCCULT_CACHE.with(|cache| {
         let cache = cache.borrow();
-        let table = cache.table.as_slice();
+        let table = cache
+            .tables
+            .get(&p[0].to_bits())
+            .expect("occultation table was just ensured")
+            .as_slice();
         let mut sum = 0.0;
         for cadence in cadences {
             let mut occulted = 0.0;
