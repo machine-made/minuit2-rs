@@ -4,6 +4,7 @@
 
 - Fixed `MnContours` returns points on the contour for correlated parameters and for curved contours. Earlier releases put the four MINOS extremes at the fitted value of the other parameter, and searched for the other points along rays from the minimum without refitting hidden parameters. At a correlation of -0.99, points sat at 50 times the requested level, and a curved contour could miss one side. Each extreme now has its refitted partner, and each further point comes from a search at right angles between two neighbours, as in ROOT. Points now start at the highest `par_x` and may be fewer than requested if a search fails
 - Changed `ContoursError::nfcn` returns the number of objective calls. It was always zero
+- Fixed `MnHesse` returns ROOT's errors for parameters with limits. It used the slope of the limit transform alone, so errors were wrong near a limit and close to zero at one. MINOS starts from these errors, so its call counts can change for such parameters. The covariance is unchanged
 - Fixed Converting a covariance to internal coordinates no longer drops the variance and correlations of a two-sided parameter just because its units are small
 - Fixed MINOS profiling evaluates feasible coordinates and returns valid displacements for intervals capped by a parameter limit. Exhausted refits retain their call-limit flag. `MnContours` returns no points if any MINOS side is capped. By Christoph Deil (@cdeil), #59
 
