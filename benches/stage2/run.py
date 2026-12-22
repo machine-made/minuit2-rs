@@ -83,7 +83,7 @@ def main():
     if not rust.exists() or not cpp.exists():
         sys.exit("Build the Rust and ROOT runners before timing")
     allocation = command("scontrol", "show", "job", os.environ["SLURM_JOB_ID"])
-    if "OverSubscribe=NO" not in allocation and "Shared=0" not in allocation:
+    if "Exclusive=YES" not in allocation:
         sys.exit("Cannot verify an exclusive Slurm allocation")
     reference = ROOT.parents[2] / "third_party"
     root_build_line = (
