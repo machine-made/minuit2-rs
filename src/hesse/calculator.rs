@@ -99,6 +99,10 @@ fn call_limit_result(
     clippy::too_many_lines,
     reason = "keeps the Hessian passes together in reference order"
 )]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every index is below `n`, the dimension of each vector and matrix here"
+)]
 pub fn calculate(
     fcn: &MnFcn,
     state: &MinimumState,
@@ -154,7 +158,7 @@ pub fn calculate(
     for i in 0..n {
         let ext_idx = trafo.ext_of_int(i);
         let xi = x[i];
-        let p = &trafo.parameters()[ext_idx];
+        let p = trafo.parameter(ext_idx);
         let has_limits = p.has_limits() || p.has_lower_limit() || p.has_upper_limit();
 
         let dmin = 8.0 * eps2 * (xi.abs() + eps2);
@@ -272,7 +276,7 @@ pub fn calculate(
 
     // Off-diagonal: H(i,j) = (f(x+di*ei+dj*ej) + f0 - f(x+di*ei) - f(x+dj*ej)) / (di*dj)
     for i in 0..n {
-        for j in (i + 1)..n {
+        for j in i.saturating_add(1)..n {
             let di = hessian_gstep[i];
             let dj = hessian_gstep[j];
 

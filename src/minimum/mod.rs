@@ -82,6 +82,10 @@ impl FunctionMinimum {
         }
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the state, its matrix and the transformation have the same dimensions"
+    )]
     fn build_user_state(seed: &MinimumSeed, last: &MinimumState, up: f64) -> MnUserParameterState {
         let trafo = seed.trafo();
         let internal = last.parameters().vec().as_slice();
@@ -116,18 +120,18 @@ impl FunctionMinimum {
                 continue;
             }
 
-            let err = if cov_is_valid {
-                Self::transformed_error(trafo, i, internal, last, up)
-            } else if !valid {
-                p.error()
-            } else if let (ErrorMatrixStatus::NotAvailable, Some(int_i)) =
-                (last.error().status(), trafo.int_of_ext(i))
-            {
-                // MnUserParameterState(MinimumState, ...): without an error matrix the
-                // error is Parameters().Dirin(), mapped by Int2extError.
-                Self::step_error(trafo, i, int_i, internal, last)
-            } else {
-                p.error()
+            // Without an error matrix the error is the step, as in ROOT
+            // MnUserParameterState(MinimumState, ...): Parameters().Dirin() mapped by Int2extError.
+            let no_matrix = last.error().status() == ErrorMatrixStatus::NotAvailable;
+            let err = match trafo.int_of_ext(i) {
+                Some(int) if cov_is_valid => {
+                    let sigma = (2.0 * up * last.error().matrix()[(int, int)]).sqrt();
+                    trafo.int2ext_error(i, internal[int], sigma)
+                }
+                Some(int) if valid && no_matrix => {
+                    trafo.int2ext_error(i, internal[int], last.parameters().step()[int])
+                }
+                _ => p.error(),
             };
             Self::add_parameter_from_state(&mut uparams, p, external[i], err);
         }
@@ -140,14 +144,7 @@ impl FunctionMinimum {
 
         if let Some(ext_cov) = ext_cov_opt.take() {
             state.set_covariance(ext_cov.clone());
-            let n = ext_cov.nrow();
-            let mut cov_mat = nalgebra::DMatrix::zeros(n, n);
-            for i in 0..n {
-                for j in 0..n {
-                    cov_mat[(i, j)] = ext_cov.get(i, j);
-                }
-            }
-            let (gcc, _) = global_correlation_coefficients(&cov_mat);
+            let (gcc, _) = global_correlation_coefficients(&ext_cov.to_matrix());
             state.set_global_cc(gcc);
         }
         state
@@ -168,30 +165,6 @@ impl FunctionMinimum {
         } else {
             params.add(p.name(), value, error);
         }
-    }
-
-    fn transformed_error(
-        trafo: &crate::user_transformation::MnUserTransformation,
-        i: usize,
-        internal: &[f64],
-        last: &MinimumState,
-        up: f64,
-    ) -> f64 {
-        let int_i = trafo
-            .int_of_ext(i)
-            .expect("variable parameter must map to internal index");
-        let sigma_int = (2.0 * up * last.error().matrix()[(int_i, int_i)]).sqrt();
-        trafo.int2ext_error(i, internal[int_i], sigma_int)
-    }
-
-    fn step_error(
-        trafo: &crate::user_transformation::MnUserTransformation,
-        i: usize,
-        int_i: usize,
-        internal: &[f64],
-        last: &MinimumState,
-    ) -> f64 {
-        trafo.int2ext_error(i, internal[int_i], last.parameters().step()[int_i])
     }
 
     // --- Accessors ---

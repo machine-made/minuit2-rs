@@ -66,7 +66,7 @@ pub fn mn_linesearch(
     // ROOT starts at 1; shortening, failed halvings and refinements share 12.
     let mut niter = 1usize;
     let unit_value = evaluate_step(fcn, start, step, 1.0, &mut scratch);
-    niter += 1;
+    niter = niter.saturating_add(1);
 
     let mut best_lambda = 0.0;
     let mut best_value = start_value;
@@ -110,7 +110,7 @@ pub fn mn_linesearch(
         }
 
         let value = evaluate_step(fcn, start, step, slam, &mut scratch);
-        niter += 1;
+        niter = niter.saturating_add(1);
         if value < best_value {
             best_value = value;
             best_lambda = slam;
@@ -214,7 +214,7 @@ pub fn mn_linesearch(
                 undral = undral.max(trial_lambda + toler8);
             }
             trial_lambda = 0.5 * (trial_lambda + best_lambda);
-            niter += 1;
+            niter = niter.saturating_add(1);
             if niter >= MAX_PARABOLA_REFINEMENTS {
                 return MnParabolaPoint::new(best_lambda, best_value);
             }
@@ -231,7 +231,7 @@ pub fn mn_linesearch(
         if (best_value - start_value).abs() < start_value.abs() * prec.eps() {
             break;
         }
-        niter += 1;
+        niter = niter.saturating_add(1);
     }
 
     MnParabolaPoint::new(best_lambda, best_value)
@@ -255,17 +255,17 @@ fn sorted_points(mut points: [MnParabolaPoint; 3]) -> [MnParabolaPoint; 3] {
 }
 
 fn replace_worst_point(points: &mut [MnParabolaPoint; 3], new_point: MnParabolaPoint) {
-    let mut worst_index = 0;
-    for index in 1..points.len() {
-        let order = points[index]
-            .y
-            .partial_cmp(&points[worst_index].y)
-            .unwrap_or(std::cmp::Ordering::Equal);
-        if order != std::cmp::Ordering::Less {
-            worst_index = index;
+    // The last of equal values goes. A value that is not a number counts as equal.
+    let worst = points.iter_mut().reduce(|worst, point| {
+        if point.y.partial_cmp(&worst.y) == Some(std::cmp::Ordering::Less) {
+            worst
+        } else {
+            point
         }
+    });
+    if let Some(worst) = worst {
+        *worst = new_point;
     }
-    points[worst_index] = new_point;
 }
 
 /// Evaluate an internal parameter point and increment the objective call count.

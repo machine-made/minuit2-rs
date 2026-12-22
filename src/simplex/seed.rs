@@ -37,8 +37,6 @@ impl SimplexSeedGenerator {
         trafo: &MnUserTransformation,
         strategy: &MnStrategy,
     ) -> MinimumSeed {
-        let n = trafo.variable_parameters();
-
         // Get initial internal parameter values
         let int_values = trafo.initial_internal_values();
         let int_vec = DVector::from_vec(int_values.clone());
@@ -54,12 +52,11 @@ impl SimplexSeedGenerator {
         let gradient = grad_calc.compute(fcn, &params, trafo);
 
         // Build diagonal covariance from 1/g2
-        let mut diag = nalgebra::DMatrix::zeros(n, n);
         let eps2 = trafo.precision().eps2();
-        for i in 0..n {
-            let g2i = gradient.g2()[i];
-            diag[(i, i)] = if g2i.abs() > eps2 { 1.0 / g2i } else { 1.0 };
-        }
+        let variances = gradient
+            .g2()
+            .map(|g2i| if g2i.abs() > eps2 { 1.0 / g2i } else { 1.0 });
+        let diag = nalgebra::DMatrix::from_diagonal(&variances);
 
         let error = MinimumError::new(diag, 1.0);
 

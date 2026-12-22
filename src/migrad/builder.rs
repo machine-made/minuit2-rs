@@ -325,7 +325,7 @@ impl VariableMetricBuilder {
                     gradient.grad().norm(),
                     current_error.dcovar(),
                 );
-                *trace_iter += 1;
+                *trace_iter = trace_iter.saturating_add(1);
                 states.push(MinimumState::new(
                     new_params,
                     current_error.clone(),
@@ -352,7 +352,12 @@ impl VariableMetricBuilder {
             // iteration's EDM estimate; only the loop's local convergence check is
             // corrected later by `(1 + 3 * e.Dcovar())`.
             let new_g = new_gradient.grad();
-            edm = 0.5 * new_g.dot(&(current_error.matrix() * new_g));
+            edm = if new_gradient.is_valid() {
+                0.5 * new_g.dot(&(current_error.matrix() * new_g))
+            } else {
+                // A user gradient without every free parameter gives no estimate.
+                f64::NAN
+            };
             if edm.is_nan() {
                 states.push(MinimumState::new(
                     params.clone(),
@@ -404,7 +409,7 @@ impl VariableMetricBuilder {
                 new_gradient.grad().norm(),
                 new_dcovar,
             );
-            *trace_iter += 1;
+            *trace_iter = trace_iter.saturating_add(1);
             states.push(MinimumState::new(
                 new_params.clone(),
                 new_error.clone(),

@@ -233,13 +233,7 @@ fn build_user_state_with_covariance(
     user_state.set_covariance(ext_cov.clone());
 
     // Compute and set global correlation coefficients
-    let mut cov_mat = nalgebra::DMatrix::zeros(n, n);
-    for i in 0..n {
-        for j in 0..n {
-            cov_mat[(i, j)] = ext_cov.get(i, j);
-        }
-    }
-    let (gcc, _) = global_correlation_coefficients(&cov_mat);
+    let (gcc, _) = global_correlation_coefficients(&ext_cov.to_matrix());
     user_state.set_global_cc(gcc);
 
     user_state

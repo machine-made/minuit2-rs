@@ -52,7 +52,7 @@ impl<'a> MnFcn<'a> {
     /// # Panics
     /// Panics if the internal vector is too short for the variable parameters.
     pub fn call(&self, internal: &[f64]) -> f64 {
-        self.num_calls.set(self.num_calls.get() + 1);
+        self.num_calls.set(self.num_calls.get().saturating_add(1));
         let external = self.trafo.transform(internal);
         self.fcn.value(&external)
     }
@@ -88,7 +88,7 @@ impl<'a> MnFcn<'a> {
     }
 
     fn call_external(&self, external: &[f64]) -> f64 {
-        self.num_calls.set(self.num_calls.get() + 1);
+        self.num_calls.set(self.num_calls.get().saturating_add(1));
         self.fcn.value(external)
     }
 }

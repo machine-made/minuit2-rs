@@ -200,7 +200,7 @@ impl<E, F: FnMut(f64) -> Result<Trial, E>> CrossingSearch<F> {
         if self.trials >= MAX_TRIALS {
             return Err(SearchError::NotFound);
         }
-        self.trials += 1;
+        self.trials = self.trials.saturating_add(1);
         (self.refit)(step).map_err(SearchError::Refit)
     }
 }

@@ -28,6 +28,10 @@ pub struct ScanBuilder;
 
 impl ScanBuilder {
     /// Scan each variable parameter once and keep the best point found.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "every index is a free parameter, and the vectors cover all of them"
+    )]
     pub fn minimum(fcn: &MnFcn, seed: &MinimumSeed) -> Vec<MinimumState> {
         let n = seed.n_variable_params();
         let mut x = seed.parameters().vec().as_slice().to_vec();
@@ -60,6 +64,10 @@ impl ScanBuilder {
     #[expect(
         clippy::cast_precision_loss,
         reason = "the count is far below 2^53, so the conversion is exact"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "every index is a free parameter, and the vectors cover all of them"
     )]
     fn scan_parameter(
         fcn: &MnFcn,

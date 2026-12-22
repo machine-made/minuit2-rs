@@ -9,6 +9,7 @@ mod crossing;
 pub use contours_error::ContoursError;
 
 use self::crossing::{CrossingError, CrossingFinder, Point};
+use crate::error::{ParameterError, check_free};
 use crate::fcn::FCN;
 use crate::minimum::FunctionMinimum;
 use crate::minos::MnMinos;
@@ -113,10 +114,44 @@ impl<'a> MnContours<'a> {
             par_x,
             par_y,
             points,
-            nfcn: x_minos.nfcn() + y_minos.nfcn() + finder.calls(),
+            nfcn: x_minos
+                .nfcn()
+                .saturating_add(y_minos.nfcn())
+                .saturating_add(finder.calls()),
             x_minos,
             y_minos,
         }
+    }
+
+    /// Compute the contour, or the reason why there is none to compute.
+    ///
+    /// The search itself can still fail. The result then has fewer points than requested.
+    /// # Examples
+    ///
+    /// ```
+    /// use minuit2::{MnContours, MnMigrad, ParameterError};
+    /// let f = |p: &[f64]| p[0] * p[0] + p[1] * p[1];
+    /// let minimum = MnMigrad::new().add("x", 0.1, 0.1).add("y", 0.1, 0.1).minimize(&f);
+    /// let contours = MnContours::new(&f, &minimum);
+    /// assert_eq!(contours.try_contour(0, 1, 8)?.points.len(), 8);
+    /// assert_eq!(contours.try_contour(1, 1, 8).unwrap_err(), ParameterError::Repeated { index: 1 });
+    /// # Ok::<(), ParameterError>(())
+    /// ```
+    ///
+    /// # Errors
+    /// Returns an error if a parameter does not exist or is fixed, or if both are the same.
+    pub fn try_contour(
+        &self,
+        par_x: usize,
+        par_y: usize,
+        npoints: usize,
+    ) -> Result<ContoursError, ParameterError> {
+        check_free(self.minimum, par_x)?;
+        check_free(self.minimum, par_y)?;
+        if par_x == par_y {
+            return Err(ParameterError::Repeated { index: par_x });
+        }
+        Ok(self.contour(par_x, par_y, npoints))
     }
 
     fn minos_errors(&self, par_x: usize, par_y: usize) -> (MinosError, MinosError) {
@@ -159,7 +194,7 @@ fn trace(
             break;
         };
         match point_between(finder, from, to, scale) {
-            Ok(point) => points.insert(index + 1, point),
+            Ok(point) => points.insert(index.saturating_add(1), point),
             Err(CrossingError::NewMinimum) => return Vec::new(),
             Err(CrossingError::CallLimit | CrossingError::NotFound) => break,
         }

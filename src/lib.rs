@@ -19,8 +19,12 @@
 //! 80 exact rules, 138 measured rules, no registered divergences and no failed fields.
 //! Each field has a tolerance and a reason. For four EDM stopping values, the rule
 //! checks that each result is below the stopping bound rather than comparing their difference.
-//! Assertions and unchecked indexing still panic on invalid caller input, as do some `unwrap` and `expect` calls.
-//! A typed error interface remains open, so the crate does not claim production kernel status.
+//!
+//! # Panics
+//!
+//! A method that takes a parameter index or a vector panics if it does not fit, and its documentation says so.
+//! `MnMinos::try_minos_error`, `MnContours::try_contour` and `MnScan::try_scan` return a [`ParameterError`] instead.
+//! Lints deny `unwrap`, `expect`, `panic!`, unchecked indexing and overflowing arithmetic everywhere else.
 //!
 //! # Quick Start — Migrad (recommended)
 //!
@@ -58,6 +62,17 @@
 //! assert!(result.params().iter().all(|x| (x - 1.0).abs() < 1e-3));
 //! ```
 #![forbid(unsafe_code)]
+// A panic in library code needs an `expect` attribute that states why it cannot happen or where it is documented.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::arithmetic_side_effects,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::unwrap_used,
+    )
+)]
 
 /// Repository used as the numerical reference baseline for parity work.
 pub const REFERENCE_MINUIT2_REPOSITORY: &str = "https://github.com/root-project/root";
@@ -71,6 +86,7 @@ pub const REFERENCE_MINUIT2_COMMIT: &str = "a8ca1b23e38d7dbe0ff24027894ca0f2ad65
 pub mod application;
 pub mod contours;
 pub mod covariance_squeeze;
+pub mod error;
 /// Objective function and derivative contracts.
 pub mod fcn;
 pub mod global_cc;
@@ -106,6 +122,7 @@ pub mod python;
 
 // Re-exports for convenience
 pub use contours::MnContours;
+pub use error::ParameterError;
 pub use fcn::{FCN, FCNGradient};
 pub use hesse::MnHesse;
 pub use migrad::MnMigrad;

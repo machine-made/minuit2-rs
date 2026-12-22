@@ -77,7 +77,7 @@ pub fn find_crossing(
             mgr_tlr,
             remaining,
         );
-        nfcn_total += minimum.nfcn();
+        nfcn_total = nfcn_total.saturating_add(minimum.nfcn());
         let score = minimum.fval();
         if minimum.reached_call_limit() {
             return Err(Box::new(MnCross::call_limit_with_state(
@@ -134,7 +134,9 @@ fn correlated_start(minimum: &FunctionMinimum, par: usize, direction: f64) -> Ve
         let ext = trafo.ext_of_int(int);
         let moved = trafo.int2ext(ext, fitted + shift * covariance[(int, scanned)]);
         if int != scanned && moved.is_finite() {
-            values[ext] = moved;
+            if let Some(value) = values.get_mut(ext) {
+                *value = moved;
+            }
         }
     }
     values

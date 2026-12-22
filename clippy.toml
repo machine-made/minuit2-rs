@@ -1,0 +1,2 @@
+# Matrix arithmetic of nalgebra is floating point. It panics only on unequal dimensions.
+arithmetic-side-effects-allowed = ["nalgebra::Matrix"]
