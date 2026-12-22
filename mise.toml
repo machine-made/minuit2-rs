@@ -1,11 +1,12 @@
-# `mise run check` runs these jobs of .github/workflows/ci.yml on one machine: lint, test,
+# `mise run check` runs scripts/check_rules.py and these jobs of .github/workflows/ci.yml on one machine: lint, test,
 # documentation, dependency policy, WebAssembly build and traceability. The Python tests,
 # minimum Rust version, cargo-audit and coverage run only in CI.
 # Set up once: `rustup target add wasm32-unknown-unknown` and `cargo install cargo-deny --locked`.
 [tasks.check]
-description = "Run the gate: formatting, clippy, tests, docs, dependency policy, WebAssembly builds, traceability"
+description = "Run the gate: source rules, formatting, clippy, tests, docs, dependency policy, WebAssembly builds, traceability"
 env = { PYO3_USE_ABI3_FORWARD_COMPATIBILITY = "1", RUSTDOCFLAGS = "-D warnings" }
 run = [
+  "python3 scripts/check_rules.py .",
   "cargo fmt --all -- --check",
   "cargo clippy --all-targets --all-features -- -D warnings",
   "cargo clippy -p minuit2-wasm --all-targets -- -D warnings",
