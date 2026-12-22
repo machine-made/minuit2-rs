@@ -43,11 +43,15 @@ def flatten(c):
 def write_table(result):
     rows = result["rows"]
     parallel = result["parallel"]
-    lines = ["| Problem | n | Mode | Side | nfcn | ngrad | wall ms min/median/max | IQR ms | Δparams | Δcov |",
-             "|---|---:|---|---|---:|---:|---:|---:|---:|---:|"]
+    lines = ["| Problem | n | Mode | Side | Valid | nfcn | ngrad | wall ms min/median/max | IQR ms | Δparams | Relative Δcov |",
+             "|---|---:|---|---|---|---:|---:|---:|---:|---:|---:|"]
     for r in rows:
         t = r["wall_ns"]
-        lines.append(f"| {r['problem']} | {r['n']} | {r['mode']} | {r['side']} | {r['nfcn']['median']:g} | {r['ngrad']['median']:g} | {t['min']/1e6:.3f}/{t['median']/1e6:.3f}/{t['max']/1e6:.3f} | {t['iqr']/1e6:.3f} | {r['parameter_distance_from_cpp']:.3g} | {r['covariance_distance_from_cpp'] if r['covariance_distance_from_cpp'] is not None else 'n/a'} |")
+        param = f"{r['parameter_distance_from_cpp']:.3g}" if r["valid"] else "n/a"
+        cov = r["covariance_relative_distance_from_cpp"]
+        cov_text = f"{cov:.3g}" if cov is not None else "n/a"
+        valid = "yes" if r["valid"] else "INVALID"
+        lines.append(f"| {r['problem']} | {r['n']} | {r['mode']} | {r['side']} | {valid} | {r['nfcn']['median']:g} | {r['ngrad']['median']:g} | {t['min']/1e6:.3f}/{t['median']/1e6:.3f}/{t['max']/1e6:.3f} | {t['iqr']/1e6:.3f} | {param} | {cov_text} |")
     lines += ["", "| Parallel workers | Fits/s min | Median | Max |", "|---:|---:|---:|---:|"]
     for p in parallel:
         t = p["fits_per_second"]
@@ -63,7 +67,7 @@ def write_table(result):
                 saved_calls = numeric["nfcn"]["median"] - analytic["nfcn"]["median"]
                 saved_ms = (numeric["wall_ns"]["median"] - analytic["wall_ns"]["median"]) / 1e6
                 lines.append(f"| {problem} | {n} | {side} | {saved_calls:g} | {saved_ms:.3f} |")
-    lines += ["", "Accuracy uses Euclidean distance for parameters and Frobenius distance for covariance."
+    lines += ["", "Accuracy uses Euclidean distance for parameters and relative Frobenius distance for covariance."
               " Invalid fits and missing covariance are recorded in results.json; see README.md for the measured gaps."]
     (HERE / "table.md").write_text("\n".join(lines) + "\n")
 
@@ -78,8 +82,25 @@ def main():
     cpp = HERE / "root_runner"
     if not rust.exists() or not cpp.exists():
         sys.exit("Build the Rust and ROOT runners before timing")
+    allocation = command("scontrol", "show", "job", os.environ["SLURM_JOB_ID"])
+    if "OverSubscribe=NO" not in allocation and "Shared=0" not in allocation:
+        sys.exit("Cannot verify an exclusive Slurm allocation")
+    reference = ROOT.parents[2] / "third_party"
+    root_build_line = (
+        "g++ -O3 -DNDEBUG -std=c++17 "
+        f"-I{reference}/root_ref/math/minuit2/inc benches/stage2/root.cpp "
+        f"{reference}/root_ref_build/minuit2/lib/libMinuit2.a "
+        f"{reference}/root_ref_build/minuit2/lib/libMinuit2Math.a "
+        "-o benches/stage2/root_runner"
+    )
     provenance = {
         "git_sha": command("git", "rev-parse", "HEAD"),
+        "slurm_allocation": allocation,
+        "slurm_node": os.environ.get("SLURM_JOB_NODELIST"),
+        "slurm_mem_per_node": os.environ.get("SLURM_MEM_PER_NODE"),
+        "load_at_start": os.getloadavg(),
+        "root_build_line": root_build_line,
+        "slurm_request": "-p LocalQ --exclusive --mem=8G --cpus-per-task=8",
         "rustc": command("rustc", "--version"),
         "cpp_compiler": command("g++", "--version").splitlines()[0],
         "cpp_flags": "-O3 -DNDEBUG -std=c++17",
@@ -89,6 +110,7 @@ def main():
         "slurm_job_id": os.environ["SLURM_JOB_ID"],
         "repeats": REPEATS,
     }
+    print(json.dumps({"event":"start", "provenance":provenance}), flush=True)
     rows = []
     for problem in PROBLEMS:
         for n in SIZES:
@@ -112,9 +134,10 @@ def main():
                         "value_calls": summary([x["value_calls"] for x in group]),
                         "wall_ns": summary([x["ns"] for x in group]),
                         "parameters": params, "covariance": cov,
-                        "parameter_distance_from_cpp": distance(params, reference["params"]),
-                        "covariance_distance_from_cpp": None if cov is None or reference["covariance"] is None else distance(flatten(cov), flatten(reference["covariance"])),
+                        "parameter_distance_from_cpp": distance(params, reference["params"]) if group[0]["valid"] and reference["valid"] else None,
+                        "covariance_relative_distance_from_cpp": None if not group[0]["valid"] or not reference["valid"] or cov is None or reference["covariance"] is None else distance(flatten(cov), flatten(reference["covariance"])) / distance(flatten(reference["covariance"]), [0.0] * (n * n)),
                     })
+                print(f"completed {problem} n={n} mode={mode}", flush=True)
     parallel = []
     for workers in (1, 2, 4, 8):
         samples = [json.loads(command(str(rust), "parallel", str(workers), "32")) for _ in range(REPEATS)]
@@ -123,6 +146,7 @@ def main():
     result = {"provenance": provenance, "rows": rows, "parallel": parallel}
     (HERE / "results.json").write_text(json.dumps(result, indent=2, allow_nan=False)+"\n")
     write_table(result)
+    print(f"completed {len(rows)} cells and {len(parallel)} parallel settings", flush=True)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,8 @@
 #include <Minuit2/MnMigrad.h>
 #include <Minuit2/MnUserParameters.h>
 #include <chrono>
+#include <cstdint>
+#include <utility>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -17,6 +19,30 @@ struct Problem final : FCNBase {
   std::string kind;
   int n;
   mutable unsigned calls = 0, grads = 0;
+  std::vector<std::pair<double,double>> data;
+  void init_data() {
+    if (kind != "gaussian") return;
+    unsigned seed = 12345;
+    int components = n/2;
+    for (int k=0; k<components; ++k) {
+      double mean=3.0*k;
+      for (double offset : {-1.5,-1.0,-0.5,0.0,0.5,1.0,1.5,2.0}) {
+        double x=mean+offset, y=n%2 ? 0.02 : 0.0;
+        for (int j=0; j<components; ++j) {
+          double center=3.0*j, amp=1.0+0.1*double(j)/components;
+          y += amp*std::exp(-0.5*std::pow((x-center)/0.6,2));
+        }
+        seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+        y += 0.002*(double(seed)/double(UINT32_MAX)-0.5);
+        data.emplace_back(x,y);
+      }
+    }
+  }
+  double model(const std::vector<double>& p, double x) const {
+    double y=n%2 ? p[n-1] : 0.0;
+    for (int k=0; k<n/2; ++k) y += p[2*k]*std::exp(-0.5*std::pow((x-p[2*k+1])/0.6,2));
+    return y;
+  }
   double Up() const override { return 1.0; }
   double operator()(const std::vector<double>& p) const override {
     ++calls;
@@ -26,13 +52,7 @@ struct Problem final : FCNBase {
     } else if (kind == "quadratic") {
       for (int i=0; i<n; ++i) sum += std::pow(1e4, double(i)/(n-1))*std::pow(p[i]-1,2);
     } else {
-      for (int i=0; i<n; ++i) {
-        double target=0.25+0.5*double(i)/n;
-        for (double offset : {-0.5,0.0,0.5}) {
-          double t=target+offset;
-          sum += std::pow(std::exp(-0.5*std::pow(t-p[i],2))-std::exp(-0.5*std::pow(t-target,2)),2);
-        }
-      }
+      for (const auto& xy : data) sum += std::pow(model(p,xy.first)-xy.second,2);
     }
     return sum;
   }
@@ -48,12 +68,14 @@ struct Problem final : FCNBase {
     } else if (kind == "quadratic") {
       for (int i=0; i<n; ++i) g[i]=2*std::pow(1e4,double(i)/(n-1))*(p[i]-1);
     } else {
-      for (int i=0; i<n; ++i) {
-        double target=0.25+0.5*double(i)/n;
-        for (double offset : {-0.5,0.0,0.5}) {
-          double t=target+offset, m=std::exp(-0.5*std::pow(t-p[i],2));
-          g[i] += 2*(m-std::exp(-0.5*std::pow(t-target,2)))*m*(t-p[i]);
+      for (const auto& xy : data) {
+        double x=xy.first, residual=2*(model(p,x)-xy.second);
+        for (int k=0; k<n/2; ++k) {
+          double delta=x-p[2*k+1], kernel=std::exp(-0.5*std::pow(delta/0.6,2));
+          g[2*k] += residual*kernel;
+          g[2*k+1] += residual*p[2*k]*kernel*delta/(0.6*0.6);
         }
+        if (n%2) g[n-1] += residual;
       }
     }
     return g;
@@ -65,8 +87,13 @@ int main(int argc, char** argv) {
   f.kind=argv[1]; f.n=std::atoi(argv[2]);
   bool analytic=std::string(argv[3])=="analytic";
   f.analytic=analytic;
+  f.init_data();
   MnUserParameters pars;
-  for (int i=0; i<f.n; ++i) pars.Add("p"+std::to_string(i), f.kind=="rosenbrock" ? -0.5 : 0.5, 0.1);
+  for (int i=0; i<f.n; ++i) {
+    double initial = f.kind=="rosenbrock" ? -0.5 : 0.5;
+    if (f.kind=="gaussian") initial = f.n%2 && i==f.n-1 ? 0.0 : i%2==0 ? 0.9 : 3.0*(i/2)+0.1;
+    pars.Add("p"+std::to_string(i), initial, 0.1);
+  }
   MnMigrad migrad(f,pars);
   auto start=std::chrono::steady_clock::now();
   auto min=migrad(0,0.1);

@@ -1,15 +1,27 @@
 # Stage-2 benchmark
 
-`run.py` compares extended Rosenbrock, a diagonal quadratic with condition number 10⁴, and a Gaussian least-squares fit at n = 2, 5, 10, 20, 50. Each runner records 30 samples per problem, dimension, and gradient mode. The Gaussian data are deterministic and noise-free. Covariance is the optimizer estimate; distances are Euclidean (parameters) and Frobenius (covariance). Parallel throughput uses 32 independent 10-dimensional quadratic fits per sample.
+`run.py` compares extended Rosenbrock, a diagonal quadratic with condition number 10⁴, and a Gaussian fit at n = 2, 5, 10, 20, 50. Both runners use the same formulas and deterministic data. Each problem, dimension, side, and gradient mode has 30 timed repeats plus one untimed warmup. Parallel throughput uses 32 independent 10-dimensional quadratic fits per sample, with 1, 2, 4, or 8 Rayon workers.
 
-Build the Rust example with `cargo build --release --example stage2 --features parallel` and build `root.cpp` against the bundled ROOT Minuit2 static libraries with `g++ -O3 -DNDEBUG -std=c++17`. Run `python3 benches/stage2/run.py` only in an exclusive LocalQ Slurm allocation with a memory request. The script writes `results.json` and `table.md` here.
+## Gaussian fit
 
-## Accuracy reading
+For n parameters, the model is a sum of floor(n/2) Gaussian components. Each component has a fitted amplitude and mean; its width is fixed at 0.6. Odd n adds a fitted constant background, giving exactly n fitted parameters. The true means are 3k, and true amplitudes are 1 + 0.1k/floor(n/2), for component index k. The true background is 0.02 when present. Eight observation abscissas per component lie at its mean plus offsets -1.5 to 2.0 in steps of 0.5. The synthetic observations are model values plus uniform noise in [-0.001, 0.001] from a 32-bit xorshift generator seeded with 12345. Rust and C++ generate the same data before minimization. The fit minimizes the sum of squared residuals; the analytic path supplies exact derivatives of that objective.
 
-For converged cells, use a comparison tolerance of 1e-4 in Euclidean parameter distance and 1e-3 in relative Frobenius covariance distance (absolute covariance distance divided by the C++ covariance norm). All quadratic and Gaussian cells, plus Rosenbrock n = 2 and 5, meet those limits. Larger Rosenbrock runs are sensitive to the default Migrad stopping and call limits:
+## Builds and timing
 
-- At n = 10 with numerical derivatives, Rust and C++ return valid minima with parameter distance 0.00396 and relative covariance distance 0.00989; their objective values are 1.28e-5 and 2.74e-5, respectively.
-- At n = 20 and 50 with numerical derivatives, neither side reports a valid minimum. At n = 20, the call counts are 4,201 (C++) and 4,235 (Rust) against the 4,200 default limit; both covariance estimates are missing. At n = 50, counts are 17,776 and 17,766 against the 17,700 default limit. The parameter distance is 0.0886; Rust has no covariance estimate.
-- At n = 20 with analytical gradients, the parameter distance is 0.00450 and the relative covariance distance is 0.0446; objective values are 9.34e-5 (C++) and 8.75e-5 (Rust). At n = 50, these distances are 0.000956 and 0.0719; objective values are 6.64e-5 and 1.06e-4. Both sides report valid minima. These are different stopping points and local covariance estimates, rather than an exact covariance parity result.
+Build Rust with `cargo build --release --example stage2 --features parallel`. Build the C++ runner with the bundled ROOT Minuit2 libraries:
 
-The tolerance is a reporting threshold for this benchmark, not a modification to the library's numerical acceptance criteria. `results.json` holds the raw parameters, covariance matrices, validity flags, and all 30 samples' summary statistics.
+```sh
+g++ -O3 -DNDEBUG -std=c++17 \
+  -I<root_ref>/math/minuit2/inc benches/stage2/root.cpp \
+  <root_ref_build>/minuit2/lib/libMinuit2.a \
+  <root_ref_build>/minuit2/lib/libMinuit2Math.a \
+  -o benches/stage2/root_runner
+```
+
+The actual build uses the absolute paths under the repository's `third_party` directory. Run `python3 benches/stage2/run.py` only in an exclusive Slurm `LocalQ` allocation with `--mem=8G`. The script records the Slurm allocation details, node, memory, load at start, source SHA, compiler versions and flags, CPU, and ROOT build line in `results.json`. Standard output is captured in a non-empty timing log. `python3 benches/stage2/run.py --render-only` regenerates `table.md` from an existing results file without timing.
+
+## Accuracy and interpretation
+
+The table uses Euclidean parameter distance and **relative Frobenius covariance distance**, the latter divided by the norm of the C++ covariance. For valid fits, comparison thresholds are 1e-4 for parameters and 1e-3 for relative covariance. Invalid fits are labeled INVALID and have no reported accuracy distance. These thresholds report agreement; they do not change library acceptance criteria.
+
+Timing columns report observations, not a claim that a difference exceeds noise. MAC-174 has not supplied an applicable completed noise calibration for this benchmark; no timing difference is classified as real until that band is available. The min, median, max, and IQR expose variation in the 30 samples.

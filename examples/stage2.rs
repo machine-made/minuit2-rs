@@ -12,15 +12,53 @@ struct Problem {
     n: usize,
     calls: AtomicUsize,
     grads: AtomicUsize,
+    data: Vec<(f64, f64)>,
 }
 impl Problem {
     fn new(kind: &'static str, n: usize) -> Self {
+        let data = if kind == "gaussian" {
+            Self::gaussian_data(n)
+        } else {
+            Vec::new()
+        };
         Self {
+            data,
             kind,
             n,
             calls: AtomicUsize::new(0),
             grads: AtomicUsize::new(0),
         }
+    }
+    fn gaussian_data(n: usize) -> Vec<(f64, f64)> {
+        let components = n / 2;
+        let mut seed: u32 = 12_345;
+        let mut data = Vec::with_capacity(8 * components);
+        for k in 0..components {
+            let mean = 3.0 * index_float(k);
+            let amplitude = 1.0 + 0.1 * index_float(k) / index_float(components);
+            for offset in [-1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0] {
+                let x = mean + offset;
+                let mut y = if n % 2 == 1 { 0.02 } else { 0.0 };
+                for j in 0..components {
+                    let center = 3.0 * index_float(j);
+                    let amp = 1.0 + 0.1 * index_float(j) / index_float(components);
+                    y += amp * (-0.5_f64 * ((x - center) / 0.6_f64).powi(2)).exp();
+                }
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                y += 0.002 * (f64::from(seed) / f64::from(u32::MAX) - 0.5);
+                data.push((x, y));
+            }
+        }
+        data
+    }
+    fn gaussian_model(&self, p: &[f64], x: f64) -> f64 {
+        let mut model = if self.n % 2 == 1 { p[self.n - 1] } else { 0.0 };
+        for k in 0..self.n / 2 {
+            model += p[2 * k] * (-0.5 * ((x - p[2 * k + 1]) / 0.6).powi(2)).exp();
+        }
+        model
     }
     fn value_raw(&self, p: &[f64]) -> f64 {
         match self.kind {
@@ -36,20 +74,10 @@ impl Problem {
                     scale * (x - 1.0).powi(2)
                 })
                 .sum(),
-            "gaussian" => p
+            "gaussian" => self
+                .data
                 .iter()
-                .enumerate()
-                .map(|(i, x)| {
-                    let target = 0.25 + 0.5 * index_float(i) / index_float(self.n);
-                    [-0.5, 0.0, 0.5]
-                        .iter()
-                        .map(|offset| {
-                            let t = target + offset;
-                            ((-0.5 * (t - x).powi(2)).exp() - (-0.5 * (t - target).powi(2)).exp())
-                                .powi(2)
-                        })
-                        .sum::<f64>()
-                })
+                .map(|&(x, y)| (self.gaussian_model(p, x) - y).powi(2))
                 .sum(),
             _ => unreachable!(),
         }
@@ -81,21 +109,22 @@ impl FCNGradient for Problem {
                     2.0 * 1e4_f64.powf(index_float(i) / index_float(self.n - 1)) * (x - 1.0)
                 })
                 .collect(),
-            "gaussian" => p
-                .iter()
-                .enumerate()
-                .map(|(i, x)| {
-                    let target = 0.25 + 0.5 * index_float(i) / index_float(self.n);
-                    [-0.5, 0.0, 0.5]
-                        .iter()
-                        .map(|offset| {
-                            let t = target + offset;
-                            let m = (-0.5 * (t - x).powi(2)).exp();
-                            2.0 * (m - (-0.5 * (t - target).powi(2)).exp()) * m * (t - x)
-                        })
-                        .sum()
-                })
-                .collect(),
+            "gaussian" => {
+                let mut g = vec![0.0; self.n];
+                for &(x, y) in &self.data {
+                    let residual = 2.0 * (self.gaussian_model(p, x) - y);
+                    for k in 0..self.n / 2 {
+                        let delta = x - p[2 * k + 1];
+                        let kernel = (-0.5 * (delta / 0.6).powi(2)).exp();
+                        g[2 * k] += residual * kernel;
+                        g[2 * k + 1] += residual * p[2 * k] * kernel * delta / (0.6 * 0.6);
+                    }
+                    if self.n % 2 == 1 {
+                        g[self.n - 1] += residual;
+                    }
+                }
+                g
+            }
             _ => unreachable!(),
         }
     }
@@ -106,7 +135,19 @@ fn fit(kind: &'static str, n: usize, analytic: bool) -> String {
     for i in 0..n {
         migrad = migrad.add(
             format!("p{i}"),
-            if kind == "rosenbrock" { -0.5 } else { 0.5 },
+            if kind == "rosenbrock" {
+                -0.5
+            } else if kind == "gaussian" {
+                if n % 2 == 1 && i == n - 1 {
+                    0.0
+                } else if i % 2 == 0 {
+                    0.9
+                } else {
+                    3.0 * index_float(i / 2) + 0.1
+                }
+            } else {
+                0.5
+            },
             0.1,
         );
     }
