@@ -121,6 +121,7 @@ export function App() {
     [number, number][] | null
   >(null);
   const [rvPhaseFolded, setRvPhaseFolded] = useState(true);
+  const [chartsMounted, setChartsMounted] = useState(false);
 
   const meta = caseMeta(caseId);
 
@@ -245,6 +246,17 @@ export function App() {
     if (parityMode) return;
     void runFit(initialCase, null, null, 2);
   }, [runFit]);
+
+  // Mount charts in a later task. The first result render then stays under 50 ms.
+  const fittedCase = result?.case ?? null;
+  useEffect(() => {
+    if (fittedCase === null) {
+      setChartsMounted(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setChartsMounted(true), 0);
+    return () => window.clearTimeout(timer);
+  }, [fittedCase]);
 
   useEffect(() => {
     if (!parityMode) return;
@@ -577,6 +589,7 @@ export function App() {
 
   const fullPlotReady =
     result !== null &&
+    chartsMounted &&
     profile !== null &&
     (result.case === "rotation" || curvePoints !== null);
 
@@ -726,7 +739,7 @@ export function App() {
             )}
           </section>
 
-          {result !== null ? (
+          {result !== null && chartsMounted ? (
             <div ref={bodyRef} key={result.case} className="space-y-5">
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
                 <div className="flex flex-col gap-5 lg:col-span-7">

@@ -609,7 +609,7 @@ try {
       "document.body.innerText.includes('updating…')",
     );
     await page.evaluate("document.querySelector('[role=\"switch\"]')?.click()");
-    await Bun.sleep(1500);
+    await waitFitReady(page, "refit clears contour loading");
     const fitContourUpdating = await page.evaluate(
       "document.body.innerText.includes('updating…')",
     );
