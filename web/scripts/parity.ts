@@ -179,7 +179,7 @@ function judgeCase(
   const chi2Rel =
     Math.abs(entry.chi2 - reference.chi2) /
     Math.max(Math.abs(reference.chi2), 1e-300);
-  if (!(chi2Rel <= 1e-6 || Math.abs(entry.chi2 - reference.chi2) <= 0.01)) {
+  if (!(chi2Rel <= 1e-9)) {
     caseOk = false;
   }
   entry.values.forEach((value, index) => {
@@ -199,13 +199,7 @@ function judgeCase(
     if (sigmaDiff > maxSigmaDiff) maxSigmaDiff = sigmaDiff;
     const ulp = ulpDiff(value, expected.value);
     if (ulp > maxUlp) maxUlp = ulp;
-    if (!(
-      rel <= 1e-6 ||
-      (expected.hesse_fresh !== null &&
-        expected.hesse_fresh > 0 &&
-        sigmaDiff <= 0.01)
-    ))
-      caseOk = false;
+    if (!(rel <= 1e-8)) caseOk = false;
     if (expected.hesse_fresh === null) return;
     const actualErr = entry.hesse_fresh?.[index] ?? null;
     if (actualErr === null) {
@@ -217,7 +211,7 @@ function judgeCase(
       Math.abs(actualErr - expected.hesse_fresh) /
       Math.abs(expected.hesse_fresh);
     if (errRel > maxErrRel) maxErrRel = errRel;
-    if (!(errRel <= 5e-3)) caseOk = false;
+    if (!(errRel <= 1e-4)) caseOk = false;
   });
   const nfcn = entry.nfcn_total === undefined ? "?" : String(entry.nfcn_total);
   return {

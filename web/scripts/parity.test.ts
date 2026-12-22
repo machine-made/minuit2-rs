@@ -92,3 +92,9 @@ test("five matching cases pass", () => {
 test("readParityEntries rejects a non-list", () => {
   expect(readParityEntries({ case: "transit" })).toBeNull();
 });
+
+test("a 0.1% HESSE error change fails parity", () => {
+  const { entries, references } = five([1], [0.1]);
+  entries[0].hesse_fresh = [0.1001];
+  expect(judgeParity(entries, references).failures).toBe(1);
+});

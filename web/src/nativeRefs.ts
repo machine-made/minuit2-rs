@@ -77,7 +77,7 @@ export function compareWithNative(result: FitResult): ParityComparison | null {
 
   const chi2Diff = Math.abs(result.chi2 - reference.chi2);
   const chi2Rel = chi2Diff / Math.max(Math.abs(reference.chi2), 1e-300);
-  if (!(chi2Rel <= 1e-6 || chi2Diff <= 0.01)) {
+  if (!(chi2Rel <= 1e-9)) {
     withinTolerance = false;
   }
 
@@ -102,12 +102,7 @@ export function compareWithNative(result: FitResult): ParityComparison | null {
     const ulp = ulpDiff(actual.value, expected.value);
     if (ulp > maxUlp) maxUlp = ulp;
 
-    if (!(
-      rel <= 1e-6 ||
-      (expected.hesse_fresh !== null &&
-        expected.hesse_fresh > 0 &&
-        sigmaDiff <= 0.01)
-    )) {
+    if (!(rel <= 1e-8)) {
       withinTolerance = false;
     }
 
@@ -120,7 +115,7 @@ export function compareWithNative(result: FitResult): ParityComparison | null {
           Math.abs(actual.hesse_fresh - expected.hesse_fresh) /
           Math.abs(expected.hesse_fresh);
         if (errRel > maxErrRel) maxErrRel = errRel;
-        if (!(errRel <= 5e-3)) withinTolerance = false;
+        if (!(errRel <= 1e-4)) withinTolerance = false;
       }
     }
   }
