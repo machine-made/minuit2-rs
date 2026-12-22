@@ -610,4 +610,53 @@ mod tests {
         assert!((ucov.get(0, 1) - 0.2).abs() < 1e-12);
         assert!((ucov.get(1, 1) - 4.0).abs() < 1e-12);
     }
+
+    #[test]
+    fn setters_change_the_parameter_that_the_getters_read() {
+        let mut t = MnUserTransformation::new(vec![
+            MinuitParameter::new(0, "x", 2.0, 0.25),
+            MinuitParameter::new(1, "y", 3.0, 0.5),
+        ]);
+        assert_eq!((t.value(1), t.error(1)), (3.0, 0.5));
+        t.set_value(1, 4.0);
+        t.set_error(1, 0.75);
+        t.set_name(1, "slope");
+        assert_eq!((t.value(1), t.error(1)), (4.0, 0.75));
+        assert_eq!(t.index("slope"), Some(1));
+        assert_eq!((t.value(0), t.error(0)), (2.0, 0.25));
+        assert_eq!(t.index("x"), Some(0));
+    }
+
+    #[test]
+    fn limit_setters_change_the_stated_bounds() {
+        let bounds = |t: &MnUserTransformation| {
+            let p = t.parameter(0);
+            (
+                p.has_lower_limit().then(|| p.lower_limit()),
+                p.has_upper_limit().then(|| p.upper_limit()),
+            )
+        };
+        let mut t = MnUserTransformation::new(vec![MinuitParameter::new(0, "x", 2.0, 0.25)]);
+        t.set_limits(0, 1.0, 5.0);
+        assert_eq!(bounds(&t), (Some(1.0), Some(5.0)));
+        t.remove_limits(0);
+        assert_eq!(bounds(&t), (None, None));
+        t.set_lower_limit(0, -1.0);
+        assert_eq!(bounds(&t).0, Some(-1.0));
+        t.remove_limits(0);
+        t.set_upper_limit(0, 7.0);
+        assert_eq!(bounds(&t).1, Some(7.0));
+    }
+
+    #[test]
+    fn internal_errors_divide_by_the_slope_of_the_limit_transform() {
+        let mut t = MnUserTransformation::new(vec![
+            MinuitParameter::new(0, "fixed", 1.0, 9.0),
+            MinuitParameter::new(1, "free", 1.0, 0.125),
+            MinuitParameter::with_limits(2, "limited", 2.0, 0.5, 0.0, 4.0),
+        ]);
+        t.fix(0);
+        // At the midpoint of [0, 4] the slope of the sine transform is half the width, 2.
+        assert_eq!(t.initial_internal_errors(), vec![0.125, 0.25]);
+    }
 }

@@ -212,4 +212,25 @@ mod tests {
         assert_eq!(sp.jlow(), 2);
         assert!((sp.fval_best() - 0.5).abs() < 1e-15);
     }
+
+    #[test]
+    fn equal_values_keep_the_first_vertex() {
+        let values = [2.0, 1.0, 3.0, 1.0, 3.0];
+        let sp = SimplexParameters::new(values.map(|f| (f, vec![f])).to_vec());
+        assert_eq!((sp.jlow(), sp.jhigh()), (1, 2));
+    }
+
+    #[test]
+    fn dirin_points_from_the_best_to_the_worst_vertex() {
+        let sp = SimplexParameters::new(vec![
+            (3.0, vec![9.0, 9.0]),
+            (1.0, vec![0.5, 4.0]),
+            (5.0, vec![3.0, 2.0]),
+        ]);
+        assert_eq!(sp.dirin(), vec![2.5, -2.0]);
+        assert_eq!(
+            SimplexParameters::new(Vec::new()).dirin(),
+            Vec::<f64>::new()
+        );
+    }
 }

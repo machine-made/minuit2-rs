@@ -92,3 +92,22 @@ impl<'a> MnFcn<'a> {
         self.fcn.value(external)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parameter::MinuitParameter;
+
+    /// The external entry points skip the limit transform and count their calls.
+    #[test]
+    fn external_calls_use_the_values_as_given() {
+        let trafo = MnUserTransformation::new(vec![MinuitParameter::with_limits(
+            0, "x", 5.0, 0.1, 0.0, 10.0,
+        )]);
+        let f = |p: &[f64]| 3.0 * p[0];
+        let fcn = MnFcn::new(&f, &trafo);
+        assert_eq!(fcn.call_with_transformed_params(&[2.0]), 6.0);
+        assert_eq!(fcn.call_without_doing_trafo(&[4.0]), 12.0);
+        assert_eq!(fcn.num_of_calls(), 2);
+    }
+}

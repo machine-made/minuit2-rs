@@ -73,3 +73,39 @@ impl SimplexSeedGenerator {
         MinimumSeed::new(state, trafo.clone())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fcn::FCN;
+    use crate::parameter::MinuitParameter;
+
+    struct HalfUp;
+
+    impl FCN for HalfUp {
+        fn value(&self, p: &[f64]) -> f64 {
+            p.iter().map(|x| x * x).sum()
+        }
+
+        fn error_def(&self) -> f64 {
+            0.5
+        }
+    }
+
+    /// With `up = 0.5` the curvature estimate is `1 / step^2`, exact for a power of two.
+    #[test]
+    fn variances_are_inverse_curvatures_above_the_precision_floor() {
+        let trafo = MnUserTransformation::new(vec![
+            MinuitParameter::new(0, "above", 0.0, 0.125),
+            MinuitParameter::new(1, "equal", 0.0, 4096.0),
+            MinuitParameter::new(2, "below", 0.0, 8192.0),
+        ]);
+        let fcn = MnFcn::new(&HalfUp, &trafo);
+        let seed = SimplexSeedGenerator::generate(&fcn, &trafo, &MnStrategy::new(1));
+        let state = seed.state();
+        // The second parameter is exactly at the floor, which counts as no curvature.
+        assert_eq!(state.gradient().g2()[1], trafo.precision().eps2());
+        let variances = state.error().matrix().diagonal();
+        assert_eq!(variances.as_slice(), [0.015_625, 1.0, 1.0]);
+    }
+}

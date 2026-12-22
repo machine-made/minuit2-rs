@@ -339,4 +339,24 @@ mod tests {
         assert_eq!(grad.g2().len(), 2);
         assert_eq!(grad.gstep().len(), 2);
     }
+
+    /// The curvature estimate averages the internal steps to `x + error` and `x - error`.
+    #[test]
+    fn step_estimate_uses_both_sides_of_a_limited_parameter() {
+        let trafo = MnUserTransformation::new(vec![
+            MinuitParameter::with_limits(0, "x", 3.0, 2.0, 0.0, 10.0),
+            MinuitParameter::new(1, "y", 2.0, 0.1),
+        ]);
+        let start = DVector::from_vec(trafo.initial_internal_values());
+        let grad = AnalyticalGradientCalculator::compute(
+            &QuadraticWithGrad,
+            &trafo,
+            &MinimumParameters::new(start, 25.0),
+        );
+        // x = 5, 3 and 1 are asin(0), asin(-0.4) and asin(-0.8) in internal coordinates.
+        let step = 0.5 * 0.8_f64.asin();
+        // The rounding of the sine map and its inverse is a few 1e-16.
+        assert!((grad.g2()[0] * step * step - 2.0).abs() < 1e-12);
+        assert!((grad.gstep()[0] - 0.1 * step).abs() < 1e-12);
+    }
 }

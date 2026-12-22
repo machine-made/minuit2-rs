@@ -277,3 +277,31 @@ impl FunctionMinimum {
         self.user_state = state;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::fcn::FCN;
+    use crate::migrad::MnMigrad;
+
+    /// Negative log-likelihood of one measurement with a standard deviation of 3.
+    struct Likelihood;
+
+    impl FCN for Likelihood {
+        fn value(&self, p: &[f64]) -> f64 {
+            (p[0] - 1.0).powi(2) / 18.0
+        }
+
+        fn error_def(&self) -> f64 {
+            0.5
+        }
+    }
+
+    #[test]
+    fn parameter_errors_scale_with_the_error_definition() {
+        let minimum = MnMigrad::new().add("x", 0.0, 1.0).minimize(&Likelihood);
+        assert!(minimum.is_valid());
+        let error = minimum.user_state().parameter(0).error();
+        // The numerical second derivative of a parabola is good to about 1e-6.
+        assert!((error - 3.0).abs() < 1e-3, "error = {error}");
+    }
+}

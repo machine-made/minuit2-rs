@@ -501,4 +501,19 @@ mod tests {
         // 1e-12 is about 560 ulp of 8 (ulp 1.8e-15).
         assert!((g2[1] - 8.0).abs() < 1e-12, "g2[1] = {}", g2[1]);
     }
+
+    /// ROOT inverts a curvature only if it is larger than the precision, not equal to it.
+    #[test]
+    fn seed_variances_are_inverse_curvatures_above_the_precision() {
+        let eps = MnUserTransformation::new(Vec::new()).precision().eps();
+        let g2 = DVector::from_vec(vec![4.0, eps, 0.5 * eps, -4.0]);
+        let zero = DVector::zeros(4);
+        let gradient = FunctionGradient::new(zero.clone(), g2, zero);
+        let variances = |signed| {
+            let (error, _) = build_seed_error_and_edm(&gradient, eps, signed);
+            error.matrix().diagonal().as_slice().to_vec()
+        };
+        assert_eq!(variances(false), [0.25, 1.0, 1.0, 1.0]);
+        assert_eq!(variances(true), [0.25, 1.0, 1.0, -0.25]);
+    }
 }

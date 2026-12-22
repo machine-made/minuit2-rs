@@ -150,4 +150,16 @@ mod tests {
         let squeezed = squeeze_error(&err, 1);
         assert_eq!(squeezed.matrix().nrows(), 2);
     }
+
+    /// A covariance without an inverse keeps the variances of the other parameters.
+    #[test]
+    fn singular_user_covariance_keeps_the_other_variances() {
+        let mut cov = MnUserCovariance::new(3);
+        cov.set(0, 0, 2.0);
+        cov.set(2, 2, 5.0);
+        let squeezed = squeeze_user_covariance(&cov, 1);
+        assert_eq!(squeezed.nrow(), 2);
+        assert_eq!((squeezed.get(0, 0), squeezed.get(1, 1)), (2.0, 5.0));
+        assert_eq!(squeezed.get(0, 1), 0.0);
+    }
 }
