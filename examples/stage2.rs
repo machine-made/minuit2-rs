@@ -35,7 +35,6 @@ impl Problem {
         let mut data = Vec::with_capacity(8 * components);
         for k in 0..components {
             let mean = 3.0 * index_float(k);
-            let amplitude = 1.0 + 0.1 * index_float(k) / index_float(components);
             for offset in [-1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0] {
                 let x = mean + offset;
                 let mut y = if n % 2 == 1 { 0.02 } else { 0.0 };
