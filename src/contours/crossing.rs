@@ -38,6 +38,8 @@ pub(super) enum CrossingError {
 struct Line {
     start: Point,
     direction: Point,
+    /// Lower and upper limits of both parameters, infinite where there is none.
+    limits: [(f64, f64); 2],
     first_step: f64,
     last_step: f64,
 }
@@ -47,35 +49,21 @@ impl Line {
         let mut line = Self {
             start,
             direction,
+            limits: [x, y].map(limits),
             first_step: f64::NEG_INFINITY,
             last_step: MAX_STEP,
         };
-        line.limit_steps(start.0, direction.0, x);
-        line.limit_steps(start.1, direction.1, y);
+        for ((lower, upper), start, direction) in [
+            (line.limits[0], start.0, direction.0),
+            (line.limits[1], start.1, direction.1),
+        ] {
+            if direction != 0.0 {
+                let (a, b) = ((lower - start) / direction, (upper - start) / direction);
+                line.first_step = line.first_step.max(a.min(b));
+                line.last_step = line.last_step.min(a.max(b));
+            }
+        }
         line
-    }
-
-    fn limit_steps(&mut self, start: f64, direction: f64, parameter: &MinuitParameter) {
-        if direction == 0.0 {
-            return;
-        }
-        let lower = parameter
-            .has_lower_limit()
-            .then(|| (parameter.lower_limit() - start) / direction);
-        let upper = parameter
-            .has_upper_limit()
-            .then(|| (parameter.upper_limit() - start) / direction);
-        let (backward, forward) = if direction > 0.0 {
-            (lower, upper)
-        } else {
-            (upper, lower)
-        };
-        if let Some(step) = backward {
-            self.first_step = self.first_step.max(step);
-        }
-        if let Some(step) = forward {
-            self.last_step = self.last_step.min(step);
-        }
     }
 
     /// Move a proposed step into the allowed range.
@@ -83,12 +71,24 @@ impl Line {
         step.max(self.first_step).min(self.last_step)
     }
 
+    /// Point at a step. Rounding can put a coordinate past its limit at the last step,
+    /// so both are held at their limits.
     fn at(&self, step: f64) -> Point {
+        let [x, y] = self.limits;
         (
-            self.start.0 + step * self.direction.0,
-            self.start.1 + step * self.direction.1,
+            (self.start.0 + step * self.direction.0).max(x.0).min(x.1),
+            (self.start.1 + step * self.direction.1).max(y.0).min(y.1),
         )
     }
+}
+
+fn limits(parameter: &MinuitParameter) -> (f64, f64) {
+    let lower = parameter.has_lower_limit().then(|| parameter.lower_limit());
+    let upper = parameter.has_upper_limit().then(|| parameter.upper_limit());
+    (
+        lower.unwrap_or(f64::NEG_INFINITY),
+        upper.unwrap_or(f64::INFINITY),
+    )
 }
 
 /// Finds contour crossings for one pair of parameters and counts objective calls.
@@ -228,6 +228,19 @@ mod tests {
         assert_eq!((line.first_step, line.last_step), (-0.5, 0.5));
         assert_eq!(line.at(line.feasible(7.0)), (0.0, 2.0));
         assert_eq!(line.at(line.feasible(-7.0)), (1.0, 0.0));
+    }
+
+    #[test]
+    fn rounding_does_not_move_a_point_past_a_limit() {
+        let upper = 0.596_619_611_760_608_1;
+        let (start, direction) = (0.059_602_358_817_243_57, 1.192_047_176_344_871_7);
+        let x = MinuitParameter::new(0, "x", 0.0, 0.1);
+        let y = MinuitParameter::with_limits(1, "y", 0.5, 0.1, -upper, upper);
+        let line = Line::new((0.0, start), (0.0, direction), &x, &y);
+        assert!(start + line.last_step * direction > upper);
+        assert_eq!(line.at(line.last_step), (0.0, upper));
+        let line = Line::new((0.0, -start), (0.0, -direction), &x, &y);
+        assert_eq!(line.at(line.last_step), (0.0, -upper));
     }
 
     #[test]
