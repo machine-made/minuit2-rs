@@ -136,17 +136,59 @@ impl<'a> CrossingFinder<'a> {
         value.max(lower).min(upper)
     }
 
-    /// Fix one contour parameter at `value` and return the refitted value of `other`.
+    /// Whether both points lie on the same limit of a parameter.
+    #[expect(clippy::float_cmp, reason = "points at a limit hold its exact value")]
+    pub(super) fn along_limit(&self, from: Point, to: Point) -> bool {
+        let state = self.minimum.user_state();
+        let on = |index: usize, a: f64, b: f64| {
+            let (lower, upper) = limits(state.parameter(index));
+            a == b && (a == lower || a == upper)
+        };
+        on(self.x, from.0, to.0) || on(self.y, from.1, to.1)
+    }
+
+    /// Points of the contour where parameter `fixed` is held at `value`, an end of its MINOS
+    /// interval.
     ///
-    /// The refit starts from the fitted minimum, as in ROOT.
-    pub(super) fn refit_other(
-        &mut self,
-        (fixed, value): (usize, f64),
-        other: usize,
-    ) -> Option<f64> {
+    /// An end on the contour level gives one point, at the refitted value of the other
+    /// parameter. An interval that is `capped` by a limit can end below the level. The
+    /// contour then follows the limit between two points, one on each side of that value.
+    /// The first point is the one with the lower value of the other parameter.
+    pub(super) fn end(&mut self, (fixed, value): (usize, f64), capped: bool) -> Vec<Point> {
+        let other = if fixed == self.x { self.y } else { self.x };
+        let point = |finder: &Self, free: f64| {
+            if fixed == finder.x {
+                (value, free)
+            } else {
+                (free, value)
+            }
+        };
         let start = RefitStart::new(self.minimum);
-        let fit = self.refit(&start, &[(fixed, value)], END_TOLERANCE).ok()?;
-        Some(fit.user_state().parameter(other).value())
+        let Ok(fit) = self.refit(&start, &[(fixed, value)], END_TOLERANCE) else {
+            return Vec::new();
+        };
+        let centre = fit.user_state().parameter(other).value();
+        if !capped {
+            return vec![point(self, centre)];
+        }
+        let up = self.minimum.up();
+        let below = self.minimum.fval() + up - fit.fval();
+        let reach = fit.user_state().parameter(other).error() * below / up;
+        let mut points: Vec<Point> = [-reach, reach]
+            .into_iter()
+            .filter_map(|reach| {
+                let direction = if fixed == self.x {
+                    (0.0, reach)
+                } else {
+                    (reach, 0.0)
+                };
+                self.crossing(point(self, centre), direction).ok()
+            })
+            .collect();
+        // The contour only touches the limit if both points are the same.
+        let same = 1e-4 * self.minimum.user_state().parameter(other).error();
+        points.dedup_by(|b, a| (b.0 - a.0).abs() + (b.1 - a.1).abs() <= same);
+        points
     }
 
     /// Find the point on the line through `start` where the refitted objective

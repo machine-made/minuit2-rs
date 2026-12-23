@@ -9,6 +9,7 @@
 - Fixed MINOS and `MnContours` start each refit from the errors and the covariance of the last one, as ROOT does. MINOS takes the same number of calls as ROOT in most fits. `MnContours` finds the four ends of a flat valley where it returned no points
 - Fixed `MnScanMinimizer` reports the steps of the parameters as errors and no covariance, as ROOT does. Every error was the square root of twice the error definition
 - Fixed A fit without free parameters is valid and takes one call
+- Added `MnContours` traces a contour that a parameter limit cuts, as ROOT does. It has two points on the limit, and the contour follows the limit between them. Earlier releases returned no points. This replaces the empty contour of #59 by Christoph Deil (@cdeil), whose check that an end below the level is never a contour point stays
 - Added `ParameterError`, with `MnMinos::try_minos_error`, `MnContours::try_contour` and `MnScan::try_scan`. They name an unknown, fixed or repeated parameter instead of a panic or an invalid result
 - Fixed An analytical gradient that does not cover every free parameter gives an invalid fit, at the start and in a later iteration. It caused a panic
 - Fixed `MnContours` accepts any number of requested points. A very large number overflowed its call budget
@@ -22,7 +23,7 @@
 - Changed `ContoursError::nfcn` returns the number of objective calls. It was always zero
 - Fixed `MnHesse` returns ROOT's errors for parameters with limits. It used the slope of the limit transform alone, so errors were wrong near a limit and close to zero at one. MINOS starts from these errors, so its call counts can change for such parameters. The covariance is unchanged
 - Fixed Converting a covariance to internal coordinates no longer drops the variance and correlations of a two-sided parameter just because its units are small
-- Fixed MINOS profiling evaluates feasible coordinates and returns valid displacements for intervals capped by a parameter limit. Exhausted refits retain their call-limit flag. `MnContours` returns no points if any MINOS side is capped. By Christoph Deil (@cdeil), #59
+- Fixed MINOS profiling evaluates feasible coordinates and returns valid displacements for intervals capped by a parameter limit. Exhausted refits retain their call-limit flag. By Christoph Deil (@cdeil), #59
 
 ## 0.7.1
 

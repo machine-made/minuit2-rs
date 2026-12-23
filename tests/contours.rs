@@ -150,20 +150,42 @@ fn contour_rejects_valid_minos_endpoints_below_the_level() {
         .minimize(&f);
     assert!(minimum.is_valid());
 
-    let contour = MnContours::new(&f, &minimum).contour(0, 1, 4);
+    let contours = MnContours::new(&f, &minimum);
+    let contour = contours.contour(0, 1, 4);
     assert!(contour.x_minos.is_valid() && contour.y_minos.is_valid());
     assert!(contour.x_minos.at_lower_limit() && contour.x_minos.at_upper_limit());
     for x in [-1.0, 1.0] {
         assert!(f(&[x, 0.0]) < minimum.fval() + minimum.up());
     }
-    assert!(contour.points.is_empty(), "{:?}", contour.points);
+    // An end at the refitted `y` is below the level, so it is not a point. Each limit gives two.
+    let expected = [
+        (1.0, -0.873_868_532_459),
+        (1.0, 0.873_868_532_459),
+        (0.2, 1.0),
+        (-1.0, 0.786_424_744_868),
+        (-1.0, -0.786_424_744_868),
+        (0.2, -1.0),
+    ];
+    assert_points(&contour.points, &expected);
+
+    let expected = [
+        (1.0, -0.873_868_532_459),
+        (1.0, 0.873_868_532_459),
+        (0.2, 1.0),
+        (-0.404_808_560_860, 0.920_229_889_181),
+        (-1.0, 0.786_424_744_868),
+        (-1.0, -0.786_424_744_868),
+        (-0.404_808_560_860, -0.920_229_889_181),
+        (0.2, -1.0),
+    ];
+    assert_points(&contours.points(0, 1, 8), &expected);
 }
 
 #[test]
-fn contour_requires_both_crossings_on_each_axis() {
+fn contour_follows_a_limit_that_cuts_it() {
     let f = |p: &[f64]| p[0].powi(2) + p[1].powi(2);
     // The unit circle crosses each axis at ±1. Wide limits leave all four crossings intact.
-    for (lo, hi) in [(-0.5, 2.0), (-2.0, 0.5), (-2.0, 2.0)] {
+    for (lo, hi) in [(-0.5, 2.0), (-2.0, 0.5), (-0.5, 0.5), (-2.0, 2.0)] {
         let minimum = MnMigrad::new()
             .add_limited("x", 0.0, 0.1, lo, hi)
             .add("y", 0.0, 0.1)
@@ -175,8 +197,36 @@ fn contour_requires_both_crossings_on_each_axis() {
         assert_eq!(x.at_upper_limit(), hi < 1.0);
 
         let contours = MnContours::new(&f, &minimum);
-        let expected = if lo > -1.0 || hi < 1.0 { 0 } else { 8 };
-        assert_eq!(contours.points(0, 1, 8).len(), expected);
-        assert_eq!(contours.points(1, 0, 8).len(), expected);
+        let points = contours.points(0, 1, 8);
+        let swapped: Vec<_> = contours.points(1, 0, 8);
+        for points in [&points, &swapped] {
+            assert_eq!(points.len(), 8);
+            for &(x, y) in points {
+                assert!((x.hypot(y) - 1.0).abs() < 1e-8, "({x}, {y})");
+            }
+        }
+        let half = 0.866_025_403_784;
+        for limit in [lo, hi].into_iter().filter(|limit| limit.abs() < 1.0) {
+            let mut ends: Vec<f64> = points
+                .iter()
+                .filter(|point| (point.0 - limit).abs() < 1e-12)
+                .map(|point| point.1)
+                .collect();
+            ends.sort_by(f64::total_cmp);
+            assert_points(&[(ends[0], ends[1])], &[(-half, half)]);
+            assert_eq!(ends.len(), 2);
+        }
+    }
+}
+
+/// Compare with the points of ROOT Minuit2 6.36.08, which lists them from the lowest `x`.
+#[track_caller]
+fn assert_points(points: &[(f64, f64)], expected: &[(f64, f64)]) {
+    assert_eq!(points.len(), expected.len(), "{points:?}");
+    for (point, expected) in points.iter().zip(expected) {
+        assert!(
+            (point.0 - expected.0).abs() < 1e-8 && (point.1 - expected.1).abs() < 1e-8,
+            "{point:?} is not {expected:?}"
+        );
     }
 }
