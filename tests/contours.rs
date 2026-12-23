@@ -219,6 +219,60 @@ fn contour_follows_a_limit_that_cuts_it() {
     }
 }
 
+/// A contour that only touches a limit has one point there, and a contour that crosses it has two.
+#[test]
+fn contour_that_touches_a_limit_has_one_point_on_it() {
+    let f = |p: &[f64]| p[0].powi(2) + (100.0 * p[1]).powi(2);
+    for (limit, points) in [(-1.0, 4), (-0.97, 5)] {
+        let minimum = MnMigrad::new()
+            .add_lower_limited("x", 0.0, 0.1, limit)
+            .add("y", 0.0, 0.001)
+            .minimize(&f);
+        let contour = MnContours::new(&f, &minimum).contour(0, 1, 4);
+        assert!(contour.x_minos.at_lower_limit());
+        assert_eq!(contour.points.len(), points, "{contour:?}");
+    }
+}
+
+/// The search along a limit starts at the distance that ROOT uses. Another start gives the same
+/// points with another number of calls.
+#[test]
+fn search_along_a_limit_starts_at_the_distance_of_root() {
+    let f = |p: &[f64]| p[0].powi(2) + p[0] * p[1] + p[1].powi(2);
+    let mut minimum = MnMigrad::new()
+        .add_limited("x", 0.1, 0.1, -0.5, 1.0)
+        .add("y", 0.1, 0.1)
+        .minimize(&f);
+    minimum.set_error_def(4.0);
+    assert_eq!(MnContours::new(&f, &minimum).contour(0, 1, 8).nfcn(), 121);
+}
+
+/// A lower value at a contour point means that the fit is not the minimum.
+///
+/// The function has a hole at exactly one of the points. Only the last refit of the search for
+/// that point finds it, after other trials that are on the level.
+#[test]
+fn contour_is_empty_if_the_last_refit_finds_a_lower_value() {
+    let ellipse = |p: &[f64]| p[0] * p[0] + 1.5 * p[0] * p[1] + p[1] * p[1];
+    let fit = MnMigrad::new()
+        .add("x", 0.5, 0.1)
+        .add("y", 0.5, 0.1)
+        .minimize(&ellipse);
+    let points = MnContours::new(&ellipse, &fit).contour(0, 1, 12).points;
+    assert_eq!(points.len(), 12);
+    for hole in points {
+        let with_hole = |p: &[f64]| {
+            if (p[0], p[1]) == hole {
+                -1.0
+            } else {
+                ellipse(p)
+            }
+        };
+        let contour = MnContours::new(&with_hole, &fit).contour(0, 1, 12);
+        assert_eq!(contour.points, [], "hole at {hole:?}");
+    }
+}
+
 /// Compare with the points of ROOT Minuit2 6.36.08, which lists them from the lowest `x`.
 #[track_caller]
 fn assert_points(points: &[(f64, f64)], expected: &[(f64, f64)]) {

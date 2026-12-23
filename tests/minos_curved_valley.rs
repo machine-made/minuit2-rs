@@ -109,6 +109,7 @@ impl Valley {
 /// ROOT 6.36.08 reports valid upper errors of 0.196431 and -0.229289 for `y` here.
 ///
 /// Its first refit crosses to the other side of the valley, where `x` has the wrong sign.
+/// The third case is the first one in units that are ten times larger.
 #[test]
 fn errors_and_contours_stay_on_the_right_side_of_the_valley() {
     let cases = [
@@ -134,6 +135,18 @@ fn errors_and_contours_stay_on_the_right_side_of_the_valley() {
             [
                 (-0.901_212_391_266_894_6, 0.01),
                 (0.527_572_002_864_728_9, 0.5),
+            ],
+        ),
+        (
+            Valley {
+                up: 0.01,
+                bend: 10.430_161_271_557_068,
+                centre: 0.042_593_624_190_726_32,
+                steepness: 10.370_546_903_864_26,
+            },
+            [
+                (0.030_420_188_530_379, 0.01),
+                (0.023_845_777_696_966_85, 0.001),
             ],
         ),
     ];
@@ -168,5 +181,70 @@ fn errors_and_contours_stay_on_the_right_side_of_the_valley() {
             // The search accepts a point within 2 percent of the level.
             assert!((level - 1.0).abs() <= 0.02, "({x}, {y}) is at {level}");
         }
+    }
+}
+
+/// Valleys with an extra `lift y^4`, where a refit often ends far from its start.
+///
+/// In the first one a refit at an end lands below the level, on another branch. Such an end is not
+/// a contour point. In the second one, the repeated refits end as low as the first ones, so the
+/// first ones count. In the third one the last refit of a search ends off the level, and the best
+/// one before it counts. The search finds every point in the second and the third.
+#[test]
+fn contours_of_a_closed_valley_stay_on_the_level() {
+    let cases = [
+        ((1.64, 0.04, 32.14, 0.08), (0.41, 0.32), 4),
+        ((0.64, -1.26, 36.04, 0.14), (-0.58, 0.32), 12),
+        ((0.31, 0.48, 53.58, 0.0), (0.51, 0.55), 12),
+    ];
+    for ((bend, centre, steepness, lift), (x, y), least) in cases {
+        let valley = |p: &[f64]| {
+            steepness * (p[1] - bend * p[0] * p[0]).powi(2)
+                + (centre - p[0]).powi(2)
+                + lift * p[1].powi(4)
+        };
+        let minimum = MnMigrad::new()
+            .add("x", x, 0.1)
+            .add("y", y, 0.1)
+            .minimize(&valley);
+        assert!(minimum.is_valid());
+        let points = MnContours::new(&valley, &minimum).points(0, 1, 12);
+        assert!(points.len() >= least, "{points:?}");
+        for (x, y) in points {
+            let level = valley(&[x, y]) - minimum.fval();
+            // The search accepts a point within 2 percent of the level.
+            assert!((level - 1.0).abs() <= 0.02, "({x}, {y}) is at {level}");
+        }
+    }
+}
+
+/// A search that is valid with enough calls can only fail with fewer calls because they ran out.
+///
+/// The fit starts on the upper limit of `x`. Some first refits for `y` are invalid there, and with 50
+/// to 60 calls the second refit without the covariance reaches the call limit.
+#[test]
+fn minos_names_the_call_limit_when_the_second_refit_reaches_it() {
+    let objective = |p: &[f64]| {
+        let (x, y) = (p[0] - 1.0, p[1] - 1.0);
+        1e5 + x * x + y.powi(4) + 0.5 * y * y + x * y
+    };
+    let minimum = MnMigrad::new()
+        .with_strategy(1)
+        .tolerance(1.0)
+        .add_upper_limited("x", 1.792_740_074_387_241_5, 20.0, 1.792_740_074_387_241_5)
+        .add("y", 0.807_623_303_100_432_3, 0.01)
+        .minimize(&objective);
+    let minos = |calls| {
+        MnMinos::new(&objective, &minimum)
+            .with_strategy(1)
+            .with_max_calls(calls)
+            .minos(1)
+    };
+    assert!(minos(1000).is_valid());
+    for calls in 1..200 {
+        let error = minos(calls);
+        let label = format!("{calls} calls: {error:?}");
+        assert!(error.lower_valid() || error.at_lower_max_fcn(), "{label}");
+        assert!(error.upper_valid() || error.at_upper_max_fcn(), "{label}");
     }
 }

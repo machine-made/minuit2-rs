@@ -179,6 +179,7 @@ impl<'a> CrossingFinder<'a> {
         if !capped {
             return vec![point(self, centre)];
         }
+        // ROOT starts at this distance. It changes the number of calls, not the points.
         let up = self.minimum.up();
         let below = self.minimum.fval() + up - fit.fval();
         let reach = fit.user_state().parameter(other).error() * below / up;
@@ -286,6 +287,8 @@ impl<'a> CrossingFinder<'a> {
         let is_on_level = |trial: Trial| trial.excess.abs() <= LEVEL_TOLERANCE * up;
         match trial(step) {
             Ok(last) if is_on_level(last) => Ok(line.at(last.step)),
+            // The level belongs to the old minimum, so no earlier trial is a contour point.
+            Err(CrossingError::NewMinimum) => Err(CrossingError::NewMinimum),
             _ if is_on_level(best) => Ok(line.at(best.step)),
             _ => Err(CrossingError::NotFound),
         }
