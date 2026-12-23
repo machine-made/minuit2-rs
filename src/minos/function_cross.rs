@@ -72,15 +72,16 @@ pub fn find_crossing(
             return Err(Box::new(MnCross::invalid(nfcn_total)));
         }
 
-        let minimum = run_migrad_fixed(
+        let (minimum, calls) = refit(
             fcn,
+            minimum,
             &start,
             &[(par, value)],
             &mgr_strategy,
             mgr_tlr,
             remaining,
         );
-        nfcn_total = nfcn_total.saturating_add(minimum.nfcn());
+        nfcn_total = nfcn_total.saturating_add(calls);
         let score = minimum.fval();
         if minimum.reached_call_limit() {
             return Err(Box::new(MnCross::call_limit_with_state(
@@ -182,6 +183,32 @@ impl RefitStart {
         self
     }
 
+    /// Start without a covariance, so that Migrad measures the curvature at the start.
+    pub(crate) fn without_covariance(mut self) -> Self {
+        self.error = None;
+        self
+    }
+
+    /// Return whether `fit` moved a parameter by more than its error at the fitted minimum.
+    ///
+    /// Parameters in `held` do not count.
+    fn is_far_from(
+        &self,
+        fit: &FunctionMinimum,
+        fitted: &FunctionMinimum,
+        held: &[(usize, f64)],
+    ) -> bool {
+        let errors = fitted.user_state().errors();
+        let ends = external_values(fit.user_state());
+        self.values
+            .iter()
+            .zip(&ends)
+            .zip(&errors)
+            .enumerate()
+            .filter(|(i, _)| held.iter().all(|(index, _)| index != i))
+            .any(|(_, ((start, end), error))| (end - start).abs() > *error)
+    }
+
     /// Inverse Hessian of the parameters that stay free when those in `held` are fixed.
     fn inverse_hessian(&self, held: &[(usize, f64)]) -> Option<DMatrix<f64>> {
         let mut free: Vec<usize> = (0..self.state.len())
@@ -203,8 +230,41 @@ impl RefitStart {
     }
 }
 
+/// Refit from `start` with each parameter in `held` fixed, and return the number of calls.
+///
+/// ROOT makes one fit from the covariance in `start`. On a curved valley its first step can
+/// land on the other side of the valley, in a higher local minimum. A long way from start to
+/// end is the sign of that. This function then fits again without the covariance, and returns
+/// the second fit if it is clearly lower. It does the same if the first fit is invalid.
+pub(crate) fn refit(
+    fcn: &dyn FCN,
+    fitted: &FunctionMinimum,
+    start: &RefitStart,
+    held: &[(usize, f64)],
+    strategy: &MnStrategy,
+    tolerance: f64,
+    maxcalls: usize,
+) -> (FunctionMinimum, usize) {
+    let fit = run_migrad_fixed(fcn, start, held, strategy, tolerance, maxcalls);
+    let calls = fit.nfcn();
+    let remaining = maxcalls.saturating_sub(calls);
+    let is_settled = fit.is_valid() && !start.is_far_from(&fit, fitted, held);
+    if is_settled || fit.reached_call_limit() || remaining == 0 || start.error.is_none() {
+        return (fit, calls);
+    }
+    let start = start.clone().without_covariance();
+    let again = run_migrad_fixed(fcn, &start, held, strategy, tolerance, remaining);
+    let calls = calls.saturating_add(again.nfcn());
+    let is_lower = again.fval() < fit.fval() - TOLERANCE * fitted.up();
+    if again.is_valid() && (is_lower || !fit.is_valid()) {
+        (again, calls)
+    } else {
+        (fit, calls)
+    }
+}
+
 /// Run Migrad from `start` with each parameter in `held` fixed at its given value.
-pub(crate) fn run_migrad_fixed(
+fn run_migrad_fixed(
     fcn: &dyn FCN,
     start: &RefitStart,
     held: &[(usize, f64)],

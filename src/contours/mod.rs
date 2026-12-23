@@ -220,13 +220,13 @@ fn extremes(
     y_minos: &MinosError,
 ) -> Option<(Vec<Point>, Point)> {
     let mut end = |minos: &MinosError, upper: bool| {
-        let (error, capped) = if upper {
-            (minos.upper_error(), minos.at_upper_limit())
+        let (error, crossing, capped) = if upper {
+            (minos.upper_error(), minos.upper(), minos.at_upper_limit())
         } else {
-            (minos.lower_error(), minos.at_lower_limit())
+            (minos.lower_error(), minos.lower(), minos.at_lower_limit())
         };
         let value = finder.inside(minos.parameter(), minos.min() + error);
-        let points = finder.end((minos.parameter(), value), capped);
+        let points = finder.end(crossing, (minos.parameter(), value), capped);
         (!points.is_empty()).then_some(points)
     };
     let mut left = end(x_minos, false)?;
