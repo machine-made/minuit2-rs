@@ -5,7 +5,11 @@ use minuit2::{MnContours, MnHesse, MnMigrad};
 /// 2D quadratic: contour points should form approximate ellipse.
 #[test]
 fn contour_quadratic_ellipse() {
-    let quadratic = |p: &[f64]| 2.0 * p[0] * p[0] + 8.0 * p[1] * p[1];
+    let calls = std::cell::Cell::new(0);
+    let quadratic = |p: &[f64]| {
+        calls.set(calls.get() + 1);
+        2.0 * p[0] * p[0] + 8.0 * p[1] * p[1]
+    };
 
     let result = MnMigrad::new()
         .add("x", 5.0, 1.0)
@@ -17,7 +21,9 @@ fn contour_quadratic_ellipse() {
     let hesse_result = MnHesse::new().calculate(&quadratic, &result);
 
     let contours = MnContours::new(&quadratic, &hesse_result);
+    calls.set(0);
     let contour = contours.contour(0, 1, 8);
+    let contour_calls = calls.get();
     let points = &contour.points;
 
     // Should have at least 4 points (the cardinal MINOS points)
@@ -34,7 +40,7 @@ fn contour_quadratic_ellipse() {
 
     assert_eq!(contour.xpar(), 0);
     assert_eq!(contour.ypar(), 1);
-    assert_eq!(contour.nfcn(), 0);
+    assert_eq!(contour.nfcn(), contour_calls);
     assert!(contour.x_min().is_finite(), "x minimum should be finite");
     assert!(contour.y_min().is_finite(), "y minimum should be finite");
 
