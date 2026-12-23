@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added `ParameterError`, with `MnMinos::try_minos_error`, `MnContours::try_contour` and `MnScan::try_scan`. They name an unknown, fixed or repeated parameter instead of a panic or an invalid result
+- Fixed MINOS moves hidden parameters to the correct side if the scanned parameter has only an upper limit. ROOT starts them on the opposite side. Only the start of the search changes
 - Fixed An analytical gradient that does not cover every free parameter gives an invalid fit. It caused a panic
 - Fixed `MnContours` accepts any number of requested points. A very large number overflowed its call budget
 - Fixed `MnContours` holds the ends of a contour at the parameter limits. Rounding could put an end just past a limit, and the contour was empty if the objective is undefined there

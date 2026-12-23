@@ -25,6 +25,8 @@ fn rosenbrock_errors_match_iminuit() {
             let error = minos.minos(parameter);
             let label = format!("steepness {steepness}, parameter {parameter}: {error:?}");
             assert!(error.is_valid(), "{label}");
+            // The references have six decimals. The rest allows for small
+            // differences between the refits of the two programs.
             assert!((error.lower_error() - lower).abs() < 1e-4, "{label}");
             assert!((error.upper_error() - upper).abs() < 1e-4, "{label}");
         }
@@ -57,6 +59,7 @@ fn first_refit_starts_on_the_axis_of_the_error_ellipse() {
         };
         assert!(crossing.is_valid());
         let (x, y) = first.get().expect("MINOS calls the objective");
+        // The start uses the covariance of HESSE, from numerical derivatives.
         assert!((x - (1.0 + direction)).abs() < 1e-3, "x starts at {x}");
         assert!(
             (y - (2.0 + 0.8 * direction)).abs() < 1e-3,

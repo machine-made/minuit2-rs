@@ -2,6 +2,10 @@
 
 use minuit2::{MnHesse, MnMigrad};
 
+/// The second derivatives are numerical: without limits the errors differ from 1 by up to
+/// 4e-5 here. An error that ignores the curved transform is off by more than 10 percent.
+const TOLERANCE: f64 = 1e-3;
+
 /// Correlated quadratic. Both errors are 1 without limits.
 fn objective(p: &[f64]) -> f64 {
     let (x, y) = (p[0] - 0.2, p[1] - 3.0);
@@ -18,11 +22,14 @@ fn check(fit: MnMigrad, expected: [f64; 2]) {
     for (i, expected) in expected.into_iter().enumerate() {
         let error = state.parameter(i).error();
         assert!(
-            (error / expected - 1.0).abs() < 1e-3,
+            (error / expected - 1.0).abs() < TOLERANCE,
             "parameter {i}: error {error}, iminuit {expected}"
         );
         // The covariance keeps the linear transform, as in ROOT.
-        assert!((covariance.get(i, i) - 1.0).abs() < 1e-3, "parameter {i}");
+        assert!(
+            (covariance.get(i, i) - 1.0).abs() < TOLERANCE,
+            "parameter {i}"
+        );
     }
 }
 
@@ -67,5 +74,5 @@ fn fit_that_ends_at_the_limit() {
         .minimize(&poisson);
     let minimum = MnHesse::new().calculate(&poisson, &minimum);
     let error = minimum.user_state().parameter(0).error();
-    assert!((error / 1.236_068 - 1.0).abs() < 1e-3, "error {error}");
+    assert!((error / 1.236_068 - 1.0).abs() < TOLERANCE, "error {error}");
 }
