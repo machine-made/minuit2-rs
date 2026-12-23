@@ -824,6 +824,86 @@ try {
     } else {
       console.log("PASS fixed profile selection clears loading");
     }
+
+    // A failed refit keeps the plots of the shown fit and the focus.
+    await page.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        const send = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function(message, ...args) {
+          const bad = message?.type === "fit" && window.__failFits === true;
+          send.call(this, bad ? { ...message, caseId: "none" } : message, ...args);
+        };
+      })()`,
+    });
+    await page.send("Page.navigate", {
+      url: `http://127.0.0.1:${port}/?case=radial_velocity&anim=0&failed-refit=1`,
+    });
+    await waitFitReady(
+      page,
+      "failed refit radial velocity",
+      `new URLSearchParams(location.search).has("failed-refit") && ${caseReadySource("radial_velocity")}`,
+    );
+    const plotLines =
+      "JSON.stringify(['.model-line', '.contour-line', '.ellipse'].map(name => Array.from(document.querySelectorAll(name), line => line.getAttribute('d'))))";
+    // The fine contour comes after the first picture. Wait until it stays the same.
+    let linesBefore = await page.evaluate(plotLines);
+    for (let same = 0; same < 5;) {
+      await Bun.sleep(300);
+      const next = await page.evaluate(plotLines);
+      same = next === linesBefore ? same + 1 : 0;
+      linesBefore = next;
+    }
+    await page.evaluate(
+      "window.__failFits = true; document.querySelector('.slider-thumb')?.focus()",
+    );
+    await page.send("Input.dispatchKeyEvent", {
+      type: "keyDown",
+      key: "ArrowRight",
+      code: "ArrowRight",
+      windowsVirtualKeyCode: 39,
+    });
+    await page.send("Input.dispatchKeyEvent", {
+      type: "keyUp",
+      key: "ArrowRight",
+      code: "ArrowRight",
+      windowsVirtualKeyCode: 39,
+    });
+    await waitFitReady(
+      page,
+      "alert of the failed refit",
+      "document.querySelector('[role=\"alert\"]') !== null",
+    );
+    let linesAfter = await page.evaluate(plotLines);
+    for (let n = 0; n < 100 && linesAfter !== linesBefore; n += 1) {
+      await Bun.sleep(100);
+      linesAfter = await page.evaluate(plotLines);
+    }
+    const focusKept = await page.evaluate(
+      "document.activeElement?.classList.contains('slider-thumb')",
+    );
+    if (linesAfter !== linesBefore || focusKept !== true) {
+      failures += 1;
+      console.error("FAIL failed refit keeps the plots and the focus", {
+        samePlots: linesAfter === linesBefore,
+        focusKept,
+      });
+    } else {
+      console.log("PASS failed refit keeps the plots and the focus");
+    }
+    // Another case that fails has no older fit. Its message has a reset button.
+    await page.evaluate(
+      "document.querySelector('[role=\"tab\"]')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))",
+    );
+    const resetButton = "document.querySelector('[role=\"alert\"] button')";
+    await waitFitReady(
+      page,
+      "reset button of a failed first fit",
+      `${resetButton} !== null`,
+    );
+    await page.evaluate(`window.__failFits = false; ${resetButton}?.click()`);
+    if (await waitFitReady(page, "reset after a failed first fit")) {
+      console.log("PASS reset after a failed first fit");
+    }
   } finally {
     await page.close();
   }

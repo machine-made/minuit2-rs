@@ -71,7 +71,6 @@ export function ParameterDeck({
             <button
               key={level}
               type="button"
-              disabled={fitting}
               aria-pressed={strategy === level}
               onClick={() => onRefit(level)}
               className={`rounded-md px-2.5 py-1 font-mono font-semibold transition ${
@@ -138,7 +137,7 @@ export function ParameterDeck({
                   <SwitchPrimitive.Root
                     className="switch-root"
                     checked={isFixed}
-                    disabled={!controls || fitting}
+                    disabled={!controls}
                     onCheckedChange={(checked) => onToggleFixed(index, checked)}
                     aria-label={`Fix ${param.name}`}
                   >
@@ -182,7 +181,7 @@ export function ParameterDeck({
                   max={hi}
                   step={(hi - lo) / 200}
                   value={[Math.min(hi, Math.max(lo, startValue))]}
-                  disabled={!controls || fitting}
+                  disabled={!controls}
                   onValueChange={(values) => {
                     const next = values[0];
                     if (next !== undefined) onUpdateStart(index, next);
@@ -209,17 +208,15 @@ export function ParameterDeck({
       <div className="mt-1 flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={fitting}
           onClick={() => onRefit(strategy)}
-          className="rounded-lg bg-sky-400 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-300 disabled:opacity-50"
+          className="rounded-lg bg-sky-400 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-300"
         >
           {fitting ? "Fitting in Worker…" : "Refit MIGRAD + HESSE + MINOS"}
         </button>
         <button
           type="button"
-          disabled={fitting}
           onClick={onReset}
-          className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-slate-500 disabled:opacity-50"
+          className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-slate-500"
         >
           Reset defaults
         </button>

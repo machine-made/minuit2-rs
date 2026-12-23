@@ -138,12 +138,56 @@ fn add_user(params: &mut MnUserParameters, spec: &ParamSpec, value: f64, force_c
     }
 }
 
+/// Call limit of one fit.
+const MAX_CALLS: usize = 20_000;
+
 fn builder(case: Case, values: &[f64], fixed: &[bool], strategy: u32) -> MnMigrad {
     let mut fit = MnMigrad::new();
     for (index, spec) in specs(case).iter().enumerate() {
         fit = add_migrad(fit, spec, values[index], fixed[index]);
     }
-    fit.with_strategy(strategy).tolerance(1e-8).max_fcn(20_000)
+    fit.with_strategy(strategy)
+        .tolerance(1e-8)
+        .max_fcn(MAX_CALLS)
+}
+
+/// Minimize. If the EDM stays above its limit, go on from there with a wider limit.
+///
+/// The tolerance of `builder` is below the rounding noise of chi-squared. MIGRAD
+/// then sometimes stops at the minimum with an EDM just above the limit, and no
+/// restart helps. The second run has the tolerance 1e-5, which is still 10,000
+/// times tighter than the default. A fit that is valid at once has one run. The
+/// second value is the number of calls of the first run if there are two.
+fn minimize(
+    case: Case,
+    starts: &[f64],
+    fixed: &[bool],
+    strategy: u32,
+    fcn: &ChiSquared,
+) -> (FunctionMinimum, usize) {
+    let first = builder(case, starts, fixed, strategy).minimize(fcn);
+    if first.is_valid() || !first.is_above_max_edm() {
+        return (first, 0);
+    }
+    let values = fitted_values(&first, starts.len());
+    let second = builder(case, &values, fixed, strategy)
+        .tolerance(1e-5)
+        .minimize(fcn);
+    (second, first.nfcn())
+}
+
+/// HESSE at a minimum. Its call limit counts the MIGRAD calls too, and the
+/// default leaves nothing after a long way to the minimum.
+fn hesse_of(fcn: &ChiSquared, minimum: &FunctionMinimum) -> FunctionMinimum {
+    MnHesse::new()
+        .with_max_calls(MAX_CALLS)
+        .calculate(fcn, minimum)
+}
+
+fn fitted_values(minimum: &FunctionMinimum, count: usize) -> Vec<f64> {
+    (0..count)
+        .map(|index| minimum.user_state().parameter(index).value())
+        .collect()
 }
 
 /// HESSE errors at the fitted values, from a fresh strategy-1 seed.
@@ -223,6 +267,13 @@ pub fn compute(
             spec_list.len()
         ));
     }
+    if let Some(index) = starts.and_then(|values| values.iter().position(|v| !v.is_finite())) {
+        return Err(format!(
+            "{}: the start value of {} is not a finite number",
+            case.name(),
+            spec_list[index].name
+        ));
+    }
     if let Some(flags) = fixed.filter(|flags| flags.len() != spec_list.len()) {
         return Err(format!(
             "{}: fixed-flag length is {}, expected {}",
@@ -253,29 +304,27 @@ pub fn compute(
     // error of mass_to_light is 68 percent of its value, so that stop leaves
     // more than the 1e-6 relative that the iminuit check allows. A second pass
     // gives the rotation curve its last digits.
-    let first = builder(case, &starts_used, &fixed_used, strategy).minimize(&fcn);
-    let mut first_calls = 0;
-    let minimum = if matches!(case, Case::Rotation) && first.is_valid() {
-        let values: Vec<f64> = (0..spec_list.len())
-            .map(|index| first.user_state().parameter(index).value())
-            .collect();
-        first_calls = first.nfcn();
-        builder(case, &values, &fixed_used, strategy).minimize(&fcn)
-    } else {
-        first
-    };
+    let (mut minimum, mut earlier_calls) =
+        minimize(case, &starts_used, &fixed_used, strategy, &fcn);
+    if matches!(case, Case::Rotation) && minimum.is_valid() {
+        earlier_calls += minimum.nfcn();
+        let values = fitted_values(&minimum, spec_list.len());
+        let (second, calls) = minimize(case, &values, &fixed_used, strategy, &fcn);
+        minimum = second;
+        earlier_calls += calls;
+    }
     if !minimum.is_valid() {
         return Err(format!(
-            "{}: MIGRAD did not converge after {} evaluations (edm {:e}); check the parameter starts and steps in the case spec, or raise the call budget",
+            "{}: MIGRAD did not converge after {} evaluations (edm {:e}); try start values closer to the data",
             case.name(),
-            minimum.nfcn(),
+            earlier_calls + minimum.nfcn(),
             minimum.edm()
         ));
     }
-    let hesse = MnHesse::new().calculate(&fcn, &minimum);
+    let hesse = hesse_of(&fcn, &minimum);
     if !hesse.is_valid() {
         return Err(format!(
-            "{}: HESSE failed after {} evaluations (edm {:e}); check the parameter starts and steps in the case spec, or raise the call budget",
+            "{}: HESSE failed after {} evaluations (edm {:e}); try start values closer to the data",
             case.name(),
             hesse.nfcn(),
             hesse.edm()
@@ -318,7 +367,7 @@ pub fn compute(
         "chi2": hesse.fval(),
         "edm": hesse.edm(),
         "valid": hesse.is_valid(),
-        "nfcn_migrad_hesse": first_calls + hesse.nfcn(),
+        "nfcn_migrad_hesse": earlier_calls + hesse.nfcn(),
         "nfcn_total": fcn.calls.get(),
         "parameters": parameters,
         "contour_axes": [contour_axes.0, contour_axes.1],
@@ -569,14 +618,14 @@ pub fn contour_2d(
         trace: RefCell::new(Vec::new()),
         record_trace: false,
     };
-    let minimum = builder(case, values, &fixed_used, strategy).minimize(&fcn);
+    let (minimum, _) = minimize(case, values, &fixed_used, strategy, &fcn);
     if !minimum.is_valid() {
         return Err(format!(
             "{}: MIGRAD did not converge for contour",
             case.name()
         ));
     }
-    let hesse = MnHesse::new().calculate(&fcn, &minimum);
+    let hesse = hesse_of(&fcn, &minimum);
     if !hesse.is_valid() {
         return Err(format!("{}: HESSE failed for contour", case.name()));
     }
@@ -767,6 +816,32 @@ mod tests {
     }
 
     #[test]
+    fn a_fit_at_the_minimum_with_a_noisy_edm_is_valid() {
+        let best = compute(Case::RadialVelocity, None, None, 2, false).unwrap();
+        let chi2 = best.reference["chi2"].as_f64().unwrap();
+        // One MIGRAD run from each of these starts ends at the minimum with an EDM above its limit.
+        for (index, start) in [(1, 67.375), (4, -0.5), (6, 10.0)] {
+            let mut starts = [4.23, 55.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+            starts[index] = start;
+            let fit = compute(Case::RadialVelocity, Some(&starts), None, 2, false).unwrap();
+            assert!((fit.reference["chi2"].as_f64().unwrap() - chi2).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn hesse_has_calls_left_after_a_long_migrad() {
+        // MIGRAD needs 681 calls from here. The default limit of HESSE is 680 calls in all.
+        let starts = [
+            5.214_250_734_233_426,
+            1.578_117_111_253_373_8,
+            -0.015_401_529_755_388,
+            -0.023_095_170_937_007_355,
+        ];
+        let fit = compute(Case::Blazar, Some(&starts), None, 2, false).unwrap();
+        assert!((fit.reference["chi2"].as_f64().unwrap() - 36.000_572_781).abs() < 1e-6);
+    }
+
+    #[test]
     fn short_vectors_fail_before_a_fit() {
         let Err(message) = eval_curve(Case::Blazar, &[1.0], &[1.0], 0.0) else {
             panic!("short curve vector was accepted");
@@ -776,6 +851,15 @@ mod tests {
             panic!("short start vector was accepted");
         };
         assert!(message.contains("start vector"));
+        let all_fixed = [true; 4];
+        for bad in [f64::NAN, f64::INFINITY] {
+            let starts = [1.0, bad, 1.0, 1.0];
+            let Err(message) = compute(Case::Blazar, Some(&starts), Some(&all_fixed), 2, false)
+            else {
+                panic!("start value {bad} was accepted");
+            };
+            assert!(message.contains("not a finite number"));
+        }
         let Err(message) = compute(Case::Blazar, None, Some(&[true]), 2, false) else {
             panic!("short fixed-flag vector was accepted");
         };

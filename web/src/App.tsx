@@ -108,6 +108,7 @@ export function App() {
   >(new Map());
   const nextIdRef = useRef(1);
   const fitTokenRef = useRef(0);
+  const fitDoneRef = useRef(Promise.resolve());
   const fitPendingRef = useRef(false);
   const contourWorkerRef = useRef<Worker | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -141,6 +142,8 @@ export function App() {
     null,
   );
   const [contourLoading, setContourLoading] = useState(false);
+  /** Number of failed fits. Each one traces the shown contour again. */
+  const [failedFits, setFailedFits] = useState(0);
 
   const [curvePoints, setCurvePoints] = useState<[number, number][] | null>(
     null,
@@ -224,24 +227,34 @@ export function App() {
       setStatus("fitting");
       stopWorker(contourWorkerRef.current, "a new fit started");
       setContourLoading(false);
-      setProfile(null);
       setProfileLoading(false);
-      setContourOverride(null);
-      setCurvePoints(null);
+      // The plots of the shown fit stay until a new fit takes its place.
       try {
-        const reply = await callWorker({
+        // One fit at a time. Of the requests made during a fit only the last one runs.
+        await fitDoneRef.current;
+        if (token !== fitTokenRef.current) return null;
+        const request = callWorker({
           type: "fit",
           caseId: targetCase,
           starts,
           fixed,
           strategy: fitStrategy,
         });
+        fitDoneRef.current = request.then(
+          () => {},
+          () => {},
+        );
+        const reply = await request;
         if (token !== fitTokenRef.current) return null;
         fitPendingRef.current = false;
         const fitted = reply.result;
         if (!fitted) throw new Error("missing fit result");
 
         setResult(fitted);
+        setProfile(null);
+        setContourOverride(null);
+        setCurvePoints(null);
+        setHiresCurvePoints(null);
         setFittedWith({
           controls: {
             starts: fitted.specs.map((spec) => spec.start),
@@ -296,6 +309,8 @@ export function App() {
         fitPendingRef.current = false;
         setStatus("error");
         setErrorText(error instanceof Error ? error.message : String(error));
+        // The start of this fit stopped the contour of the shown fit.
+        setFailedFits((count) => count + 1);
         return null;
       }
     },
@@ -525,6 +540,7 @@ export function App() {
     result,
     contourAxes,
     fittedWith.strategy,
+    failedFits,
     startWorker,
     stopWorker,
     callWorker,
@@ -599,18 +615,17 @@ export function App() {
   }
 
   function resetControls() {
-    if (result === null) return;
     setStrategy(2);
-    const savedDefaults = defaultControlsRef.current[result.case];
+    const savedDefaults = defaultControlsRef.current[caseId];
     setControls((previous) => {
       const next = { ...previous };
       if (savedDefaults) {
-        next[result.case] = {
+        next[caseId] = {
           starts: [...savedDefaults.starts],
           fixed: [...savedDefaults.fixed],
         };
       } else {
-        delete next[result.case];
+        delete next[caseId];
       }
       return next;
     });
@@ -648,6 +663,7 @@ export function App() {
   }
 
   const fullPlotReady =
+    status === "ready" &&
     result !== null &&
     panelCount === Panel.Count &&
     profile !== null &&
@@ -741,12 +757,25 @@ export function App() {
             </div>
 
             {status === "error" ? (
-              <p
+              <div
                 className="mt-4 rounded-xl border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-sm text-rose-200"
                 role="alert"
               >
-                Fit failed: {errorText}
-              </p>
+                <p>Fit failed: {errorText}</p>
+                {result !== null ? (
+                  <p className="mt-1">
+                    The plots and values below are those of the last good fit.
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={resetControls}
+                    className="mt-3 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-slate-500"
+                  >
+                    Reset defaults
+                  </button>
+                )}
+              </div>
             ) : result === null ? (
               <p className="py-12 text-center font-mono text-sm text-slate-300">
                 {status === "fitting"

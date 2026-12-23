@@ -36,11 +36,11 @@ test("a fit-ready previous case is not the requested document", () => {
 });
 
 test("stale review names include the legacy file and both viewports", () => {
-  const names = stalePngs("/tmp/shots", "transit", ["desktop", "phone"]);
+  const names = stalePngs("shots", "transit", ["desktop", "phone"]);
   expect(names).toEqual([
-    join("/tmp/shots", "transit.png"),
-    reviewPng("/tmp/shots", "transit", "desktop"),
-    reviewPng("/tmp/shots", "transit", "phone"),
+    join("shots", "transit.png"),
+    reviewPng("shots", "transit", "desktop"),
+    reviewPng("shots", "transit", "phone"),
   ]);
 });
 

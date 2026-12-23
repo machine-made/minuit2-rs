@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
@@ -26,5 +26,17 @@ export function toolPath(
   if (!existsSync(path)) {
     throw new Error(`${variable} does not exist: ${path}`);
   }
+  if (!statSync(path).isFile() || !isExecutable(path)) {
+    throw new Error(`${variable} is not a program: ${path}`);
+  }
   return path;
+}
+
+function isExecutable(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }

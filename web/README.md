@@ -62,7 +62,14 @@ bun run preview   # build + serve on http://127.0.0.1:8000
 ```
 
 Install the wasm tools as described in `minuit2-wasm/README.md`. The build
-takes them from the `PATH`. To use other copies, set `WASM_BINDGEN` and
+takes them from the `PATH`, so add the two install folders before the commands
+above. Run this in the repository root:
+
+```sh
+export PATH="$PWD/target/tools/bin:$PWD/target/tools/npm/node_modules/.bin:$PATH"
+```
+
+To use other copies, set `WASM_BINDGEN` and
 `WASM_OPT` to a tool name or a path. A relative path starts at the directory in
 which you run the command. Without `wasm-opt` the wasm is bundled unoptimized
 (larger). `CARGO_TARGET_DIR` is honoured.
@@ -71,11 +78,11 @@ which you run the command. Without `wasm-opt` the wasm is bundled unoptimized
 
 | Artifact | Measured | Budget |
 | --- | ---: | ---: |
-| wasm | 199,066 B | 250,000 B |
-| JS | 130,531 B | 150,000 B |
-| CSS | 6,734 B | 150,000 B |
-| JS + CSS + worker | 139,450 B | 150,000 B |
-| First load (html+js+css+wasm+worker) | 338,997 B | 600,000 B |
+| wasm | 199,503 B | 250,000 B |
+| JS | 130,655 B | 150,000 B |
+| CSS | 6,729 B | 150,000 B |
+| JS + CSS + worker | 139,569 B | 150,000 B |
+| First load (html+js+css+wasm+worker) | 339,553 B | 600,000 B |
 | Largest dataset (transit samples) | 50,302 B | 200,000 B |
 
 ## Browser == native

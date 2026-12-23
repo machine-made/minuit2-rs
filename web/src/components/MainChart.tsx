@@ -170,6 +170,8 @@ export function MainChart({
     ...points.map((p) => Math.abs(p.residualSigma)).filter(Number.isFinite),
   );
   const resLimit = Math.ceil(maxAbsRes * 1.15);
+  // The labels at two sigma overlap when some residuals are far larger.
+  const resTick = resLimit > 10 ? Math.round(resLimit * 0.7) : 2;
   const scaleResY = makeScale(
     false,
     [-resLimit, resLimit],
@@ -476,7 +478,7 @@ export function MainChart({
           strokeDasharray="4 4"
           strokeWidth={1}
         />
-        {[-2, 0, 2].map((tick) => (
+        {[-resTick, 0, resTick].map((tick) => (
           <text
             key={`ry${tick}`}
             x={resMargin.left - 8}
@@ -574,7 +576,11 @@ export function MainChart({
       <div className="min-h-[20px] font-mono text-xs text-slate-300 tabular-nums">
         {activePoint ? (
           <span>
-            point #{activePoint.index + 1}: x={sig(activePoint.x, 4)} · y=
+            point #{activePoint.index + 1}: x=
+            {isRv && !rvPhaseFolded
+              ? activePoint.x.toFixed(5)
+              : sig(activePoint.x, 4)}{" "}
+            · y=
             {sig(activePoint.y, 4)} ± {sig(activePoint.sigma, 3)} · model=
             {sig(activePoint.model, 4)} · residual=
             {sigSigned(activePoint.residualSigma, 3)}σ

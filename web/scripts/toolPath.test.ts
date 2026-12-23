@@ -39,6 +39,17 @@ test("a path that does not exist fails", () => {
   );
 });
 
+test("a folder and a file without execute permission fail", async () => {
+  const plain = join(dir, "plain-file");
+  await writeFile(plain, "");
+  await chmod(plain, 0o644);
+  for (const setting of [dir, plain]) {
+    expect(() =>
+      toolPath("TOOL", "other", { PATH: dir, TOOL: setting }),
+    ).toThrow(`TOOL is not a program: ${setting}`);
+  }
+});
+
 test("without a setting the default tool comes from the PATH", () => {
   expect(toolPath("TOOL", "some-tool", { PATH: dir })).toBe(tool);
   expect(toolPath("TOOL", "none", { PATH: dir })).toBeNull();
