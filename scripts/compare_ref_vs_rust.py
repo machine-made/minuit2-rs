@@ -352,8 +352,11 @@ def main() -> int:
     summary_path = report_dir / "diff_summary.md"
     summary_path.write_text("\n".join(lines) + "\n")
 
-    print(f"Wrote {csv_path.relative_to(REPO_ROOT)}")
-    print(f"Wrote {summary_path.relative_to(REPO_ROOT)}")
+    display_dir = report_dir.resolve()
+    if display_dir.is_relative_to(REPO_ROOT):
+        display_dir = display_dir.relative_to(REPO_ROOT)
+    print(f"Wrote {display_dir / csv_path.name}")
+    print(f"Wrote {display_dir / summary_path.name}")
     print(f"Status counts: pass={counts['pass']} warn={counts['warn']} fail={counts['fail']}")
     return 1 if counts["fail"] else 0
 
