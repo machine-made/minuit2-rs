@@ -252,7 +252,11 @@ impl MnUserTransformation {
             .iter()
             .zip(&self.ext_of_int)
             .enumerate()
-            .map(|(ext, (p, int))| int.map_or(p.value(), |int| self.int2ext(ext, internal[int])))
+            .map(|(ext, (p, int))| match int {
+                // `parameter_mut` can fix a parameter after the index was built.
+                Some(int) if !p.is_fixed() => self.int2ext(ext, internal[*int]),
+                _ => p.value(),
+            })
             .collect()
     }
 

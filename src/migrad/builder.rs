@@ -359,10 +359,16 @@ impl VariableMetricBuilder {
                 f64::NAN
             };
             if edm.is_nan() {
+                // An invalid gradient stays in the state, so that Hesse rejects the point.
+                let last_gradient = if new_gradient.is_valid() {
+                    gradient
+                } else {
+                    new_gradient
+                };
                 states.push(MinimumState::new(
-                    params.clone(),
-                    current_error.clone(),
-                    gradient.clone(),
+                    params,
+                    current_error,
+                    last_gradient,
                     edm,
                     fcn.num_of_calls(),
                 ));

@@ -95,7 +95,7 @@ impl MigradSeedGenerator {
         strategy: &MnStrategy,
     ) -> MinimumSeed {
         if !AnalyticalGradientCalculator::supports_derivative_space(fcn) {
-            return unusable_derivatives(trafo);
+            return unusable_derivatives(trafo, 0);
         }
 
         // ROOT (MnSeedGenerator, CallWithAnalyticalGradientCalculator): a function
@@ -121,7 +121,7 @@ impl MigradSeedGenerator {
         // The covariance diagonal is 1/g2.
         let gradient = AnalyticalGradientCalculator::compute(fcn, trafo, &params);
         if !gradient.is_valid() {
-            return unusable_derivatives(trafo);
+            return unusable_derivatives(trafo, 1);
         }
         let gradient = hessian_diagonal_g2(fcn, trafo, &params, gradient);
 
@@ -133,6 +133,10 @@ impl MigradSeedGenerator {
         } else {
             (params, gradient, 1)
         };
+        // The escape computes new gradients, and one of them can be incomplete.
+        if !gradient.is_valid() {
+            return unusable_derivatives(trafo, nfcn);
+        }
 
         // 4. Build V₀ using the same ordinary-vs-post-NG2LS split as the
         // numerical seed path.
@@ -217,15 +221,15 @@ fn store_external_diagonal(
     gradient
 }
 
-/// An invalid seed, for derivatives that the fit cannot use.
-fn unusable_derivatives(trafo: &MnUserTransformation) -> MinimumSeed {
+/// An invalid seed, for derivatives that the fit cannot use, after `nfcn` objective calls.
+fn unusable_derivatives(trafo: &MnUserTransformation, nfcn: usize) -> MinimumSeed {
     let n = trafo.variable_parameters();
     let state = MinimumState::new(
         MinimumParameters::unevaluated(DVector::from_vec(trafo.initial_internal_values())),
         MinimumError::not_available(n),
         FunctionGradient::invalid_analytical(n),
         f64::INFINITY,
-        0,
+        nfcn,
     );
     MinimumSeed::new(state, trafo.clone())
 }
@@ -396,6 +400,9 @@ fn escape_negative_curvature_with(
                 params =
                     MinimumParameters::with_step(params.vec() + &actual_step, actual_step, ls.y);
                 gradient = recompute_gradient(&params, &gradient);
+                if !gradient.is_valid() {
+                    return (params, gradient);
+                }
 
                 iterate = true;
                 break;

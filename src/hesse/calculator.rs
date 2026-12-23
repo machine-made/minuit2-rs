@@ -110,7 +110,8 @@ pub fn calculate(
     strategy: &MnStrategy,
     maxcalls: usize,
 ) -> HesseResult {
-    if !state.is_valid() {
+    // A user gradient without every free parameter leaves nothing to estimate the EDM from.
+    if !state.is_valid() || !state.gradient().is_valid() {
         return super::analytical::hesse_failed(state);
     }
 

@@ -9,6 +9,9 @@ The program is `verification/random_starts.rs` of the working tree. It runs Migr
 Minimize, Scan, Hesse, MINOS and contours, with limits, fixed parameters, and user
 derivatives.
 
+Both revisions use this program and the toolchain file of the working tree, read once.
+The script builds and runs the code of both revisions. Use only revisions that you trust.
+
 The exit status is 1 if a line differs.
 """
 
@@ -25,6 +28,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PROGRAM = REPO_ROOT / "verification" / "random_starts.rs"
+TOOLCHAIN = REPO_ROOT / "rust-toolchain.toml"
 MANIFEST = """[package]
 name = "random-starts"
 version = "0.0.0"
@@ -37,7 +41,7 @@ minuit2 = {{ path = "{source}" }}
 """
 
 
-def results(revision: str, work: Path) -> list[str]:
+def results(revision: str, work: Path, program: str, toolchain: str) -> list[str]:
     """Build the program against a revision and return its output lines."""
     source = work / "source"
     archive = subprocess.check_output(["git", "archive", "--format=tar", revision], cwd=REPO_ROOT)
@@ -45,7 +49,8 @@ def results(revision: str, work: Path) -> list[str]:
         tar.extractall(source, filter="data")
     crate = work / "crate"
     (crate / "src").mkdir(parents=True)
-    (crate / "src" / "main.rs").write_text(PROGRAM.read_text())
+    (crate / "src" / "main.rs").write_text(program)
+    (crate / TOOLCHAIN.name).write_text(toolchain)
     (crate / "Cargo.toml").write_text(MANIFEST.format(source=source.as_posix()))
     command = ["cargo", "run", "--release", "--quiet"]
     return subprocess.check_output(command, cwd=crate, text=True).splitlines()
@@ -57,10 +62,11 @@ def main() -> int:
     parser.add_argument("new", nargs="?", default="HEAD")
     args = parser.parse_args()
 
+    program, toolchain = PROGRAM.read_text(), TOOLCHAIN.read_text()
     outputs = []
     for revision in (args.old, args.new):
         with tempfile.TemporaryDirectory() as work:
-            outputs.append(results(revision, Path(work)))
+            outputs.append(results(revision, Path(work), program, toolchain))
     old, new = outputs
     if not old or len(old) != len(new):
         print(f"FAIL: {args.old} gives {len(old)} lines, {args.new} gives {len(new)}")

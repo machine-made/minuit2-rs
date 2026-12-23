@@ -50,7 +50,7 @@ impl fmt::Display for ParameterError {
             ),
             Self::Fixed { index } => write!(
                 f,
-                "parameter {index} is fixed and has no uncertainty: release it and fit again"
+                "parameter {index} is fixed and has no uncertainty: release it and fit again (a constant cannot be released)"
             ),
             Self::Repeated { index } => write!(
                 f,
