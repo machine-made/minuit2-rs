@@ -4,6 +4,8 @@
 
 use nalgebra::DVector;
 
+use crate::minimum::error::MinimumError;
+use crate::minimum::gradient::FunctionGradient;
 use crate::minimum::parameters::MinimumParameters;
 use crate::minimum::seed::MinimumSeed;
 use crate::minimum::state::MinimumState;
@@ -54,8 +56,13 @@ impl ScanBuilder {
 
         let params =
             MinimumParameters::with_step(DVector::from_vec(x), DVector::from_vec(dirin), amin);
-        vec![MinimumState::from_params_edm(
+        // There is no error matrix, so the reported errors are the steps, as in ROOT.
+        let gradient =
+            FunctionGradient::new(DVector::zeros(n), DVector::zeros(n), DVector::zeros(n));
+        vec![MinimumState::new(
             params,
+            MinimumError::not_available(n),
+            gradient,
             0.0,
             fcn.num_of_calls(),
         )]
@@ -77,6 +84,8 @@ impl ScanBuilder {
     ) -> Option<(f64, f64)> {
         let p = seed.trafo().parameter(ext);
         let val = p.value();
+        // ROOT reads the step back from the error matrix of the seed, which loses it if the
+        // error definition is tiny. The scan then covers a far smaller range than asked for.
         let err = p.error();
         let mut low = val - 2.0 * err;
         let mut high = val + 2.0 * err;

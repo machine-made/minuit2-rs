@@ -4,9 +4,13 @@
 //! Migrad runs with the scanned parameter fixed.
 //! A first fit inside the crossing tolerance is the returned crossing.
 
+use nalgebra::DMatrix;
+
+use crate::covariance_squeeze::squeeze_error;
 use crate::fcn::FCN;
 use crate::migrad::MnMigrad;
 use crate::minimum::FunctionMinimum;
+use crate::minimum::error::MinimumError;
 use crate::parameter::MinuitParameter;
 use crate::strategy::MnStrategy;
 use crate::user_parameter_state::MnUserParameterState;
@@ -57,7 +61,7 @@ pub fn find_crossing(
     let mut nfcn_total = 0;
     let mut last = None;
     // Each refit starts from the result of the last one.
-    let mut values = correlated_start(minimum, par, pdir);
+    let mut start = RefitStart::new(minimum).with_values(correlated_start(minimum, par, pdir));
     let refit = |a| {
         let remaining = maxcalls.saturating_sub(nfcn_total);
         if remaining == 0 {
@@ -68,16 +72,16 @@ pub fn find_crossing(
             return Err(Box::new(MnCross::invalid(nfcn_total)));
         }
 
-        let minimum = run_migrad_fixed(
+        let (minimum, calls) = refit(
             fcn,
             minimum,
-            &values,
+            &start,
             &[(par, value)],
             &mgr_strategy,
             mgr_tlr,
             remaining,
         );
-        nfcn_total = nfcn_total.saturating_add(minimum.nfcn());
+        nfcn_total = nfcn_total.saturating_add(calls);
         let score = minimum.fval();
         if minimum.reached_call_limit() {
             return Err(Box::new(MnCross::call_limit_with_state(
@@ -101,7 +105,7 @@ pub fn find_crossing(
                 nfcn_total,
             )));
         }
-        values = external_values(minimum.user_state());
+        start = RefitStart::new(&minimum);
         last = Some(minimum.user_state().clone());
         Ok(Trial {
             step,
@@ -150,25 +154,131 @@ pub(crate) fn external_values(state: &MnUserParameterState) -> Vec<f64> {
         .collect()
 }
 
-/// Run Migrad from `values` with each parameter in `held` fixed at its given value.
+/// Where a refit starts: values, errors, limits and the inverse Hessian of a fit.
 ///
-/// Errors, limits and fixed parameters come from `minimum`.
-pub(crate) fn run_migrad_fixed(
+/// ROOT keeps one Migrad object for all refits of a search. Each refit then
+/// starts from the values, the errors and the covariance of the one before.
+#[derive(Debug, Clone)]
+pub(crate) struct RefitStart {
+    state: MnUserParameterState,
+    values: Vec<f64>,
+    error: Option<MinimumError>,
+}
+
+impl RefitStart {
+    /// Start from the result of `fit`.
+    pub(crate) fn new(fit: &FunctionMinimum) -> Self {
+        let state = fit.user_state().clone();
+        let error = fit.state().error();
+        Self {
+            values: external_values(&state),
+            state,
+            error: error.is_valid().then(|| error.clone()),
+        }
+    }
+
+    /// Start from other parameter values.
+    pub(crate) fn with_values(mut self, values: Vec<f64>) -> Self {
+        self.values = values;
+        self
+    }
+
+    /// Start without a covariance, so that Migrad measures the curvature at the start.
+    pub(crate) fn without_covariance(mut self) -> Self {
+        self.error = None;
+        self
+    }
+
+    /// Return whether `fit` moved a parameter by more than its error at the fitted minimum.
+    ///
+    /// Parameters in `held` do not count.
+    fn is_far_from(
+        &self,
+        fit: &FunctionMinimum,
+        fitted: &FunctionMinimum,
+        held: &[(usize, f64)],
+    ) -> bool {
+        let errors = fitted.user_state().errors();
+        let ends = external_values(fit.user_state());
+        self.values
+            .iter()
+            .zip(&ends)
+            .zip(&errors)
+            .enumerate()
+            .filter(|(i, _)| held.iter().all(|(index, _)| index != i))
+            .any(|(_, ((start, end), error))| (end - start).abs() > *error)
+    }
+
+    /// Inverse Hessian of the parameters that stay free when those in `held` are fixed.
+    fn inverse_hessian(&self, held: &[(usize, f64)]) -> Option<DMatrix<f64>> {
+        let mut free: Vec<usize> = (0..self.state.len())
+            .filter(|&i| {
+                let p = self.state.parameter(i);
+                !p.is_fixed() && !p.is_const()
+            })
+            .collect();
+        let mut error = self.error.clone()?;
+        for (index, _) in held {
+            if let Some(row) = free.iter().position(|i| i == index) {
+                if row < error.matrix().nrows() {
+                    error = squeeze_error(&error, row);
+                    free.remove(row);
+                }
+            }
+        }
+        (!free.is_empty()).then(|| error.matrix().clone())
+    }
+}
+
+/// Refit from `start` with each parameter in `held` fixed, and return the number of calls.
+///
+/// ROOT makes one fit from the covariance in `start`. On a curved valley its first step can
+/// land on the other side of the valley, in a higher local minimum. A long way from start to
+/// end is the sign of that. This function then fits again without the covariance, and returns
+/// the second fit if it is clearly lower. It does the same if the first fit is invalid.
+pub(crate) fn refit(
     fcn: &dyn FCN,
-    minimum: &FunctionMinimum,
-    values: &[f64],
+    fitted: &FunctionMinimum,
+    start: &RefitStart,
+    held: &[(usize, f64)],
+    strategy: &MnStrategy,
+    tolerance: f64,
+    maxcalls: usize,
+) -> (FunctionMinimum, usize) {
+    let fit = run_migrad_fixed(fcn, start, held, strategy, tolerance, maxcalls);
+    let calls = fit.nfcn();
+    let remaining = maxcalls.saturating_sub(calls);
+    let is_settled = fit.is_valid() && !start.is_far_from(&fit, fitted, held);
+    if is_settled || fit.reached_call_limit() || remaining == 0 || start.error.is_none() {
+        return (fit, calls);
+    }
+    let start = start.clone().without_covariance();
+    let again = run_migrad_fixed(fcn, &start, held, strategy, tolerance, remaining);
+    let calls = calls.saturating_add(again.nfcn());
+    let is_lower = again.fval() < fit.fval() - TOLERANCE * fitted.up();
+    if again.is_valid() && (is_lower || !fit.is_valid()) {
+        (again, calls)
+    } else {
+        (fit, calls)
+    }
+}
+
+/// Run Migrad from `start` with each parameter in `held` fixed at its given value.
+fn run_migrad_fixed(
+    fcn: &dyn FCN,
+    start: &RefitStart,
     held: &[(usize, f64)],
     strategy: &MnStrategy,
     tolerance: f64,
     maxcalls: usize,
 ) -> FunctionMinimum {
-    let user_state = minimum.user_state();
     let mut builder = MnMigrad::new()
         .with_strategy(strategy.strategy())
         .tolerance(tolerance)
-        .max_fcn(maxcalls);
-    for (i, &value) in values.iter().enumerate() {
-        let p = user_state.parameter(i);
+        .max_fcn(maxcalls)
+        .inverse_hessian(start.inverse_hessian(held));
+    for (i, &value) in start.values.iter().enumerate() {
+        let p = start.state.parameter(i);
         let held = held.iter().find(|(index, _)| *index == i);
         builder = add_parameter_to_builder(builder, p, held.map_or(value, |&(_, value)| value));
         if held.is_some() || (p.is_fixed() && !p.is_const()) {

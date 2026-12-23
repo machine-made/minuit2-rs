@@ -62,7 +62,11 @@ impl SimplexParameters {
     pub fn update(&mut self, index: usize, fval: f64, vec: Vec<f64>) {
         self.params[index] = (fval, vec);
         let (jlow, jhigh) = Self::find_extremes(&self.params);
-        self.jlow = jlow;
+        // Among equal best vertices the earlier choice stays, as in ROOT
+        // (SimplexParameters.cxx:18-34).
+        if index == self.jlow || fval < self.params[self.jlow].0 {
+            self.jlow = jlow;
+        }
         self.jhigh = jhigh;
     }
 

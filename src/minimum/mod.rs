@@ -220,7 +220,11 @@ impl FunctionMinimum {
     /// Whether the minimization converged properly.
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        self.state().is_valid() && !self.is_above_max_edm && !self.reached_call_limit
+        let state = self.state();
+        // A result without a matrix, as from Simplex, can still be valid (ROOT MinimumState.h:67-75).
+        let matrix_is_usable =
+            state.error().is_valid() || state.error().status() == ErrorMatrixStatus::NotAvailable;
+        state.is_valid() && matrix_is_usable && !self.is_above_max_edm() && !self.reached_call_limit
     }
 
     /// Return whether the final parameters are marked valid.
@@ -236,9 +240,11 @@ impl FunctionMinimum {
     }
 
     /// Check if the result is above the maximum EDM threshold.
+    ///
+    /// An EDM that is not a number counts as above, as in ROOT.
     #[must_use]
     pub fn is_above_max_edm(&self) -> bool {
-        self.is_above_max_edm
+        self.is_above_max_edm || self.edm().is_nan()
     }
 
     /// Check if the function call limit was reached.
