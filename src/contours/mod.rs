@@ -55,7 +55,7 @@ impl<'a> MnContours<'a> {
     /// contour counterclockwise, from the largest `par_x` value. Requests for
     /// fewer than four points return the four MINOS extremes.
     ///
-    /// Returns an empty vector if any MINOS side is invalid or capped at a
+    /// Returns an empty vector if the fit is invalid, if any MINOS side is invalid or capped at a
     /// parameter limit, or if a refit falls below the fitted minimum by more
     /// than 1 percent of the error definition. A capped interval can end below
     /// the contour level. Returns fewer points than requested if the search

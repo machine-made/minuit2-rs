@@ -18,6 +18,9 @@ use crate::minimum::FunctionMinimum;
 use crate::strategy::MnStrategy;
 
 /// Compute MINOS asymmetric errors.
+///
+/// The minimum must be valid. For an invalid fit every result is invalid, without a call of the
+/// objective: the errors are relative to a minimum that the fit did not reach.
 /// # Examples
 ///
 /// ```
@@ -281,8 +284,9 @@ impl<'a> MnMinos<'a> {
         let err = p.error();
         let val = p.value();
 
-        // Check if parameter is fixed
-        if p.is_fixed() || p.is_const() {
+        // ROOT MnMinos.cxx asserts a valid minimum and a free parameter. A release build of ROOT
+        // skips the assertions; Minuit2Minimizer::GetMinosError then refuses the minimum instead.
+        if !self.minimum.is_valid() || p.is_fixed() || p.is_const() {
             return MnCross::invalid(0);
         }
 
