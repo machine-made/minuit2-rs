@@ -6,6 +6,7 @@
 pub mod cross;
 pub mod function_cross;
 pub mod minos_error;
+pub(crate) mod search;
 
 pub use cross::MnCross;
 pub use minos_error::MinosError;
