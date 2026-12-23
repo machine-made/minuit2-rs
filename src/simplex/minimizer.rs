@@ -44,14 +44,20 @@ impl SimplexMinimizer {
 
         // The builder EDM target is tolerance scaled by Up.
         // (`0.001` scaling is specific to Migrad's internal criterion, not Simplex.)
-        let minedm = tolerance * up;
+        // ROOT never lets it fall below `eps2` (ModularFunctionMinimizer.cxx:73-76).
+        let minedm = (tolerance * up).max(seed.precision().eps2());
+
+        // ROOT checks the budget before iterating (ModularFunctionMinimizer.cxx:78-85).
+        if fcn.num_of_calls() >= maxfcn {
+            return FunctionMinimum::with_call_limit(seed, Vec::new(), up);
+        }
 
         // Run Nelder-Mead iteration
         let states = SimplexBuilder::minimum(fcn, &seed, maxfcn, minedm);
 
         // Check if we hit call limit
         let nfcn = fcn.num_of_calls();
-        if nfcn >= maxfcn {
+        if nfcn > maxfcn {
             FunctionMinimum::with_call_limit(seed, states, up)
         } else if let Some(last) = states.last() {
             if last.edm() > minedm {
