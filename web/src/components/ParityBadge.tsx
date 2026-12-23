@@ -63,7 +63,7 @@ export function ParityBadge({
   const statusText = comparison.bitIdentical
     ? "Fit values + HESSE = Native · 0 ULP"
     : comparison.withinTolerance
-      ? `Browser = Native · Δmax ${formatSci(comparison.maxValueRel)} (${formatUlp(comparison.maxUlp)})`
+      ? `Fit values + HESSE ≈ Native · Δmax ${formatSci(comparison.maxValueRel)} (${formatUlp(comparison.maxUlp)})`
       : `Parity mismatch · Δmax ${formatSci(comparison.maxValueRel)}`;
 
   return (

@@ -497,7 +497,7 @@ export function App() {
           caseId: result.case,
           values: result.parameters.map((p) => p.value),
           fixed: result.specs.map((s) => s.fixed),
-          strategy,
+          strategy: fittedWith.strategy,
           axisX,
           axisY,
           nPoints: contourPointCount(result.case),
@@ -521,7 +521,14 @@ export function App() {
       window.clearTimeout(timer);
       stopWorker(contourWorkerRef.current, "the contour changed");
     };
-  }, [result, contourAxes, strategy, startWorker, stopWorker, callWorker]);
+  }, [
+    result,
+    contourAxes,
+    fittedWith.strategy,
+    startWorker,
+    stopWorker,
+    callWorker,
+  ]);
 
   const handleSelectContourAxes = useCallback(
     (axisX: number, axisY: number) => setContourAxes([axisX, axisY]),

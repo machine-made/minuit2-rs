@@ -358,8 +358,8 @@ fn contour_points_are_profiled_over_other_parameters() {
     // 2*x^2 + y^2 = 1. That old level deviates from x^2 + y^2 = 1 by at
     // most 0.5 (at the cardinal points on the x axis). The tolerance
     // 0.01 is fiftyfold below that worst case. The measured worst
-    // deviation of the fixed points is 4.0e-4, so the tolerance also
-    // leaves a wide margin above the fixed behaviour.
+    // deviation is 6.7e-16, because each crossing on a quadratic is exact
+    // up to rounding.
     let f = |p: &[f64]| 5.0 + p[0] * p[0] + p[1] * p[1] + (p[2] - p[0]).powi(2);
     let result = MnMigrad::new()
         .add("x", 2.0, 0.1)
@@ -387,6 +387,10 @@ fn contour_points_at_level_when_minimum_value_is_not_zero() {
     // Regression: the ray scaling used sqrt((fmin + up) / delta) instead of
     // sqrt(up / delta). With a minimum value of 10 that placed every added
     // point far outside the level. Tests with fmin near zero cannot see it.
+    // The measured worst deviation is 1.8e-15, one rounding step at a value
+    // near 11, because each crossing on a quadratic is exact up to rounding.
+    // The tolerance is 1 percent of the level, as in the two tests beside
+    // this one.
     let offset_quadratic = |p: &[f64]| 10.0 + 2.0 * p[0] * p[0] + 8.0 * p[1] * p[1];
 
     let result = MnMigrad::new()
@@ -402,7 +406,7 @@ fn contour_points_at_level_when_minimum_value_is_not_zero() {
         let f = offset_quadratic(&[*x, *y]);
         assert!(
             matches!(
-                (f - target).abs().partial_cmp(&(0.5 * hesse_result.up())),
+                (f - target).abs().partial_cmp(&(0.01 * hesse_result.up())),
                 Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
             ),
             "point ({x}, {y}) has f={f}, expected {target}"
@@ -412,13 +416,12 @@ fn contour_points_at_level_when_minimum_value_is_not_zero() {
 
 #[test]
 fn contour_points_on_quartic_profile_level() {
-    // Ray profile delta(u) = u + 10 u^2 in u = x^2 + y^2 (up = 1). The
-    // fixed square-root ray iteration oscillates on a quartic rise and
-    // measured a worst deviation of 0.63 from the level on this
-    // objective. The bracketed ray solve accepts added points within
-    // 0.001 of the level (measured within 1.2e-4 here); the worst
-    // point overall is a MINOS cardinal point at 4.5e-3. This check
-    // allows 0.01, above both and far below the old 0.63.
+    // The profile is delta(u) = u + 10 u^2 in u = x^2 + y^2 (up = 1).
+    // Regression: an earlier square-root step along each ray oscillated on
+    // this quartic rise, and its worst deviation from the level was 0.63.
+    // The crossing search now stops within its own tolerance, and the
+    // measured worst deviation is 1.5e-4. This check allows 0.01, above that
+    // and far below 0.63.
     let quartic = |p: &[f64]| {
         let u = p[0] * p[0] + p[1] * p[1];
         u + 10.0 * u * u
@@ -445,7 +448,7 @@ fn contour_points_on_quartic_profile_level() {
 }
 
 #[test]
-fn contour_profile_migrad_count_within_root_budget_for_eight_points() {
+fn contour_calls_within_root_budget_for_eight_points() {
     let quadratic = |p: &[f64]| 2.0 * p[0] * p[0] + 8.0 * p[1] * p[1];
     let result = MnMigrad::new()
         .add("x", 5.0, 1.0)
@@ -459,7 +462,7 @@ fn contour_profile_migrad_count_within_root_budget_for_eight_points() {
     assert!(contour.nfcn() > 0);
     assert!(
         contour.nfcn() <= budget,
-        "profile MIGRAD count {} exceeds ROOT budget {}",
+        "{} objective calls exceed the budget of ROOT, {}",
         contour.nfcn(),
         budget
     );

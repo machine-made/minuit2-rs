@@ -16,6 +16,7 @@
 
 import { join, resolve } from "node:path";
 import { openPage } from "./cdp.ts";
+import { waitUntilListening } from "./shots.ts";
 
 const webDir = resolve(import.meta.dir, "..");
 const repoRoot = resolve(webDir, "..");
@@ -283,18 +284,12 @@ async function main(): Promise<number> {
     {
       cwd: distDir,
       stdout: "ignore",
-      stderr: "pipe",
+      stderr: "ignore",
     },
   );
   let failures = 0;
   try {
-    await Bun.sleep(700);
-    if (server.exitCode !== null) {
-      const errText = await new Response(server.stderr).text();
-      throw new Error(
-        `static server exited ${server.exitCode}: ${errText.trim()}`,
-      );
-    }
+    await waitUntilListening(port, server);
     const url = `http://127.0.0.1:${port}/?parity=1&anim=0`;
     const page = await openPage(url, port + 1000);
     try {

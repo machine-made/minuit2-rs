@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """Checks that the iminuit comparison refuses missing HESSE errors."""
 
+from __future__ import annotations
+
 import math
 import unittest
 

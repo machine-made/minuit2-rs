@@ -54,8 +54,6 @@ wasm tools (`wasm-bindgen-cli` 0.2.108 and `binaryen` `wasm-opt`).
 ```sh
 cd web
 bun install
-WASM_BINDGEN=/path/to/wasm-bindgen \
-WASM_OPT=/path/to/wasm-opt \
 bun run check
 bun run scripts/parity.ts
 bun run scripts/a11y.ts
@@ -63,19 +61,21 @@ bun run scripts/shots.ts
 bun run preview   # build + serve on http://127.0.0.1:8000
 ```
 
-`CARGO_TARGET_DIR` is honoured. Without `WASM_OPT` the wasm is bundled
-unoptimized (larger).
-Install the wasm tools as described in `minuit2-wasm/README.md`.
+Install the wasm tools as described in `minuit2-wasm/README.md`. The build
+takes them from the `PATH`. To use other copies, set `WASM_BINDGEN` and
+`WASM_OPT` to a tool name or a path. A relative path starts at the directory in
+which you run the command. Without `wasm-opt` the wasm is bundled unoptimized
+(larger). `CARGO_TARGET_DIR` is honoured.
 
 ## Budgets (measured by `bun run check`, gzip)
 
 | Artifact | Measured | Budget |
 | --- | ---: | ---: |
 | wasm | 199,066 B | 250,000 B |
-| JS | 130,524 B | 150,000 B |
+| JS | 130,531 B | 150,000 B |
 | CSS | 6,734 B | 150,000 B |
-| JS + CSS + worker | 139,443 B | 150,000 B |
-| First load (html+js+css+wasm+worker) | 338,990 B | 600,000 B |
+| JS + CSS + worker | 139,450 B | 150,000 B |
+| First load (html+js+css+wasm+worker) | 338,997 B | 600,000 B |
 | Largest dataset (transit samples) | 50,302 B | 200,000 B |
 
 ## Browser == native

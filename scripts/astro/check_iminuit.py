@@ -320,81 +320,98 @@ def compare_errors(
     return worst
 
 
+def read_rows(name: str) -> list[tuple[float, ...]]:
+    """Return the data table of a case. The transit also gets its exposure samples."""
+    with (ROOT / name / "data.csv").open() as source:
+        rows = [tuple(map(float, row)) for row in list(csv.reader(source))[1:]]
+    if name != "transit":
+        return rows
+    _TRANSIT_CADENCES.clear()
+    _OCCULT_CACHE.clear()
+    with (ROOT / "transit" / "samples.csv").open() as source:
+        for line in csv.reader(source):
+            _TRANSIT_CADENCES.append([_cadence(float(phase)) for phase in line])
+    if len(_TRANSIT_CADENCES) != len(rows):
+        raise SystemExit("transit samples.csv row count does not match data.csv")
+    return [row + (float(index),) for index, row in enumerate(rows)]
+
+
+def compare_contour(name: str, chi2: Callable[..., float], reference: Mapping[str, Any], minimum: float) -> tuple[bool, float]:
+    """Check the contour points of the reference and return the largest distance from their level.
+
+    Contour points must lie on the profiled level: fixing both axes at a
+    point and minimising the rest must give the reference chi2 plus the
+    errordef level of 1, and every point must sit inside the fit limits of
+    its axes.
+    """
+    _, _, limits, steps = CASES[name]
+    names = [parameter["name"] for parameter in reference["parameters"]]
+    axes = reference["contour_axes"]
+    passed = len(reference["contour"]) == 8
+    max_dev = 0.0
+    for point in reference["contour"]:
+        starts = [parameter["value"] for parameter in reference["parameters"]]
+        for axis, coord in zip(axes, point):
+            lo, hi = limits[axis]
+            if (lo is not None and lo > coord) or (hi is not None and coord > hi):
+                passed = False
+            starts[axis] = coord
+        profile = make_fit(name, chi2, tuple(starts), steps, limits, names)
+        profile.strategy = 1
+        for axis in axes:
+            profile.fixed[names[axis]] = True
+        profile.migrad()
+        dev = abs(profile.fval - minimum - 1.0)
+        if math.isnan(dev) or dev > max_dev:
+            max_dev = dev
+        passed = passed and profile.valid and not (dev > 0.01 or math.isnan(dev))
+    return passed, max_dev
+
+
+def compare_case(name: str) -> bool:
+    """Fit one case with iminuit, print the differences from the reference and return the result."""
+    model, starts, limits, steps = CASES[name]
+    rows = read_rows(name)
+    reference = json.loads((ROOT / name / "reference.json").read_text())
+    names = [p["name"] for p in reference["parameters"]]
+
+    def chi2(*parameters: float) -> float:
+        return sum(((row[1] - model(parameters, row)) / row[2])**2 for row in rows)
+
+    fit = make_fit(name, chi2, starts, steps, limits, names)
+    fit.strategy = 2
+    fit.migrad()
+    chi2_rel = abs(fit.fval - reference["chi2"]) / max(abs(reference["chi2"]), 1e-12)
+    chi2_ok = math.isfinite(chi2_rel) and chi2_rel <= 1e-6
+    fresh = make_fit(name, chi2, tuple(p["value"] for p in reference["parameters"]), steps, limits, names)
+    fresh.strategy = 1
+    fresh.hesse()
+
+    max_value = 0.0
+    worst_value = ""
+    max_error, worst_error = compare_errors(
+        reference["parameters"], fresh.errors.to_dict(), fresh.fixed.to_dict()
+    )
+    for parameter in reference["parameters"]:
+        key = parameter["name"]
+        value = parameter["value"]
+        rel = abs(fit.values[key] - value) / max(abs(value), 1e-12)
+        if math.isnan(rel) or rel > max_value:
+            max_value, worst_value = rel, key
+    contour_ok, max_contour_dev = compare_contour(name, chi2, reference, fit.fval)
+    passed = fit.valid and fresh.valid and chi2_ok and max_value <= 1e-6 and max_error <= 1e-4
+    passed = passed and contour_ok
+    print(
+        f"{name}: valid={fit.valid}, fresh_valid={fresh.valid}, "
+        f"chi2 rel={chi2_rel:.3g}, max value rel={max_value:.3g} ({worst_value}), "
+        f"max fresh error rel={max_error:.3g} ({worst_error}), "
+        f"contour profile dev={max_contour_dev:.3g}, pass={passed}"
+    )
+    return passed
+
+
 def main() -> None:
-    successes = 0
-    for name, (model, starts, limits, steps) in CASES.items():
-        with (ROOT / name / "data.csv").open() as source:
-            rows = [tuple(map(float, row)) for row in list(csv.reader(source))[1:]]
-        if name == "transit":
-            _TRANSIT_CADENCES.clear()
-            _OCCULT_CACHE.clear()
-            with (ROOT / "transit" / "samples.csv").open() as source:
-                for line in csv.reader(source):
-                    _TRANSIT_CADENCES.append([_cadence(float(phase)) for phase in line])
-            if len(_TRANSIT_CADENCES) != len(rows):
-                raise SystemExit("transit samples.csv row count does not match data.csv")
-            rows = [row + (float(index),) for index, row in enumerate(rows)]
-        reference = json.loads((ROOT / name / "reference.json").read_text())
-        names = [p["name"] for p in reference["parameters"]]
-
-        def chi2(*parameters: float) -> float:
-            return sum(((row[1] - model(parameters, row)) / row[2])**2 for row in rows)
-
-        fit = make_fit(name, chi2, starts, steps, limits, names)
-        fit.strategy = 2
-        fit.migrad()
-        chi2_rel = abs(fit.fval - reference["chi2"]) / max(abs(reference["chi2"]), 1e-12)
-        chi2_ok = math.isfinite(chi2_rel) and chi2_rel <= 1e-6
-        fresh = make_fit(name, chi2, tuple(p["value"] for p in reference["parameters"]), steps, limits, names)
-        fresh.strategy = 1
-        fresh.hesse()
-
-        max_value = 0.0
-        worst_value = ""
-        max_error, worst_error = compare_errors(
-            reference["parameters"], fresh.errors.to_dict(), fresh.fixed.to_dict()
-        )
-        for parameter in reference["parameters"]:
-            key = parameter["name"]
-            value = parameter["value"]
-            rel = abs(fit.values[key] - value) / max(abs(value), 1e-12)
-            if math.isnan(rel) or rel > max_value:
-                max_value, worst_value = rel, key
-        # Contour points must lie on the profiled level: fixing both axes
-        # at a point and minimising the rest must give the reference chi2
-        # plus the errordef level of 1, and every point must sit inside
-        # the fit limits of its axes.
-        contour_axes = reference["contour_axes"]
-        contour_ok = len(reference["contour"]) == 8
-        max_contour_dev = 0.0
-        for point in reference["contour"]:
-            for axis, coord in zip(contour_axes, point):
-                lo, hi = limits[axis]
-                if lo is not None and lo > coord:
-                    contour_ok = False
-                if hi is not None and coord > hi:
-                    contour_ok = False
-            profile_starts = [parameter["value"] for parameter in reference["parameters"]]
-            for axis, coord in zip(contour_axes, point):
-                profile_starts[axis] = coord
-            profile = make_fit(name, chi2, tuple(profile_starts), steps, limits, names)
-            profile.strategy = 1
-            for axis in contour_axes:
-                profile.fixed[names[axis]] = True
-            profile.migrad()
-            dev = abs(profile.fval - fit.fval - 1.0)
-            if math.isnan(dev) or dev > max_contour_dev:
-                max_contour_dev = dev
-            contour_ok = contour_ok and profile.valid and not (dev > 0.01 or math.isnan(dev))
-        passed = fit.valid and fresh.valid and chi2_ok and max_value <= 1e-6 and max_error <= 1e-4
-        passed = passed and contour_ok
-        successes += passed
-        print(
-            f"{name}: valid={fit.valid}, fresh_valid={fresh.valid}, "
-            f"chi2 rel={chi2_rel:.3g}, max value rel={max_value:.3g} ({worst_value}), "
-            f"max fresh error rel={max_error:.3g} ({worst_error}), "
-            f"contour profile dev={max_contour_dev:.3g}, pass={passed}"
-        )
+    successes = sum(compare_case(name) for name in CASES)
     print(f"{successes}/5 passed")
     if successes != 5:
         raise SystemExit(1)

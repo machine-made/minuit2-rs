@@ -502,7 +502,7 @@ try {
     await page.send("Page.navigate", {
       url: `http://127.0.0.1:${port}/?case=rotation&anim=0`,
     });
-    await waitFitReady(page, "keyboard rotation");
+    await waitFitReady(page, "keyboard rotation", caseReadySource("rotation"));
 
     // 1. Focus active tab and press ArrowRight to switch to supernova
     await page.evaluate(
@@ -652,7 +652,11 @@ try {
     await page.send("Page.navigate", {
       url: `http://127.0.0.1:${port}/?case=transit&anim=0`,
     });
-    await waitFitReady(page, "contour loading transit");
+    await waitFitReady(
+      page,
+      "contour loading transit",
+      caseReadySource("transit"),
+    );
     const contourChanged = await page.evaluate(`(() => {
       const x = document.querySelector('[aria-label="Contour X parameter"]');
       const y = document.querySelector('[aria-label="Contour Y parameter"]');
@@ -761,7 +765,11 @@ try {
     await page.send("Page.navigate", {
       url: `http://127.0.0.1:${port}/?case=radial_velocity&anim=0`,
     });
-    await waitFitReady(page, "profile loading radial velocity");
+    await waitFitReady(
+      page,
+      "profile loading radial velocity",
+      caseReadySource("radial_velocity"),
+    );
     const changedProfile = await page.evaluate(`(() => {
       const panel = Array.from(document.querySelectorAll('section.panel')).find(
         item => item.querySelector('h3')?.textContent?.includes('Likelihood Profile')

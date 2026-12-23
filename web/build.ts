@@ -4,15 +4,16 @@
 //   3. the React app and the worker as separate Bun browser bundles,
 //   4. index.html and the wasm file beside the worker bundle.
 //
-// Environment: WASM_BINDGEN and WASM_OPT point at the tools (see the
-// minuit2-wasm README for how to install them); without WASM_OPT the
-// wasm is bundled unoptimized. CARGO_TARGET_DIR is honoured.
+// The build takes wasm-bindgen and wasm-opt from the PATH. WASM_BINDGEN and
+// WASM_OPT name other tools (see toolPath.ts, and the minuit2-wasm README for
+// how to install them). Without wasm-opt the wasm is bundled unoptimized.
+// CARGO_TARGET_DIR is honoured.
 // Cargo uses 2 jobs unless CARGO_BUILD_JOBS says otherwise.
 
-import { existsSync } from "node:fs";
 import { copyFile, mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
+import { toolPath } from "./scripts/toolPath.ts";
 
 const webDir = import.meta.dir;
 const repoRoot = resolve(webDir, "..");
@@ -44,6 +45,15 @@ function run(command: string[]): void {
   }
 }
 
+// Look for the tools first, so a wrong setting fails before the long build.
+const wasmBindgen = toolPath("WASM_BINDGEN", "wasm-bindgen");
+if (!wasmBindgen) {
+  throw new Error(
+    "wasm-bindgen is not on the PATH; install it as in minuit2-wasm/README.md, or set WASM_BINDGEN",
+  );
+}
+const wasmOpt = toolPath("WASM_OPT", "wasm-opt");
+
 run([
   "cargo",
   "build",
@@ -56,7 +66,7 @@ run([
 
 await mkdir(pkgDir, { recursive: true });
 run([
-  process.env.WASM_BINDGEN ?? "wasm-bindgen",
+  wasmBindgen,
   "--target",
   "web",
   "--out-dir",
@@ -66,11 +76,6 @@ run([
   wasmPath,
 ]);
 
-// `run` works in the repository root, so a relative path is resolved first.
-const wasmOpt = process.env.WASM_OPT && resolve(process.env.WASM_OPT);
-if (wasmOpt && !existsSync(wasmOpt)) {
-  throw new Error(`WASM_OPT does not exist: ${wasmOpt}`);
-}
 const boundWasm = join(pkgDir, "minuit2_astro_engine_bg.wasm");
 if (wasmOpt) {
   const optimized = `${boundWasm}.opt`;
