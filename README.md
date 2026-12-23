@@ -10,6 +10,8 @@
 
 No hand-written `unsafe`. No ROOT, GSL, C, or C++ dependency.
 
+**Live demo:** [Fit the sky](https://fit-the-sky.vercel.app) fits real telescope photos and measurements in your browser.
+
 ## Table of Contents
 
 - [Features](#features)
@@ -995,7 +997,7 @@ files — `cargo test --all-features`):
 This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). `scripts/compare_ref_vs_rust.py` runs the 15-workload comparison, and the full verification script calls it. The same script compares contour points with `verification/workloads/root_contours.json`. `scripts/parity_ulp.py` is a separate manual step that compares the raw output field by field. CI checks the traced symbols and runs tests against stored ROOT results; it does not run the 15-workload comparison, which needs a ROOT build.
 
 **Verification snapshot in this checkout** (differential counts from
-`reports/verification/diff_summary.md`, checked again for v0.7.1; the
+`reports/verification/diff_summary.md`, checked again for v0.7.2; the
 traceability/coverage rows are from the full-run manifest of 2026-02-11):
 
 | Metric | Value |
@@ -1090,6 +1092,10 @@ compare numerical behavior against a reference baseline. They are not a legal
 provenance certificate. Downstream users with strict license-provenance
 requirements should review the implementation and audit trail for their own
 use case.
+
+## Other Rust ports
+
+[`libsvm-rs`](https://github.com/machine-made/libsvm-rs) (support vector machines), [`liblinear-rs`](https://github.com/machine-made/liblinear-rs) (large linear classifiers), [`osqp-rs`](https://github.com/machine-made/osqp-rs) (convex quadratic programs).
 
 ## License
 

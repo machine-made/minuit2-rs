@@ -37,7 +37,7 @@ pub(super) fn calculate(
     // The second-order chain rule gives J_i H_ij J_j and a gradient term on
     // the diagonal for nonlinear parameter maps. See ROOT v6-42-00,
     // math/minuit2/src/AnalyticalGradientCalculator.cxx, Hessian() and G2().
-    // Rust stores the upper triangle by columns instead of ROOT's full matrix.
+    // Rust stores the lower triangle row by row instead of ROOT's full matrix.
     let saved_gradient = state.gradient();
     let external_gradient = saved_gradient.external_gradient();
     let mut hessian = DMatrix::zeros(n, n);

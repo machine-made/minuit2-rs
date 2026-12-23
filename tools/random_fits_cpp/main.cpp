@@ -155,7 +155,7 @@ struct Model : FCNBase {
       throw std::runtime_error(name + " has no derivatives");
    }
 
-   // Upper triangle, row by row.
+   // Lower triangle, row by row.
    Numbers Hessian(const Numbers &p) const override
    {
       if (name == "quadratic")

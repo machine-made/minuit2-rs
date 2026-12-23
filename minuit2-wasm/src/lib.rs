@@ -200,7 +200,10 @@ impl Fit {
             minimum: None,
         })
     }
-    /// Supply a packed upper-triangle Hessian callback for analytical gradients.
+    /// Supply a Hessian callback for analytical gradients.
+    ///
+    /// It returns the lower triangle, row by row, for all parameters. Three parameters give
+    /// `[h00, h10, h11, h20, h21, h22]`.
     ///
     /// # Errors
     ///

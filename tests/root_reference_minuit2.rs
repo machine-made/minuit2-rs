@@ -138,7 +138,7 @@ impl FCN for QuadraticNoG2 {
     }
 
     fn hessian(&self, _p: &[f64]) -> Vec<f64> {
-        // Packed upper triangle for 2x2 identity-scaled Hessian.
+        // Lower triangle, row by row, of the 2x2 identity-scaled Hessian.
         vec![2.0, 0.0, 2.0]
     }
 

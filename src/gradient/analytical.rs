@@ -238,7 +238,7 @@ fn g2_is_supplied(ext_g2: &[f64], trafo: &MnUserTransformation, n_int: usize) ->
     ext_g2.iter().all(|v| v.is_finite()) && (0..n_int).all(|i| trafo.ext_of_int(i) < ext_g2.len())
 }
 
-/// Return the diagonal of a packed upper triangle.
+/// Return the diagonal of an upper triangle that is stored by columns.
 fn packed_diagonal(h: &[f64]) -> Option<Vec<f64>> {
     if h.is_empty() {
         return None;

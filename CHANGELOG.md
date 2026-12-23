@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.2
 
 - Fixed `MnHesse` and Migrad change a Hessian that is not positive definite as ROOT does. Their limit was 17 times higher than in ROOT. A fit with a correlation beyond about 0.999998 got errors that were far too small, for example 15.8 instead of 707. The fit was still valid. Fits with a smaller correlation are not affected. A covariance that ROOT accepts is no longer marked as forced
 - Fixed Migrad stops where ROOT stops and reports why. In 12,000 random fits against ROOT 6.36.08, the validity or the reason differed in 2,392 and now differs in 379. A fit at its call limit keeps its errors and no longer counts as above the EDM limit. A tolerance near zero stops at the machine accuracy. A fit whose EDM is not a number is never valid. Call counts and last digits change
@@ -14,7 +14,7 @@
 - Fixed A parameter released through `MnUserTransformation::parameter_mut` takes part in the transformation at once. It caused a panic in earlier releases
 - Fixed `MinimumError::is_accurate` follows ROOT. It is false if HESSE or the matrix inversion failed, and for a covariance of Migrad that still changes by 10 percent or more. It was true in these cases. Fit results and validity do not change
 - Fixed `MnHesse` reports a forced covariance at a point that is no minimum along one parameter, such as a saddle. ROOT reports the errors there as accurate, although HESSE has to make them up. The numbers are the same as in ROOT
-- Fixed A result is never valid if an error, the covariance or the EDM is not a finite number. ROOT accepts a fit with an error that is not a number. `MnHesse` could also return one, after a fit that ran away. It now reports a failed inversion there, and the errors are the steps of the user. `MnMinimize` keeps a first Migrad result that converged if only an error is not a finite number, unless Simplex and the second Migrad give a valid result that is not higher
+- Fixed A result is never valid if an error of a free parameter, the covariance or the EDM is not a finite number. ROOT accepts a fit with an error that is not a number. `MnHesse` could also return one, after a fit that ran away. It now reports a failed inversion there, and the errors are the steps of the user. `MnMinimize` keeps a first Migrad result that converged if only an error is not a finite number, unless Simplex and the second Migrad give a valid result that is at most one percent of the error definition higher
 - Added `ParameterError`, with `MnMinos::try_minos_error`, `MnContours::try_contour` and `MnScan::try_scan`. They name an unknown, fixed or repeated parameter instead of a panic or an invalid result
 - Fixed An analytical gradient that does not cover every free parameter gives an invalid fit, at the start and in a later iteration. It caused a panic
 - Fixed `MnContours` accepts any number of requested points. A very large number overflowed its call budget
@@ -25,13 +25,14 @@
 - Fixed MINOS finds the crossing on curved valleys. The last stage of its search could lose the crossing and return an invalid error, for example the lower error of `y` for the Rosenbrock function. It now keeps one trial on each side of the level, as in ROOT, and shares this search with `MnContours`
 - Changed MINOS starts its refits as ROOT does: hidden parameters first move along the error ellipse, and each refit starts from the last one. Call counts change
 - Fixed `MnContours` returns points on the contour for correlated parameters and for curved contours. Earlier releases put the four MINOS extremes at the fitted value of the other parameter. They searched for the other points along rays from the minimum and did not refit hidden parameters. At a correlation of -0.99, points sat at 50 times the requested level, and a curved contour could miss one side. Each extreme now has its refitted partner, and each further point comes from a search at right angles between two neighbours, as in ROOT. Points now start at the highest `par_x` and may be fewer than requested if a search fails
-- Fixed `MnContours::contour` computes the MINOS errors once. It computed them twice, so a circle with four points took 128 calls. It now takes 40, as in ROOT. Reported by Christoph Deil (@cdeil), #64
+- Fixed `MnContours::contour` computes the MINOS errors once. It computed them twice. For a circle with four points, it takes as many calls as ROOT. Contours often take more calls than in ROOT and in earlier releases, because each point is refitted and checked. Reported by Christoph Deil (@cdeil), #64
 - Changed `ContoursError::nfcn` returns the number of objective calls. It was always zero
 - Fixed `MnHesse` returns ROOT's errors for parameters with limits. It used the slope of the limit transform alone, so errors were wrong near a limit and close to zero at one. MINOS starts from these errors, so its call counts can change for such parameters. The covariance is unchanged
 - Changed The ROOT comparison of contours fails if a contour has the wrong number of points, an invalid MINOS side, a coordinate that is not finite, or a point off the contour level. Two equal but wrong contours passed before
 - Changed The browser package also forbids unsafe code. `mise run check` first runs `scripts/check_rules.py`, which reports unsafe code, printing from library code and leftover file copies
-- Fixed Converting a covariance to internal coordinates no longer drops the variance and correlations of a two-sided parameter just because its units are small
+- Fixed Converting a covariance to internal coordinates no longer drops the variance and correlations of a two-sided parameter just because its units are small. By Christoph Deil (@cdeil), #70
 - Fixed MINOS profiling evaluates feasible coordinates and returns valid displacements for intervals capped by a parameter limit. Exhausted refits retain their call-limit flag. By Christoph Deil (@cdeil), #59
+- Fixed The documentation names the right order for a Hessian from the user and for the data of `MnUserCovariance`: the lower triangle, row by row, so `[h00, h10, h11, h20, h21, h22]` for three parameters. It said "upper triangle". Check your matrix if you have three or more parameters. The code is unchanged
 
 ## 0.7.1
 

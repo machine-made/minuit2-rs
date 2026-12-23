@@ -194,7 +194,7 @@ impl FCN for SplitSupply {
         matches!(self.supply, Supply::Hessian | Supply::Both)
     }
 
-    /// Packed upper triangle: h00, h01, h11.
+    /// Lower triangle, row by row: h00, h10, h11.
     fn hessian(&self, _p: &[f64]) -> Vec<f64> {
         let d = Self::hessian_diag();
         vec![d[0], 1.5, d[1]]
