@@ -45,10 +45,14 @@ impl AnalyticalGradientCalculator {
     /// An internal-derivative callback yields an invalid gradient without an evaluation.
     ///
     /// # Panics
-    /// Panics if the parameter vector or returned external gradient is too short for the configured parameters.
+    /// Panics if the parameter vector is too short for the configured parameters.
     #[expect(
         clippy::manual_midpoint,
         reason = "keeps the operation order of the ROOT reference"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the gradient length is checked, and a supplied g2 covers every free parameter"
     )]
     pub fn compute(
         fcn: &dyn FCNGradient,
@@ -67,6 +71,9 @@ impl AnalyticalGradientCalculator {
 
         // Call user's analytical gradient (returns gradient in external space)
         let ext_gradient = fcn.gradient(&external_vals);
+        if (0..n).any(|i| trafo.ext_of_int(i) >= ext_gradient.len()) {
+            return FunctionGradient::invalid_analytical(n);
+        }
 
         // operator() stores a user g2 only when no Hessian exists.
         // A short vector or a non-finite entry is not a supplied g2.
@@ -104,12 +111,12 @@ impl AnalyticalGradientCalculator {
 
             // dirin is the internal step from the parameter error.
             // gstep uses dirin. g2 uses it only when the function has no g2.
-            let werr = trafo.parameters()[ext_idx].error();
+            let werr = trafo.parameter(ext_idx).error();
             let sav = trafo.int2ext(ext_idx, int_val);
 
             // Forward step: external + werr, clamped to upper limit
             let mut sav_plus = sav + werr;
-            let p = &trafo.parameters()[ext_idx];
+            let p = trafo.parameter(ext_idx);
             has_limited_parameter |= p.has_lower_limit() || p.has_upper_limit();
             if p.has_upper_limit() && sav_plus > p.upper_limit() {
                 sav_plus = p.upper_limit();
@@ -142,7 +149,7 @@ impl AnalyticalGradientCalculator {
             let mut gstepi = gsmin.max(0.1 * dirin);
 
             // For limited parameters, cap step at 0.5
-            if p.has_limits() && gstepi > 0.5 {
+            if (p.has_lower_limit() || p.has_upper_limit()) && gstepi > 0.5 {
                 gstepi = 0.5;
             }
 
@@ -236,17 +243,13 @@ fn packed_diagonal(h: &[f64]) -> Option<Vec<f64>> {
     if h.is_empty() {
         return None;
     }
-    let mut n = 0usize;
-    while n * (n + 1) / 2 < h.len() {
-        n += 1;
-    }
-    if n * (n + 1) / 2 != h.len() {
-        return None;
-    }
-    let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        let diag = i * (i + 3) / 2;
-        out.push(h[diag]);
+    // Diagonal entry `i` is the last of the `i + 1` entries of its column.
+    let mut out = Vec::new();
+    let mut rest = h;
+    while !rest.is_empty() {
+        let (column, tail) = rest.split_at_checked(out.len().saturating_add(1))?;
+        out.push(*column.last()?);
+        rest = tail;
     }
     Some(out)
 }
@@ -335,5 +338,25 @@ mod tests {
         assert_eq!(grad.grad().len(), 2);
         assert_eq!(grad.g2().len(), 2);
         assert_eq!(grad.gstep().len(), 2);
+    }
+
+    /// The curvature estimate averages the internal steps to `x + error` and `x - error`.
+    #[test]
+    fn step_estimate_uses_both_sides_of_a_limited_parameter() {
+        let trafo = MnUserTransformation::new(vec![
+            MinuitParameter::with_limits(0, "x", 3.0, 2.0, 0.0, 10.0),
+            MinuitParameter::new(1, "y", 2.0, 0.1),
+        ]);
+        let start = DVector::from_vec(trafo.initial_internal_values());
+        let grad = AnalyticalGradientCalculator::compute(
+            &QuadraticWithGrad,
+            &trafo,
+            &MinimumParameters::new(start, 25.0),
+        );
+        // x = 5, 3 and 1 are asin(0), asin(-0.4) and asin(-0.8) in internal coordinates.
+        let step = 0.5 * 0.8_f64.asin();
+        // The rounding of the sine map and its inverse is a few 1e-16.
+        assert!((grad.g2()[0] * step * step - 2.0).abs() < 1e-12);
+        assert!((grad.gstep()[0] - 0.1 * step).abs() < 1e-12);
     }
 }

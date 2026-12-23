@@ -1,4 +1,6 @@
 //! Browser API for Minuit2 with synchronous JavaScript cost functions.
+#![forbid(unsafe_code)]
+
 use js_sys::{Array, Float64Array, Function, Object, Reflect};
 use minuit2::{
     FCN, FCNGradient, FunctionMinimum, MnContours, MnHesse, MnMigrad, MnMinimize, MnMinos, MnScan,

@@ -951,8 +951,9 @@ dependency-free, memory-safe, easy-to-embed pure-Rust library.
 | **Global Correlations** | Done | Global correlation coefficients from covariance |
 | **Covariance Squeeze** | Done | Remove parameter from covariance matrix |
 
-The project is feature-complete and in maintenance mode as of v0.5.2. No new
-features are planned; bug reports and correctness fixes are welcome.
+The port is feature-complete. Work continues on correctness and on improvements
+beyond ROOT. ROOT's behavior stays the default and is checked against ROOT; an
+improvement that changes the method is opt-in.
 
 ---
 
@@ -991,7 +992,7 @@ files — `cargo test --all-features`):
 
 ## Verification (ROOT Parity)
 
-This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). `scripts/compare_ref_vs_rust.py` runs the 15-workload comparison, and the full verification script calls it. `scripts/parity_ulp.py` is a separate manual step that compares the raw output field by field. CI checks the traced symbols and runs tests against stored ROOT results; it does not run the 15-workload comparison, which needs a ROOT build.
+This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). `scripts/compare_ref_vs_rust.py` runs the 15-workload comparison, and the full verification script calls it. The same script compares contour points with `verification/workloads/root_contours.json`. `scripts/parity_ulp.py` is a separate manual step that compares the raw output field by field. CI checks the traced symbols and runs tests against stored ROOT results; it does not run the 15-workload comparison, which needs a ROOT build.
 
 **Verification snapshot in this checkout** (differential counts from
 `reports/verification/diff_summary.md`, checked again for v0.7.1; the

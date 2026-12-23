@@ -49,6 +49,10 @@ impl Numerical2PGradientCalculator {
     ///
     /// # Panics
     /// Panics if parameter or derivative vectors are shorter than the variable parameter count.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states the lengths that prevent a panic"
+    )]
     pub fn compute(
         &self,
         fcn: &MnFcn,
@@ -77,7 +81,7 @@ impl Numerical2PGradientCalculator {
         for i in 0..n {
             let ext_idx = trafo.ext_of_int(i);
             let xi = x[i];
-            let p = &trafo.parameters()[ext_idx];
+            let p = trafo.parameter(ext_idx);
             let has_limits = p.has_limits() || p.has_lower_limit() || p.has_upper_limit();
 
             // Initial step from heuristic gradient
@@ -143,6 +147,10 @@ impl Numerical2PGradientCalculator {
     ///
     /// # Panics
     /// Panics if parameter or derivative vectors are shorter than the variable parameter count.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states the lengths that prevent a panic"
+    )]
     pub fn compute_with_previous(
         &self,
         fcn: &MnFcn,
@@ -171,7 +179,7 @@ impl Numerical2PGradientCalculator {
         for i in 0..n {
             let ext_idx = trafo.ext_of_int(i);
             let xi = x[i];
-            let p = &trafo.parameters()[ext_idx];
+            let p = trafo.parameter(ext_idx);
             let has_limits = p.has_limits() || p.has_lower_limit() || p.has_upper_limit();
 
             // Start from previous step sizes

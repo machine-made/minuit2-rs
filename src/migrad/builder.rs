@@ -12,13 +12,14 @@ use crate::fcn::FCNGradient;
 use crate::gradient::{AnalyticalGradientCalculator, Numerical2PGradientCalculator};
 use crate::hesse::calculator as hesse_calculator;
 use crate::linesearch::mn_linesearch;
-use crate::minimum::error::{ErrorMatrixStatus, MinimumError};
+use crate::minimum::error::MinimumError;
 use crate::minimum::gradient::FunctionGradient;
 use crate::minimum::parameters::MinimumParameters;
 use crate::minimum::seed::MinimumSeed;
 use crate::minimum::state::MinimumState;
 use crate::mn_fcn::MnFcn;
-use crate::posdef::make_pos_def;
+use crate::posdef::force_pos_def;
+use crate::precision::MnMachinePrecision;
 use crate::strategy::MnStrategy;
 
 /// Run variable metric iterations from a prepared Migrad seed.
@@ -37,6 +38,32 @@ use crate::strategy::MnStrategy;
 /// assert!((states.last().unwrap().parameters().vec()[0] - 1.0).abs() < 1e-3);
 /// ```
 pub struct VariableMetricBuilder;
+
+/// How a search ended, as ROOT's `FunctionMinimum::Status`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BuilderStatus {
+    /// The search ended without a reason to reject the result.
+    Finished,
+    /// The search used up its function calls.
+    CallLimit,
+    /// The estimated distance to the minimum is still too large.
+    AboveMaxEdm,
+}
+
+/// Replace the matrix of a state by a positive definite one (ROOT MnPosDef.cxx:22-27).
+fn with_pos_def_error(state: &MinimumState, prec: &MnMachinePrecision) -> MinimumState {
+    let error = state.error();
+    let (matrix, made_pos_def) = force_pos_def(error.matrix().clone(), prec);
+    let mut fixed = MinimumError::new(matrix, if made_pos_def { 1.0 } else { error.dcovar() });
+    fixed.set_made_pos_def(made_pos_def);
+    MinimumState::new(
+        state.parameters().clone(),
+        fixed,
+        state.gradient().clone(),
+        state.edm(),
+        state.nfcn(),
+    )
+}
 
 #[cfg(feature = "trace")]
 fn trace_iteration(
@@ -81,7 +108,7 @@ fn trace_iteration(
 }
 
 impl VariableMetricBuilder {
-    /// Top-level Migrad minimization: run iterations, optionally re-seed on failure.
+    /// Top-level Migrad minimization: run iterations, and continue from Hesse if needed.
     ///
     /// Returns the iteration history as a `Vec<MinimumState>`.
     pub fn minimum(
@@ -91,39 +118,58 @@ impl VariableMetricBuilder {
         maxfcn: usize,
         edmval: f64,
     ) -> Vec<MinimumState> {
-        let grad_calc = Numerical2PGradientCalculator::new(*strategy);
-        let next_grad = |p: &MinimumParameters, prev: &FunctionGradient| {
-            grad_calc.compute_with_previous(fcn, p, seed.trafo(), prev)
-        };
-        Self::minimize_with_reseed(fcn, seed, strategy, maxfcn, edmval, next_grad)
+        Self::run(fcn, seed, strategy, maxfcn, edmval).0
     }
 
     /// Top-level Migrad minimization with external analytical gradients.
     ///
     /// An internal gradient provider returns an empty iteration history.
-    #[expect(
-        clippy::used_underscore_binding,
-        reason = "the public signature stays as it is"
-    )]
     pub fn minimum_with_gradient(
         fcn: &MnFcn,
         gradient_fcn: &dyn FCNGradient,
         seed: &MinimumSeed,
-        _strategy: &MnStrategy,
+        strategy: &MnStrategy,
         maxfcn: usize,
         edmval: f64,
     ) -> Vec<MinimumState> {
+        Self::run_with_gradient(fcn, gradient_fcn, seed, strategy, maxfcn, edmval).0
+    }
+
+    /// Run the search with numerical gradients, and tell how it ended.
+    pub(crate) fn run(
+        fcn: &MnFcn,
+        seed: &MinimumSeed,
+        strategy: &MnStrategy,
+        maxfcn: usize,
+        edmval: f64,
+    ) -> (Vec<MinimumState>, BuilderStatus) {
+        let grad_calc = Numerical2PGradientCalculator::new(*strategy);
+        let next_grad = |p: &MinimumParameters, prev: &FunctionGradient| {
+            grad_calc.compute_with_previous(fcn, p, seed.trafo(), prev)
+        };
+        Self::run_passes(fcn, seed, strategy, maxfcn, edmval, next_grad)
+    }
+
+    /// Run the search with external analytical gradients, and tell how it ended.
+    pub(crate) fn run_with_gradient(
+        fcn: &MnFcn,
+        gradient_fcn: &dyn FCNGradient,
+        seed: &MinimumSeed,
+        strategy: &MnStrategy,
+        maxfcn: usize,
+        edmval: f64,
+    ) -> (Vec<MinimumState>, BuilderStatus) {
         if !AnalyticalGradientCalculator::supports_derivative_space(gradient_fcn) {
-            return Vec::new();
+            return (Vec::new(), BuilderStatus::Finished);
         }
         let next_grad = |p: &MinimumParameters, _prev: &FunctionGradient| {
             AnalyticalGradientCalculator::compute(gradient_fcn, seed.trafo(), p)
         };
-        Self::minimize_with_reseed(fcn, seed, _strategy, maxfcn, edmval, next_grad)
+        Self::run_passes(fcn, seed, strategy, maxfcn, edmval, next_grad)
     }
 
-    /// Run variable-metric passes, re-seeding from the last state when ROOT's
-    /// Hesse verification or the EDM test says more work is needed.
+    /// Run variable-metric passes, and continue from the Hesse state while
+    /// ROOT's check says that more work is needed (VariableMetricBuilder.cxx:49-203).
     ///
     /// `next_grad(new_params, prev_grad)` computes the gradient at `new_params`;
     /// the numerical strategy uses `prev_grad` for step-size warm-starting while
@@ -137,16 +183,18 @@ impl VariableMetricBuilder {
         reason = "keeps the operation order of the ROOT reference"
     )]
     #[expect(clippy::cast_sign_loss, reason = "the call budget is nonnegative")]
-    fn minimize_with_reseed(
+    fn run_passes(
         fcn: &MnFcn,
         seed: &MinimumSeed,
         strategy: &MnStrategy,
         maxfcn: usize,
         edmval: f64,
         mut next_grad: impl FnMut(&MinimumParameters, &FunctionGradient) -> FunctionGradient,
-    ) -> Vec<MinimumState> {
-        if !seed.is_valid() {
-            return Vec::new();
+    ) -> (Vec<MinimumState>, BuilderStatus) {
+        // ROOT returns the seed when no parameter is free, or when its matrix is
+        // not positive definite.
+        if seed.n_variable_params() == 0 || !seed.is_valid() || seed.edm() < 0.0 {
+            return (Vec::new(), BuilderStatus::Finished);
         }
 
         // Emit the seed once, before any continuation passes.
@@ -160,94 +208,77 @@ impl VariableMetricBuilder {
             seed.error().dcovar(),
         );
         let mut trace_iter = 1;
-        let mut states = Self::iterate(fcn, seed, maxfcn, edmval, &mut next_grad, &mut trace_iter);
+        let mut states: Vec<MinimumState> = Vec::new();
+        let mut pass_limit = maxfcn;
+        let mut first_pass = true;
 
-        // ROOT Minuit2 verifies a nominally converged variable-metric result
-        // with MnHesse for strategy >= 2, and for strategy 1 when the updated
-        // covariance is still uncertain (`Dcovar() > 0.05`). If Hesse raises
-        // EDM above the requested tolerance and the value is not below the
-        // machine-accuracy floor, MIGRAD continues from the Hesse state with a
-        // 30% larger call budget (ROOT v6-36-08,
-        // math/minuit2/src/VariableMetricBuilder.cxx:112-151). Hahn1's first
-        // pass stops in a local basin unless this Hesse-verified continuation
-        // is performed.
-        let should_hesse = |state: &MinimumState| {
-            strategy.strategy() >= 2 || (strategy.strategy() == 1 && state.error().dcovar() > 0.05)
-        };
-
-        let maxfcn2 = (maxfcn as f64 * 1.3) as usize;
-        for _pass in 0..5 {
-            let Some(last) = states.last() else {
-                return states;
-            };
-
-            let mut must_continue = last.edm() >= edmval;
-            if should_hesse(last) {
-                let mut hesse_strategy = *strategy;
-                hesse_strategy.set_hessian_force_pos_def(1);
-                let hesse =
-                    hesse_calculator::calculate(fcn, last, seed.trafo(), &hesse_strategy, maxfcn);
-                let hesse_state = hesse.state;
-                let hesse_is_valid = hesse_state.is_valid() && hesse_state.error().is_valid();
-                let machine_limit = (seed.precision().eps2() * hesse_state.fval()).abs();
-                must_continue = hesse_is_valid
-                    && hesse_state.edm() > edmval
-                    && hesse_state.edm() >= machine_limit;
-                if !hesse_is_valid {
-                    // ROOT keeps a failed Hesse result diagnostic, but the
-                    // returned minimum is not advanced to an unusable Hesse
-                    // point unless the error is available/call-limit/above-EDM
-                    // (VariableMetricBuilder.cxx:183-198). Preserve the last
-                    // usable parameters while carrying the failed error state
-                    // so public validity does not silently fall back to
-                    // parameters-only success.
-                    states.push(MinimumState::new(
-                        last.parameters().clone(),
-                        hesse_state.error().clone(),
-                        last.gradient().clone(),
-                        last.edm(),
-                        hesse_state.nfcn(),
-                    ));
-                    return states;
-                }
-                states.push(hesse_state);
-            }
-
-            if !must_continue {
-                return states;
-            }
-
-            let remaining = maxfcn2.saturating_sub(fcn.num_of_calls());
-            if remaining < 10 {
-                return states;
-            }
-
-            let last = states.last().unwrap_or_else(|| seed.state());
-            let seed2 = MinimumSeed::new(
-                MinimumState::new(
-                    last.parameters().clone(),
-                    last.error().clone(),
-                    last.gradient().clone(),
-                    last.edm(),
-                    last.nfcn(),
-                ),
-                seed.trafo().clone(),
-            );
-
-            let states2 = Self::iterate(
+        // ROOT verifies a nominally converged result with MnHesse for strategy
+        // >= 2, and for strategy 1 when the updated covariance is still
+        // uncertain (`Dcovar() > 0.05`). If Hesse raises the EDM above the
+        // tolerance and above the machine-accuracy floor, the search continues
+        // from the Hesse state with a 30% larger call budget. Hahn1's first
+        // pass stops in a local basin without this continuation.
+        loop {
+            let start = states.last().unwrap_or_else(|| seed.state()).clone();
+            let (new_states, stop) = Self::iterate(
                 fcn,
-                &seed2,
-                maxfcn2,
+                &start,
+                seed.precision(),
+                pass_limit,
                 edmval,
                 &mut next_grad,
                 &mut trace_iter,
             );
-            if states2.is_empty() {
-                return states;
+            states.extend(new_states);
+            let last = states.last().unwrap_or_else(|| seed.state()).clone();
+
+            // A continuation that does not converge ends the search.
+            if stop == BuilderStatus::CallLimit
+                || (!first_pass && stop == BuilderStatus::AboveMaxEdm)
+                || last.edm().is_nan()
+                || !last.gradient().is_valid()
+            {
+                return (states, stop);
             }
-            states.extend(states2);
+
+            let mut edm = last.edm();
+            let mut iterate_again = false;
+            let mut call_limit_in_hesse = false;
+            if strategy.strategy() >= 2
+                || (strategy.strategy() == 1 && last.error().dcovar() > 0.05)
+            {
+                let mut hesse_strategy = *strategy;
+                hesse_strategy.set_hessian_force_pos_def(1);
+                let hesse =
+                    hesse_calculator::calculate(fcn, &last, seed.trafo(), &hesse_strategy, maxfcn)
+                        .state;
+                if hesse.is_valid() && hesse.error().is_valid() {
+                    edm = hesse.edm();
+                    let machine_limit = (seed.precision().eps2() * hesse.fval()).abs();
+                    iterate_again = edm > edmval && edm >= machine_limit;
+                } else {
+                    call_limit_in_hesse = hesse.error().has_reached_call_limit();
+                }
+                states.push(hesse);
+            }
+
+            if iterate_again {
+                if first_pass {
+                    pass_limit = (maxfcn as f64 * 1.3) as usize;
+                }
+                first_pass = false;
+                continue;
+            }
+
+            let stop = if edm > 10.0 * edmval || edm.is_nan() {
+                BuilderStatus::AboveMaxEdm
+            } else if call_limit_in_hesse {
+                BuilderStatus::CallLimit
+            } else {
+                BuilderStatus::Finished
+            };
+            return (states, stop);
         }
-        states
     }
 
     /// Core quasi-Newton iteration: Newton step → pos-def fallback → line search
@@ -258,142 +289,124 @@ impl VariableMetricBuilder {
     )]
     fn iterate(
         fcn: &MnFcn,
-        seed: &MinimumSeed,
+        start: &MinimumState,
+        prec: &MnMachinePrecision,
         maxfcn: usize,
         edmval: f64,
         next_grad: &mut impl FnMut(&MinimumParameters, &FunctionGradient) -> FunctionGradient,
         trace_iter: &mut usize,
-    ) -> Vec<MinimumState> {
-        let n = seed.n_variable_params();
-        let prec = seed.precision();
-
-        let mut params = seed.parameters().clone();
-        let mut error = seed.error().clone();
-        let mut gradient = seed.gradient().clone();
-        let mut edm = seed.edm();
-
+    ) -> (Vec<MinimumState>, BuilderStatus) {
+        let mut s0 = start.clone();
+        let mut edm = start.edm() * (1.0 + 3.0 * start.error().dcovar());
         let mut states = Vec::new();
 
         loop {
-            // 1. Newton step: step = -V * grad
-            let v = error.matrix();
-            let g = gradient.grad();
-            let step = -(v * g);
+            // 1. A zero gradient gives no direction to search in.
+            let g = s0.gradient().grad();
+            if g.dot(g) <= 0.0 {
+                break;
+            }
 
-            // 2. Ensure descent direction: gdel = step · grad must be negative.
-            //    If not, make V positive-definite; if still bad, fall back to
-            //    steepest descent with the identity matrix.
+            // 2. Newton step: step = -V * grad. Its slope must be negative.
+            //    If not, make V positive definite, and stop if that is not enough.
+            let mut step = -(s0.error().matrix() * g);
             let mut gdel = step.dot(g);
-
-            let (current_step, mut current_error) = if gdel > 0.0 {
-                let (v_fixed, _was_modified) = make_pos_def(v, prec);
-                let mut err_fixed = MinimumError::new(v_fixed.clone(), error.dcovar());
-                err_fixed.set_made_pos_def(true);
-                let step_fixed = -(&v_fixed * g);
-                gdel = step_fixed.dot(g);
-
+            if gdel > 0.0 {
+                s0 = with_pos_def_error(&s0, prec);
+                let g = s0.gradient().grad();
+                step = -(s0.error().matrix() * g);
+                gdel = step.dot(g);
                 if gdel > 0.0 {
-                    let step_sd = -g.clone();
-                    gdel = step_sd.dot(g);
-                    let err_sd = MinimumError::new(DMatrix::identity(n, n), 1.0);
-                    (step_sd, err_sd)
-                } else {
-                    (step_fixed, err_fixed)
+                    states.push(s0);
+                    return (states, BuilderStatus::Finished);
                 }
-            } else {
-                (step, error.clone())
-            };
+            }
 
-            // 3. Line search: parabolic interpolation along current_step
-            let ls_result = mn_linesearch(fcn, &params, &current_step, gdel, prec);
+            // 3. Line search: parabolic interpolation along the step
+            let ls_result = mn_linesearch(fcn, s0.parameters(), &step, gdel, prec);
             let lambda = ls_result.x;
             let f_new = ls_result.y;
 
-            // 4. No-improvement guard: stop if we are at machine-precision plateau
-            if (f_new - params.fval()).abs() <= params.fval().abs() * prec.eps() {
-                let new_params = MinimumParameters::with_step(
-                    params.vec() + lambda * &current_step,
-                    lambda * &current_step,
-                    f_new,
-                );
+            // 4. No-improvement guard: stop at a machine-precision plateau, and
+            //    keep the point of the last gradient and matrix.
+            if (f_new - s0.fval()).abs() <= s0.fval().abs() * prec.eps() {
                 trace_iteration(
                     *trace_iter,
                     fcn.num_of_calls(),
                     f_new,
-                    edm,
+                    s0.edm(),
                     lambda,
-                    gradient.grad().norm(),
-                    current_error.dcovar(),
+                    s0.gradient().grad().norm(),
+                    s0.error().dcovar(),
                 );
-                *trace_iter += 1;
+                *trace_iter = trace_iter.saturating_add(1);
                 states.push(MinimumState::new(
-                    new_params,
-                    current_error.clone(),
-                    gradient.clone(),
-                    edm,
+                    s0.parameters().clone(),
+                    s0.error().clone(),
+                    s0.gradient().clone(),
+                    s0.edm(),
                     fcn.num_of_calls(),
                 ));
                 break;
             }
 
-            // 5. Advance parameters
-            let p_new = params.vec() + lambda * &current_step;
-            let new_params = MinimumParameters::with_step(p_new, lambda * &current_step, f_new);
+            // 5. Advance parameters, and compute the gradient there.
+            //    ROOT stores no step here: the error of a fit without a valid
+            //    matrix is not the length of the last line search.
+            let new_params = MinimumParameters::with_step(
+                s0.parameters().vec() + lambda * &step,
+                lambda * &step,
+                f_new,
+            );
+            let new_gradient = next_grad(&new_params, s0.gradient());
 
-            // 6. Compute gradient at the new point
-            let new_gradient = next_grad(&new_params, &gradient);
-
-            // 7. Estimate EDM with the pre-update covariance, matching ROOT
-            // Minuit2's VariableMetricBuilder.cxx: after `FunctionGradient g = gc(...)`,
-            // it calls `edm = Estimator().Estimate(g, s0.Error())` before
-            // `MinimumError e = ErrorUpdator().Update(s0, p, g)` (ROOT v6-36-08,
-            // math/minuit2/src/VariableMetricBuilder.cxx:291-312).  The DFP-updated
-            // covariance is stored in the state, but it is not used for this
-            // iteration's EDM estimate; only the loop's local convergence check is
-            // corrected later by `(1 + 3 * e.Dcovar())`.
+            // 6. Estimate EDM with the covariance before its update, as ROOT does
+            //    (VariableMetricBuilder.cxx:291-312). Only the convergence check
+            //    corrects it by `(1 + 3 * e.Dcovar())`.
             let new_g = new_gradient.grad();
-            edm = 0.5 * new_g.dot(&(current_error.matrix() * new_g));
-            if edm.is_nan() {
+            if !new_gradient.is_valid() {
+                // A user gradient without every free parameter gives no estimate.
+                // It stays in the state, so that Hesse rejects the point.
                 states.push(MinimumState::new(
-                    params.clone(),
-                    current_error.clone(),
-                    gradient.clone(),
-                    edm,
+                    s0.parameters().clone(),
+                    s0.error().clone(),
+                    new_gradient,
+                    f64::NAN,
                     fcn.num_of_calls(),
                 ));
-                break;
+                return (states, BuilderStatus::AboveMaxEdm);
+            }
+            edm = 0.5 * new_g.dot(&(s0.error().matrix() * new_g));
+            if edm.is_nan() {
+                // ROOT returns the last good point here, and marks it as valid
+                // although the function has no usable derivative beyond it.
+                states.push(MinimumState::new(
+                    s0.parameters().clone(),
+                    s0.error().clone(),
+                    s0.gradient().clone(),
+                    f64::NAN,
+                    fcn.num_of_calls(),
+                ));
+                return (states, BuilderStatus::AboveMaxEdm);
             }
             if edm < 0.0 {
-                let (v_fixed, _was_modified) = make_pos_def(current_error.matrix(), prec);
-                let mut err_fixed = MinimumError::new(v_fixed, current_error.dcovar());
-                err_fixed.set_made_pos_def(true);
-                current_error = err_fixed;
-                edm = 0.5 * new_g.dot(&(current_error.matrix() * new_g));
+                s0 = with_pos_def_error(&s0, prec);
+                edm = 0.5 * new_g.dot(&(s0.error().matrix() * new_g));
                 if edm < 0.0 {
-                    states.push(MinimumState::new(
-                        params.clone(),
-                        current_error.clone(),
-                        gradient.clone(),
-                        edm,
-                        fcn.num_of_calls(),
-                    ));
-                    break;
+                    states.push(s0);
+                    return (states, BuilderStatus::Finished);
                 }
             }
 
-            // 8. DFP rank-2 update of the inverse Hessian approximation
-            let (v_updated, new_dcovar) = Self::dfp_update(
-                &current_error,
+            // 7. DFP rank-2 update of the inverse Hessian approximation
+            let new_error = Self::updated_error(
+                s0.error(),
                 &new_params,
-                &params,
+                s0.parameters(),
                 &new_gradient,
-                &gradient,
+                s0.gradient(),
             );
-
-            let mut new_error = MinimumError::new(v_updated, new_dcovar);
-            if current_error.status() == ErrorMatrixStatus::MadePositiveDefinite {
-                new_error.set_made_pos_def(true);
-            }
+            let new_dcovar = new_error.dcovar();
 
             trace_iteration(
                 *trace_iter,
@@ -404,30 +417,24 @@ impl VariableMetricBuilder {
                 new_gradient.grad().norm(),
                 new_dcovar,
             );
-            *trace_iter += 1;
-            states.push(MinimumState::new(
-                new_params.clone(),
-                new_error.clone(),
-                new_gradient.clone(),
-                edm,
-                fcn.num_of_calls(),
-            ));
+            *trace_iter = trace_iter.saturating_add(1);
+            s0 = MinimumState::new(new_params, new_error, new_gradient, edm, fcn.num_of_calls());
+            states.push(s0.clone());
 
-            let corrected_edm = edm * (1.0 + 3.0 * new_dcovar);
-            if corrected_edm < edmval {
+            edm *= 1.0 + 3.0 * new_dcovar;
+            if edm <= edmval || fcn.num_of_calls() >= maxfcn {
                 break;
             }
-
-            if fcn.num_of_calls() >= maxfcn {
-                break;
-            }
-
-            params = new_params;
-            error = new_error;
-            gradient = new_gradient;
         }
 
-        states
+        let stop = if fcn.num_of_calls() >= maxfcn {
+            BuilderStatus::CallLimit
+        } else if edm > edmval && edm >= 10.0 * edmval && edm >= (prec.eps2() * s0.fval()).abs() {
+            BuilderStatus::AboveMaxEdm
+        } else {
+            BuilderStatus::Finished
+        };
+        (states, stop)
     }
 
     /// Rank-2 DFP update of the inverse Hessian approximation.
@@ -441,7 +448,8 @@ impl VariableMetricBuilder {
         g_new: &FunctionGradient,
         g_old: &FunctionGradient,
     ) -> (DMatrix<f64>, f64) {
-        Self::dfp_update(error, p_new, p_old, g_new, g_old)
+        let updated = Self::updated_error(error, p_new, p_old, g_new, g_old);
+        (updated.matrix().clone(), updated.dcovar())
     }
 
     /// Return the number of rows in the internal inverse Hessian.
@@ -465,13 +473,13 @@ impl VariableMetricBuilder {
         clippy::manual_midpoint,
         reason = "keeps the operation order of the ROOT reference"
     )]
-    fn dfp_update(
+    fn updated_error(
         error: &MinimumError,
         p_new: &MinimumParameters,
         p_old: &MinimumParameters,
         g_new: &FunctionGradient,
         g_old: &FunctionGradient,
-    ) -> (DMatrix<f64>, f64) {
+    ) -> MinimumError {
         let v = error.matrix();
 
         let dx = p_new.vec() - p_old.vec();
@@ -491,7 +499,7 @@ impl VariableMetricBuilder {
         // negative-curvature update is important for difficult trajectories
         // such as Hahn1, where dropping it changes the quasi-Newton path.
         if delgam == 0.0 || gvg <= 0.0 {
-            return (v.clone(), error.dcovar());
+            return error.clone();
         }
 
         // Rank-2 update matrix: outer(dx, dx)/delgam - outer(vg, vg)/gvg
@@ -517,7 +525,7 @@ impl VariableMetricBuilder {
             error.dcovar()
         };
 
-        (v_new, dcovar)
+        MinimumError::new(v_new, dcovar)
     }
 }
 

@@ -5,12 +5,17 @@ use nalgebra::DMatrix;
 use crate::fcn::FCN;
 use crate::minimum::error::MinimumError;
 use crate::minimum::state::MinimumState;
-use crate::precision::MnMachinePrecision;
+use crate::posdef::{force_pos_def, has_no_minimum_along_an_axis};
+use crate::user_covariance::{packed_index, packed_len};
 use crate::user_transformation::MnUserTransformation;
 
 use super::calculator::HesseResult;
 
 /// Follow ROOT MnHesse.cxx:100-168 without evaluating the function.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the packed length is checked, and every other index is below `n`"
+)]
 pub(super) fn calculate(
     fcn: &dyn FCN,
     state: &MinimumState,
@@ -23,7 +28,7 @@ pub(super) fn calculate(
 
     // An empty or malformed Hessian follows ROOT's failed-Hessian return.
     if supplied.is_empty()
-        || supplied.len() != n_ext * (n_ext + 1) / 2
+        || supplied.len() != packed_len(n_ext)
         || !supplied.iter().all(|entry| entry.is_finite())
     {
         return hesse_failed(state);
@@ -42,8 +47,7 @@ pub(super) fn calculate(
         for j in i..n {
             let ext_j = trafo.ext_of_int(j);
             let jac_j = trafo.dint2ext(ext_j, state.parameters().vec()[j]);
-            let (row, col) = (ext_i.min(ext_j), ext_i.max(ext_j));
-            let jacobian_term = jac_i * supplied[col * (col + 1) / 2 + row] * jac_j;
+            let jacobian_term = jac_i * supplied[packed_index(ext_i, ext_j)] * jac_j;
             let value = if i == j {
                 let gradient = if let Some(external) = external_gradient {
                     external[ext_i]
@@ -92,7 +96,8 @@ pub(super) fn calculate(
     gradient.set_g2(g2.clone());
     gradient.reset_steps(n);
     gradient.set_valid(true);
-    let (positive, made_pos_def) = make_pos_def(hessian, trafo.precision());
+    let shifted = has_no_minimum_along_an_axis(&hessian);
+    let (positive, made_pos_def) = force_pos_def(hessian, trafo.precision());
 
     // ROOT MnHesse.cxx:138-148 keeps the old EDM if inversion fails.
     // The 2 x 2 inverse of nalgebra gives -0.0 for a zero off-diagonal entry.
@@ -117,7 +122,7 @@ pub(super) fn calculate(
 
     // ROOT MnHesse.cxx:151-168 estimates EDM for either successful matrix status.
     let mut error = MinimumError::new(covariance, if made_pos_def { 1.0 } else { 0.0 });
-    error.set_made_pos_def(made_pos_def);
+    error.set_made_pos_def(made_pos_def || shifted);
     let grad = gradient.grad();
     let edm = 0.5 * grad.dot(&(error.matrix() * grad));
     HesseResult {
@@ -130,7 +135,7 @@ pub(super) fn calculate(
         ),
         hesse_failed: false,
         invert_failed: false,
-        made_pos_def,
+        made_pos_def: made_pos_def || shifted,
     }
 }
 
@@ -175,7 +180,7 @@ pub(super) fn hesse_failed(state: &MinimumState) -> HesseResult {
     clippy::cast_possible_truncation,
     reason = "the rounded binary exponent fits in i32"
 )]
-fn invert(matrix: DMatrix<f64>) -> Option<DMatrix<f64>> {
+pub(super) fn invert(matrix: DMatrix<f64>) -> Option<DMatrix<f64>> {
     let n = matrix.nrows() as f64;
     let largest = matrix
         .iter()
@@ -188,8 +193,9 @@ fn invert(matrix: DMatrix<f64>) -> Option<DMatrix<f64>> {
         .fold(f64::INFINITY, f64::min);
     // A zero matrix or one without rows gives NaN or infinity here, and both comparisons are then false.
     let needs_scaling = n * largest.log10() > 290.0 || n * smallest_diagonal.log10() < -290.0;
+    let is_finite = |inverse: &DMatrix<f64>| inverse.iter().all(|entry| entry.is_finite());
     if !needs_scaling {
-        return matrix.try_inverse();
+        return matrix.try_inverse().filter(is_finite);
     }
 
     // The limit of 1000 keeps both 2^k and 2^-k finite for any entry of `f64`.
@@ -200,55 +206,9 @@ fn invert(matrix: DMatrix<f64>) -> Option<DMatrix<f64>> {
     (&matrix / scale)
         .try_inverse()
         .map(|inverse| inverse / scale)
-        .filter(|inverse| inverse.iter().all(|entry| entry.is_finite()))
+        .filter(is_finite)
         .or_else(|| matrix.try_inverse())
-        .filter(|inverse| inverse.iter().all(|entry| entry.is_finite()))
-}
-
-/// Apply ROOT MnPosDef.cxx:35-102 to the supplied Hessian.
-fn make_pos_def(mut matrix: DMatrix<f64>, precision: &MnMachinePrecision) -> (DMatrix<f64>, bool) {
-    let n = matrix.nrows();
-    if n == 0 {
-        return (matrix, false);
-    }
-    if n == 1 {
-        if matrix[(0, 0)] < precision.eps() {
-            matrix[(0, 0)] = 1.0;
-            return (matrix, true);
-        }
-        if matrix[(0, 0)] > precision.eps() {
-            return (matrix, false);
-        }
-    }
-
-    let epspdf = precision.eps2().max(1e-12);
-    let minimum_diagonal = matrix.diagonal().min();
-    let shift = if minimum_diagonal <= 0.0 {
-        0.5 + epspdf - minimum_diagonal
-    } else {
-        0.0
-    };
-    for i in 0..n {
-        matrix[(i, i)] += shift;
-        if matrix[(i, i)] < 0.0 {
-            matrix[(i, i)] = 1.0;
-        }
-    }
-    let scale = matrix.diagonal().map(|value| 1.0 / value.sqrt());
-    let normalized = DMatrix::from_fn(n, n, |i, j| matrix[(i, j)] * scale[i] * scale[j]);
-    let eigenvalues = normalized.symmetric_eigen().eigenvalues;
-    let pmin = eigenvalues.min();
-    let pmax = eigenvalues.max().abs().max(1.0);
-    if pmin > epspdf * pmax {
-        // ROOT preserves the normal status when the initial diagonal shift suffices.
-        return (matrix, false);
-    }
-
-    let addition = 0.001 * pmax - pmin;
-    for i in 0..n {
-        matrix[(i, i)] *= 1.0 + addition;
-    }
-    (matrix, true)
+        .filter(is_finite)
 }
 
 #[cfg(test)]

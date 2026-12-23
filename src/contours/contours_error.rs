@@ -21,13 +21,13 @@ pub struct ContoursError {
     pub par_x: usize,
     /// External index of y parameter.
     pub par_y: usize,
-    /// Contour points as (x, y) pairs in external space.
+    /// Contour points as (x, y) pairs in external space, in order around the contour.
     pub points: Vec<(f64, f64)>,
     /// MINOS errors for the x parameter.
     pub x_minos: MinosError,
     /// MINOS errors for the y parameter.
     pub y_minos: MinosError,
-    /// Profile MIGRAD runs used to place added contour points (zero for four cardinals only).
+    /// Objective calls used by the MINOS errors and all refits.
     pub nfcn: usize,
 }
 
@@ -44,7 +44,7 @@ impl ContoursError {
         self.par_y
     }
 
-    /// Return profile MIGRAD runs used while building added contour points.
+    /// Return the number of objective evaluations.
     #[must_use]
     pub fn nfcn(&self) -> usize {
         self.nfcn

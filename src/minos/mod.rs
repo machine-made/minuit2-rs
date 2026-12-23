@@ -6,16 +6,21 @@
 pub mod cross;
 pub mod function_cross;
 pub mod minos_error;
+pub(crate) mod search;
 
 pub use cross::MnCross;
 pub use minos_error::MinosError;
 
 use crate::application::default_max_fcn;
+use crate::error::{ParameterError, check_free};
 use crate::fcn::FCN;
 use crate::minimum::FunctionMinimum;
 use crate::strategy::MnStrategy;
 
 /// Compute MINOS asymmetric errors.
+///
+/// The minimum must be valid. For an invalid fit every result is invalid, without a call of the
+/// objective: the errors are relative to a minimum that the fit did not reach.
 /// # Examples
 ///
 /// ```
@@ -134,6 +139,28 @@ impl<'a> MnMinos<'a> {
         MinosError::new(par, min_val, hesse_err, lo, up)
     }
 
+    /// Asymmetric error of one parameter, or the reason why there is none to compute.
+    ///
+    /// The search itself can still fail. [`MinosError::is_valid`] tells.
+    /// # Examples
+    ///
+    /// ```
+    /// use minuit2::{MnMigrad, MnMinos};
+    /// let f = |p: &[f64]| p[0] * p[0];
+    /// let minimum = MnMigrad::new().add("x", 1.0, 0.1).minimize(&f);
+    /// let minos = MnMinos::new(&f, &minimum);
+    /// assert!(minos.try_minos_error(0)?.is_valid());
+    /// assert!(minos.try_minos_error(1).is_err());
+    /// # Ok::<(), minuit2::ParameterError>(())
+    /// ```
+    ///
+    /// # Errors
+    /// Returns an error if the parameter does not exist or is fixed.
+    pub fn try_minos_error(&self, par: usize) -> Result<MinosError, ParameterError> {
+        check_free(self.minimum, par)?;
+        Ok(self.minos_error(par))
+    }
+
     /// Lower crossing only.
     /// # Examples
     ///
@@ -222,59 +249,40 @@ impl<'a> MnMinos<'a> {
     #[must_use]
     pub fn find_cross_value(&self, dir: i32, par: usize, maxcalls: usize, toler: f64) -> MnCross {
         let direction = if dir < 0 { -1.0 } else { 1.0 };
-        let nvar = self.minimum.n_variable_params();
-        let default_calls = default_cross_calls(nvar);
         let maxcalls = if maxcalls == 0 {
-            default_calls
+            default_cross_calls(self.minimum.n_variable_params())
         } else {
             maxcalls
         };
-
-        let user_state = self.minimum.user_state();
-        let p = user_state.parameter(par);
-        let err = p.error();
-        let val = p.value();
-        let pdir = direction * err;
-        let pmid = val + pdir;
-        function_cross::find_crossing(
-            self.fcn,
-            self.minimum,
-            par,
-            pmid,
-            pdir,
-            toler,
-            maxcalls,
-            &self.strategy,
-        )
+        self.search(par, direction, maxcalls, toler)
     }
 
     fn find_crossing(&self, par: usize, direction: f64) -> MnCross {
-        let nvar = self.minimum.n_variable_params();
-        let maxcalls = self.max_calls.unwrap_or_else(|| default_cross_calls(nvar));
+        let maxcalls = self
+            .max_calls
+            .unwrap_or_else(|| default_cross_calls(self.minimum.n_variable_params()));
+        self.search(par, direction, maxcalls, self.tolerance)
+    }
 
+    fn search(&self, par: usize, direction: f64, maxcalls: usize, tolerance: f64) -> MnCross {
         let user_state = self.minimum.user_state();
         let p = user_state.parameter(par);
-        let err = p.error();
-        let val = p.value();
 
-        // Check if parameter is fixed
-        if p.is_fixed() || p.is_const() {
+        // ROOT MnMinos.cxx asserts a valid minimum and a free parameter. A release build of ROOT
+        // skips the assertions; Minuit2Minimizer::GetMinosError then refuses the minimum instead.
+        if !self.minimum.is_valid() || p.is_fixed() || p.is_const() {
             return MnCross::invalid(0);
         }
 
-        // The scan direction: parameter error scaled by direction
-        let pdir = direction * err;
-
-        // Starting point: current value + step in direction
-        let pmid = val + pdir;
-
+        // The search starts one parabolic error away from the minimum.
+        let step = direction * p.error();
         function_cross::find_crossing(
             self.fcn,
             self.minimum,
             par,
-            pmid,
-            pdir,
-            self.tolerance,
+            p.value() + step,
+            step,
+            tolerance,
             maxcalls,
             &self.strategy,
         )
@@ -282,5 +290,7 @@ impl<'a> MnMinos<'a> {
 }
 
 fn default_cross_calls(nvar: usize) -> usize {
-    2 * (nvar + 1) * default_max_fcn(nvar)
+    default_max_fcn(nvar)
+        .saturating_mul(nvar.saturating_add(1))
+        .saturating_mul(2)
 }

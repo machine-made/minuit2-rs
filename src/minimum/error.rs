@@ -136,10 +136,18 @@ impl MinimumError {
         self.valid
     }
 
+    /// Whether the matrix is a complete one: computed without a failure or a correction, and with a
+    /// change estimate ([`dcovar`](Self::dcovar)) below 0.1, as in ROOT.
+    ///
     /// An error matrix that stopped at the call limit is never accurate.
     #[must_use]
     pub fn is_accurate(&self) -> bool {
-        self.status == ErrorMatrixStatus::Accurate && !self.reached_call_limit
+        // ROOT MinimumError.h:83. A failure has its own status there, here it clears `valid`.
+        // A forced matrix has its own status too, here the flag `made_pos_def`.
+        self.status == ErrorMatrixStatus::Accurate
+            && self.valid
+            && !self.made_pos_def
+            && self.dcovar < 0.1
     }
 
     /// Return whether no positive definite correction was made; this does not check eigenvalues.
@@ -265,5 +273,21 @@ mod tests {
         assert!(!error.is_made_pos_def());
         assert!(!error.has_reached_call_limit());
         assert_eq!(error.matrix().nrows(), 3);
+    }
+
+    /// ROOT's limit of 0.1 itself is not accurate.
+    #[test]
+    fn a_matrix_that_still_changes_is_not_accurate() {
+        for (dcovar, accurate) in [(0.0, true), (0.1_f64.next_down(), true), (0.1, false)] {
+            let error = MinimumError::new(DMatrix::identity(2, 2), dcovar);
+            assert_eq!(error.is_accurate(), accurate, "{dcovar}");
+        }
+    }
+
+    #[test]
+    fn a_failed_inversion_is_not_accurate() {
+        let mut error = MinimumError::new(DMatrix::identity(2, 2), 0.0);
+        error.set_invert_failed(true);
+        assert!(!error.is_accurate());
     }
 }

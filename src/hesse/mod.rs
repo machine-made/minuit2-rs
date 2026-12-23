@@ -220,29 +220,21 @@ fn build_user_state_with_covariance(
         }
     }
 
-    // Parameter errors use ROOT's nonlinear transform of the internal error,
-    // as in MnUserParameterState(MinimumState, ...): Int2extError takes
-    // sqrt(2 * up * InvHessian(i, i)) in internal units. The covariance above
-    // stays the linear Jacobian transform, also as in ROOT. Taking
-    // sqrt(cov(i, i)) here would report the linearised error instead.
+    // ROOT maps the internal error through the limit transform, as Migrad does.
+    // The covariance uses only its slope, which vanishes at a limit.
     for i in 0..n {
         let ext_i = trafo.ext_of_int(i);
-        let sigma_int = (2.0 * up * internal_cov[(i, i)]).sqrt();
-        let err = trafo.int2ext_error(ext_i, internal_params[i], sigma_int);
+        let internal_error = (2.0 * up * internal_cov[(i, i)]).sqrt();
+        let err = trafo.int2ext_error(ext_i, internal_params[i], internal_error);
         user_state.set_error(ext_i, err);
     }
 
     // Set covariance
     user_state.set_covariance(ext_cov.clone());
+    user_state.set_valid(user_state.is_valid() && user_state.has_finite_errors());
 
     // Compute and set global correlation coefficients
-    let mut cov_mat = nalgebra::DMatrix::zeros(n, n);
-    for i in 0..n {
-        for j in 0..n {
-            cov_mat[(i, j)] = ext_cov.get(i, j);
-        }
-    }
-    let (gcc, _) = global_correlation_coefficients(&cov_mat);
+    let (gcc, _) = global_correlation_coefficients(&ext_cov.to_matrix());
     user_state.set_global_cc(gcc);
 
     user_state

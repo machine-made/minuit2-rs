@@ -6,113 +6,87 @@
 use crate::precision::MnMachinePrecision;
 use nalgebra::DMatrix;
 
-/// Force `mat` to be positive-definite by shifting eigenvalues if needed.
+/// Force `mat` to be positive-definite by raising its diagonal if needed.
 ///
-/// Returns `(corrected_matrix, was_modified)`. The correction adds a small
-/// amount to the diagonal until all eigenvalues are safely positive.
+/// Returns `(corrected_matrix, was_modified)`. The correction follows ROOT's
+/// `MnPosDef`: a shift when a diagonal entry is not positive, then a scaling of
+/// the diagonal when the normalized matrix still has an eigenvalue near zero.
 ///
 /// # Panics
 /// Panics if the matrix is not square.
-#[expect(
-    clippy::many_single_char_names,
-    reason = "the names follow the matrix notation of the reference"
-)]
 #[must_use]
 pub fn make_pos_def(mat: &DMatrix<f64>, prec: &MnMachinePrecision) -> (DMatrix<f64>, bool) {
-    let n = mat.nrows();
-    assert_eq!(n, mat.ncols(), "matrix must be square");
+    assert_eq!(mat.nrows(), mat.ncols(), "matrix must be square");
+    let (corrected, _made_pos_def) = force_pos_def(mat.clone(), prec);
+    let was_modified = corrected != *mat;
+    (corrected, was_modified)
+}
 
+/// Apply ROOT `MnPosDef` (MnPosDef.cxx:28-102) to a square matrix.
+///
+/// The flag tells whether ROOT marks the matrix as made positive definite. It
+/// stays false when a shift of the diagonal is enough, although the matrix changed.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every index is below `n`, the dimension of the matrix"
+)]
+pub(crate) fn force_pos_def(
+    mut matrix: DMatrix<f64>,
+    precision: &MnMachinePrecision,
+) -> (DMatrix<f64>, bool) {
+    let n = matrix.nrows();
     if n == 0 {
-        return (mat.clone(), false);
+        return (matrix, false);
     }
-
-    let epspdf = prec.eps2().max(1.0e-6);
-
-    // Check diagonal elements first
-    let mut dgmin = mat[(0, 0)];
-    for i in 1..n {
-        if mat[(i, i)] < dgmin {
-            dgmin = mat[(i, i)];
+    if n == 1 {
+        if matrix[(0, 0)] < precision.eps() {
+            matrix[(0, 0)] = 1.0;
+            return (matrix, true);
+        }
+        if matrix[(0, 0)] > precision.eps() {
+            return (matrix, false);
         }
     }
 
-    let mut err = mat.clone();
-    let mut modified = false;
-
-    // If minimum diagonal ≤ 0, shift all diagonals
-    if dgmin <= 0.0 {
-        let dg = 0.5 + epspdf - dgmin;
-        for i in 0..n {
-            err[(i, i)] += dg;
-        }
-        modified = true;
-    }
-
-    // Normalize: build correlation-like matrix p
-    // s(i) = 1/sqrt(err(i,i))
-    let mut s = vec![0.0; n];
+    // A larger limit would also change the matrix of a strongly correlated fit,
+    // and its errors would come out far too small.
+    let epspdf = precision.eps2().max(1e-12);
+    let minimum_diagonal = matrix.diagonal().min();
+    let shift = if minimum_diagonal <= 0.0 {
+        0.5 + epspdf - minimum_diagonal
+    } else {
+        0.0
+    };
     for i in 0..n {
-        if err[(i, i)] > 0.0 {
-            s[i] = 1.0 / err[(i, i)].sqrt();
-        } else {
-            s[i] = 1.0;
+        matrix[(i, i)] += shift;
+        if matrix[(i, i)] < 0.0 {
+            matrix[(i, i)] = 1.0;
         }
     }
-
-    let mut p = DMatrix::zeros(n, n);
-    for i in 0..n {
-        for j in 0..n {
-            p[(i, j)] = err[(i, j)] * s[i] * s[j];
-        }
-    }
-
-    // Eigendecomposition of the normalized matrix
-    let eigen = p.symmetric_eigen();
-    let eigenvalues = &eigen.eigenvalues;
-
-    let mut pmin = eigenvalues[0];
-    let mut pmax = eigenvalues[0].abs();
-    for i in 1..n {
-        if eigenvalues[i] < pmin {
-            pmin = eigenvalues[i];
-        }
-        if eigenvalues[i].abs() > pmax {
-            pmax = eigenvalues[i].abs();
-        }
-    }
-    pmax = pmax.max(1.0);
-
-    // If already positive-definite enough after any diagonal shift, return
+    let scale = matrix.diagonal().map(|value| 1.0 / value.sqrt());
+    let normalized = DMatrix::from_fn(n, n, |i, j| matrix[(i, j)] * scale[i] * scale[j]);
+    let eigenvalues = normalized.symmetric_eigen().eigenvalues;
+    let pmin = eigenvalues.min();
+    let pmax = eigenvalues.max().abs().max(1.0);
     if pmin > epspdf * pmax {
-        if modified {
-            // Diagonal shift was applied — return the shifted matrix
-            return (err, true);
-        }
-        return (mat.clone(), false);
+        // ROOT preserves the normal status when the initial diagonal shift suffices.
+        return (matrix, false);
     }
 
-    // Shift: add padd to diagonal of eigenvalue matrix
-    let padd = 0.001 * pmax - pmin;
-
-    // Reconstruct: p_corrected = Q * diag(eigenvalues + padd) * Q^T
-    // Then un-normalize back to err scale
-    let q = &eigen.eigenvectors;
-    let mut d = DMatrix::zeros(n, n);
+    let addition = 0.001 * pmax - pmin;
     for i in 0..n {
-        d[(i, i)] = eigenvalues[i] + padd;
+        matrix[(i, i)] *= 1.0 + addition;
     }
+    (matrix, true)
+}
 
-    let p_corrected = q * d * q.transpose();
-
-    // Un-normalize: err(i,j) = p(i,j) / (s(i) * s(j))
-    let mut result = DMatrix::zeros(n, n);
-    for i in 0..n {
-        for j in 0..n {
-            result[(i, j)] = p_corrected[(i, j)] / (s[i] * s[j]);
-        }
-    }
-
-    (result, true)
+/// Whether a Hessian has a diagonal entry that is zero or negative.
+///
+/// The point is no minimum then, and [`force_pos_def`] shifts the diagonal. ROOT still reports the
+/// covariance as accurate when the shift is enough, although the shift made up the errors. HESSE
+/// uses this check to report a forced covariance. The numbers stay as in ROOT.
+pub(crate) fn has_no_minimum_along_an_axis(hessian: &DMatrix<f64>) -> bool {
+    hessian.diagonal().iter().any(|&entry| entry <= 0.0)
 }
 
 #[cfg(test)]
@@ -164,5 +138,105 @@ mod tests {
         for ev in eigen.eigenvalues.iter() {
             assert!(*ev > 0.0, "eigenvalue {ev} should be positive");
         }
+    }
+
+    /// Lower triangles, status and values from ROOT 6.36.08 `MnPosDef`.
+    #[test]
+    #[expect(
+        clippy::unreadable_literal,
+        clippy::excessive_precision,
+        reason = "values as ROOT prints them"
+    )]
+    fn corrections_match_root() {
+        let half = 0.50000005960464478;
+        for (input, expected, made) in [
+            ([-1.0, 0.5, 1.0], [half, 0.5, 2.5000000596046448], false),
+            ([1.0, 0.0, 0.0], [1.5000000596046448, 0.0, half], false),
+            (
+                [1.0, 1.2, 1.0],
+                [1.2021999999999999, 1.2, 1.2021999999999999],
+                true,
+            ),
+            (
+                [1.0, 2.0, -3.0],
+                [6.0104996818503036, 2.0, 0.66783336874952881],
+                true,
+            ),
+            (
+                [4.0, 1e-3, 1e-9],
+                [63.312798756570956, 1e-3, 1.5828199689142739e-08],
+                true,
+            ),
+            // The smallest eigenvalue is 1e-7 and 1.5e-7. The limit is 1.2e-7: it grows with the
+            // largest eigenvalue, which is 2 here.
+            (
+                [1.0, 0.99999990000000005, 1.0],
+                [1.0019998999000002, 0.99999990000000005, 1.0019998999000002],
+                true,
+            ),
+            (
+                [1.0, 0.99999985000000002, 1.0],
+                [1.0, 0.99999985000000002, 1.0],
+                false,
+            ),
+        ] {
+            let [a, b, d] = input;
+            let matrix = DMatrix::from_row_slice(2, 2, &[a, b, b, d]);
+            let (got, flag) = force_pos_def(matrix, &MnMachinePrecision::new());
+            assert_eq!(flag, made, "{input:?}");
+            // Both programs do about ten operations on 64-bit numbers, each good to 1.1e-16.
+            for (value, root) in [got[(0, 0)], got[(1, 0)], got[(1, 1)]]
+                .into_iter()
+                .zip(expected)
+            {
+                assert!(
+                    (value - root).abs() <= 1e-14 * root.abs(),
+                    "{input:?}: {value} against ROOT {root}"
+                );
+            }
+        }
+    }
+
+    /// Values and status from ROOT 6.36.08 `MnPosDef`, on each side of the machine precision.
+    #[test]
+    fn one_parameter_is_set_to_one_like_root() {
+        let eps = MnMachinePrecision::new().eps();
+        for (input, expected, made) in [
+            (-2.0, 1.0, true),
+            (0.0, 1.0, true),
+            (eps.next_down(), 1.0, true),
+            (eps, eps, false),
+            (eps.next_up(), eps.next_up(), false),
+            (3.0, 3.0, false),
+            (1e300, 1e300, false),
+            (f64::INFINITY, f64::INFINITY, false),
+        ] {
+            let matrix = DMatrix::from_element(1, 1, input);
+            let (got, flag) = force_pos_def(matrix, &MnMachinePrecision::new());
+            assert_eq!(got[(0, 0)], expected, "{input:e}");
+            assert_eq!(flag, made, "{input:e}");
+        }
+    }
+
+    /// Next to an entry of -1e17 the shift rounds to 1e17, so the entry becomes zero.
+    ///
+    /// The result is not a number, as in ROOT, so the fit is invalid. A made-up value would pass
+    /// for a covariance.
+    #[test]
+    fn an_entry_that_the_shift_cancels_is_not_a_number_like_root() {
+        let matrix = DMatrix::from_row_slice(2, 2, &[-1e17, 3.0, 3.0, 2.0]);
+        let (got, made) = force_pos_def(matrix, &MnMachinePrecision::new());
+        assert!(got[(0, 0)].is_nan() && got[(1, 1)].is_nan(), "{got}");
+        assert!(made);
+    }
+
+    /// A correlation of 0.9999997 is far from singular in double precision.
+    #[test]
+    fn a_strong_correlation_is_left_alone() {
+        let d = 5e-7;
+        let matrix = DMatrix::from_row_slice(2, 2, &[2.0, 2.0 * d - 2.0, 2.0 * d - 2.0, 2.0]);
+        let (got, made) = force_pos_def(matrix.clone(), &MnMachinePrecision::new());
+        assert!(!made);
+        assert_eq!(got, matrix);
     }
 }

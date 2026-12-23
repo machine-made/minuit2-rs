@@ -27,6 +27,10 @@ committing rounding-only churn, regenerate these files only alongside a genuine
 reference update (a tag/commit bump or an intended behavior change). Regenerate
 with `scripts/run_full_verification.sh v6-36-08` (see Reproduce below).
 
+Refresh `raw/ref` and `raw/ref_native` together, with the same runner source, and then run
+`python3 -I scripts/parity_ulp.py --write-spread`. The runner now writes a `contour` field that
+the stored files do not have, so the spread tool stops if only one folder is new.
+
 ## What is implemented
 
 - ROOT C++ reference runner: `tools/ref_runner_cpp/main.cpp`
@@ -48,6 +52,7 @@ scripts/run_full_verification.sh v6-36-08
 # Or run components manually:
 scripts/build_root_reference_runner.sh v6-36-08
 python3 scripts/compare_ref_vs_rust.py
+python3 scripts/compare_ref_vs_rust.py --workloads verification/workloads/root_contours.json --report-dir "$PWD/target/verification/contours"
 python3 scripts/generate_traceability_matrix.py
 python3 scripts/check_traceability_gate.py --mode non-regression
 python3 scripts/generate_reference_coverage.py --root-tag v6-36-08
@@ -100,7 +105,7 @@ Traceability status snapshot:
 - unresolved: 0
 
 Claim snapshot:
-- numerical parity on covered workloads: **YES**
+- numerical parity on covered workloads, without contour points: **YES**
 - executed-surface mapping completeness (P0/P1): **NO**
 - full 1:1 functional coverage claim: **NO**
 - full 100% verifiable coverage claim: **NO**

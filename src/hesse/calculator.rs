@@ -10,14 +10,15 @@
 use nalgebra::{DMatrix, DVector};
 
 use crate::gradient::{InitialGradientCalculator, Numerical2PGradientCalculator};
-use crate::minimum::error::{ErrorMatrixStatus, MinimumError};
+use crate::minimum::error::MinimumError;
 use crate::minimum::gradient::FunctionGradient;
 use crate::minimum::state::MinimumState;
 use crate::mn_fcn::MnFcn;
-use crate::posdef::make_pos_def;
+use crate::posdef::{force_pos_def, has_no_minimum_along_an_axis};
 use crate::strategy::MnStrategy;
 use crate::user_transformation::MnUserTransformation;
 
+use super::analytical::invert;
 use super::gradient::HessianGradientCalculator;
 
 /// Result of a Hesse calculation.
@@ -99,6 +100,10 @@ fn call_limit_result(
     clippy::too_many_lines,
     reason = "keeps the Hessian passes together in reference order"
 )]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every index is below `n`, the dimension of each vector and matrix here"
+)]
 pub fn calculate(
     fcn: &MnFcn,
     state: &MinimumState,
@@ -106,7 +111,8 @@ pub fn calculate(
     strategy: &MnStrategy,
     maxcalls: usize,
 ) -> HesseResult {
-    if !state.is_valid() {
+    // A user gradient without every free parameter leaves nothing to estimate the EDM from.
+    if !state.is_valid() || !state.gradient().is_valid() {
         return super::analytical::hesse_failed(state);
     }
 
@@ -149,12 +155,11 @@ pub fn calculate(
     let mut hessian_g2 = DVector::zeros(n);
     let mut hessian_gstep = DVector::zeros(n);
     let mut yy = DVector::zeros(n);
-    let hesse_failed = false;
 
     for i in 0..n {
         let ext_idx = trafo.ext_of_int(i);
         let xi = x[i];
-        let p = &trafo.parameters()[ext_idx];
+        let p = trafo.parameter(ext_idx);
         let has_limits = p.has_limits() || p.has_lower_limit() || p.has_upper_limit();
 
         let dmin = 8.0 * eps2 * (xi.abs() + eps2);
@@ -272,7 +277,7 @@ pub fn calculate(
 
     // Off-diagonal: H(i,j) = (f(x+di*ei+dj*ej) + f0 - f(x+di*ei) - f(x+dj*ej)) / (di*dj)
     for i in 0..n {
-        for j in (i + 1)..n {
+        for j in i.saturating_add(1)..n {
             let di = hessian_gstep[i];
             let dj = hessian_gstep[j];
 
@@ -288,26 +293,22 @@ pub fn calculate(
     }
 
     // --- Step 4: Make positive-definite ---
-    let (hessian_pd, was_modified) = make_pos_def(&hessian, trafo.precision());
+    let shifted = has_no_minimum_along_an_axis(&hessian);
+    let (hessian_pd, made_pos_def) = force_pos_def(hessian, trafo.precision());
 
     // --- Step 5: Invert Hessian → covariance ---
-    let (error, invert_failed) = if let Some(cov) = hessian_pd.clone().try_inverse() {
-        let mut err = MinimumError::new(cov, 0.0);
-        if was_modified {
-            err.set_made_pos_def(true);
-        }
-        if hesse_failed {
-            err.set_hesse_failed(true);
-        }
-        if !hesse_failed && !was_modified {
-            err.set_status(ErrorMatrixStatus::Accurate);
-        }
+    let (error, invert_failed) = if let Some(cov) = invert(hessian_pd.clone()) {
+        // ROOT gives a matrix that was made positive definite the change estimate 1
+        // (MinimumError.h, MnHesse.cxx:403-407).
+        let mut err = MinimumError::new(cov, if made_pos_def { 1.0 } else { 0.0 });
+        err.set_made_pos_def(made_pos_def || shifted);
         (err, false)
     } else {
         // Inversion failed — return diagonal of 1/H_ii
         let mut diag = DMatrix::zeros(n, n);
         for i in 0..n {
-            if hessian_pd[(i, i)].abs() > eps2 {
+            // An entry that is not a number also gives 1.
+            if hessian_pd[(i, i)] > eps2 {
                 diag[(i, i)] = 1.0 / hessian_pd[(i, i)];
             } else {
                 diag[(i, i)] = 1.0;
@@ -336,8 +337,8 @@ pub fn calculate(
 
     HesseResult {
         state: new_state,
-        hesse_failed,
+        hesse_failed: false,
         invert_failed,
-        made_pos_def: was_modified,
+        made_pos_def: made_pos_def || shifted,
     }
 }

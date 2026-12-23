@@ -53,6 +53,10 @@ impl InitialGradientCalculator {
         clippy::manual_midpoint,
         reason = "keeps the operation order of the ROOT reference"
     )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states the lengths that prevent a panic"
+    )]
     pub fn compute(
         &self,
         fcn: &MnFcn,
@@ -70,8 +74,8 @@ impl InitialGradientCalculator {
         for i in 0..n {
             let ext_idx = trafo.ext_of_int(i);
             let var = params.vec()[i]; // internal value
-            let werr = trafo.parameters()[ext_idx].error();
-            let p = &trafo.parameters()[ext_idx];
+            let werr = trafo.parameter(ext_idx).error();
+            let p = trafo.parameter(ext_idx);
 
             // Convert internal → external, add werr, convert back
             let sav = trafo.int2ext(ext_idx, var);
@@ -104,7 +108,7 @@ impl InitialGradientCalculator {
             let mut gstepi = (gsmin).max(0.1 * dirin);
 
             // For limited parameters, cap step at 0.5
-            if p.has_limits() && gstepi > 0.5 {
+            if (p.has_lower_limit() || p.has_upper_limit()) && gstepi > 0.5 {
                 gstepi = 0.5;
             }
 

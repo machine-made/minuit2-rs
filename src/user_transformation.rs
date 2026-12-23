@@ -6,10 +6,12 @@
 //!
 //! Owns parameter transforms and internal/external index mappings.
 
+use std::borrow::Cow;
+
 use crate::parameter::MinuitParameter;
 use crate::precision::MnMachinePrecision;
 use crate::transform::{ParameterTransform, SinTransform, SqrtLowTransform, SqrtUpTransform};
-use crate::user_covariance::MnUserCovariance;
+use crate::user_covariance::{MnUserCovariance, packed_len};
 use nalgebra::DMatrix;
 
 /// Coordinate mappings for free, bounded, fixed, and constant parameters.
@@ -25,36 +27,45 @@ use nalgebra::DMatrix;
 pub struct MnUserTransformation {
     precision: MnMachinePrecision,
     parameters: Vec<MinuitParameter>,
+    index: ParameterIndex,
+    /// The caller of `parameter_mut` can fix or release a parameter, so `index` can be out of date.
+    index_is_stale: bool,
+}
+
+/// The place of each parameter in the external and the internal order.
+#[derive(Debug, Clone)]
+struct ParameterIndex {
     /// Maps internal index → external index.
-    int_of_ext: Vec<usize>,
+    external: Vec<usize>,
     /// For each external param: `Some(internal_index)` if variable, None if fixed.
-    ext_of_int: Vec<Option<usize>>,
-    cache: Vec<f64>,
+    internal: Vec<Option<usize>>,
+}
+
+impl ParameterIndex {
+    fn new(parameters: &[MinuitParameter]) -> Self {
+        let mut external = Vec::new();
+        let mut internal = Vec::with_capacity(parameters.len());
+        for (ext, p) in parameters.iter().enumerate() {
+            if p.is_fixed() {
+                internal.push(None);
+            } else {
+                internal.push(Some(external.len()));
+                external.push(ext);
+            }
+        }
+        Self { external, internal }
+    }
 }
 
 impl MnUserTransformation {
     /// Build coordinate mappings from external parameters, excluding fixed and constant parameters from internal space.
     #[must_use]
     pub fn new(params: Vec<MinuitParameter>) -> Self {
-        let n = params.len();
-        let mut ext_of_int = vec![None; n];
-        let mut int_of_ext = Vec::new();
-
-        for (ext, p) in params.iter().enumerate() {
-            if !p.is_fixed() {
-                ext_of_int[ext] = Some(int_of_ext.len());
-                int_of_ext.push(ext);
-            }
-        }
-
-        let cache = vec![0.0; n];
-
         Self {
             precision: MnMachinePrecision::new(),
+            index: ParameterIndex::new(&params),
+            index_is_stale: false,
             parameters: params,
-            int_of_ext,
-            ext_of_int,
-            cache,
         }
     }
 
@@ -72,7 +83,7 @@ impl MnUserTransformation {
     /// Number of variable (non-fixed) parameters = internal dimension.
     #[must_use]
     pub fn variable_parameters(&self) -> usize {
-        self.int_of_ext.len()
+        self.current_index().external.len()
     }
 
     /// Total number of parameters (including fixed).
@@ -92,16 +103,47 @@ impl MnUserTransformation {
     /// # Panics
     /// Panics if the external parameter index is out of range.
     #[must_use]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states this panic"
+    )]
     pub fn parameter(&self, ext: usize) -> &MinuitParameter {
         &self.parameters[ext]
     }
 
     /// Return mutable access to a parameter by external index.
     ///
+    /// A parameter that is fixed or released here leaves or enters the internal space at once.
+    /// Each later call then rebuilds the index, so prefer [`Self::fix`], [`Self::release`] and the
+    /// setters of this type.
+    ///
     /// # Panics
     /// Panics if the external parameter index is out of range.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states this panic"
+    )]
     pub fn parameter_mut(&mut self, ext: usize) -> &mut MinuitParameter {
+        self.index_is_stale = true;
         &mut self.parameters[ext]
+    }
+
+    /// Return a parameter for a change that does not fix or release it.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation of the callers states this panic"
+    )]
+    fn parameter_to_set(&mut self, ext: usize) -> &mut MinuitParameter {
+        &mut self.parameters[ext]
+    }
+
+    /// Return the index for the present state of the parameters.
+    fn current_index(&self) -> Cow<'_, ParameterIndex> {
+        if self.index_is_stale {
+            Cow::Owned(ParameterIndex::new(&self.parameters))
+        } else {
+            Cow::Borrowed(&self.index)
+        }
     }
 
     /// Return all parameter values in external order.
@@ -128,7 +170,7 @@ impl MnUserTransformation {
     /// Panics if the external parameter index is out of range.
     #[must_use]
     pub fn value(&self, ext: usize) -> f64 {
-        self.parameters[ext].value()
+        self.parameter(ext).value()
     }
 
     /// Return the parameter error in external coordinates.
@@ -137,7 +179,7 @@ impl MnUserTransformation {
     /// Panics if the external parameter index is out of range.
     #[must_use]
     pub fn error(&self, ext: usize) -> f64 {
-        self.parameters[ext].error()
+        self.parameter(ext).error()
     }
 
     /// Find a parameter by name, returning its external index if present.
@@ -157,7 +199,7 @@ impl MnUserTransformation {
     /// # Panics
     /// Panics if the external parameter index is out of range.
     pub fn set_value(&mut self, ext: usize, val: f64) {
-        self.parameters[ext].set_value(val);
+        self.parameter_to_set(ext).set_value(val);
     }
 
     /// Set the parameter error in external coordinates.
@@ -165,7 +207,7 @@ impl MnUserTransformation {
     /// # Panics
     /// Panics if the external parameter index is out of range.
     pub fn set_error(&mut self, ext: usize, err: f64) {
-        self.parameters[ext].set_error(err);
+        self.parameter_to_set(ext).set_error(err);
     }
 
     /// Set both bounds in external coordinates.
@@ -174,7 +216,7 @@ impl MnUserTransformation {
     /// Panics if the external parameter index is out of range.
     /// Panics if the lower bound is not less than the upper bound.
     pub fn set_limits(&mut self, ext: usize, lower: f64, upper: f64) {
-        self.parameters[ext].set_limits(lower, upper);
+        self.parameter_to_set(ext).set_limits(lower, upper);
     }
 
     /// Set the lower bound in external coordinates.
@@ -182,7 +224,7 @@ impl MnUserTransformation {
     /// # Panics
     /// Panics if the external parameter index is out of range.
     pub fn set_lower_limit(&mut self, ext: usize, lower: f64) {
-        self.parameters[ext].set_lower_limit(lower);
+        self.parameter_to_set(ext).set_lower_limit(lower);
     }
 
     /// Set the upper bound in external coordinates.
@@ -190,7 +232,7 @@ impl MnUserTransformation {
     /// # Panics
     /// Panics if the external parameter index is out of range.
     pub fn set_upper_limit(&mut self, ext: usize, upper: f64) {
-        self.parameters[ext].set_upper_limit(upper);
+        self.parameter_to_set(ext).set_upper_limit(upper);
     }
 
     /// Remove both parameter bounds.
@@ -198,7 +240,7 @@ impl MnUserTransformation {
     /// # Panics
     /// Panics if the external parameter index is out of range.
     pub fn remove_limits(&mut self, ext: usize) {
-        self.parameters[ext].remove_limits();
+        self.parameter_to_set(ext).remove_limits();
     }
 
     /// Set the parameter name.
@@ -206,7 +248,7 @@ impl MnUserTransformation {
     /// # Panics
     /// Panics if the external parameter index is out of range.
     pub fn set_name(&mut self, ext: usize, name: impl Into<String>) {
-        self.parameters[ext].set_name(name);
+        self.parameter_to_set(ext).set_name(name);
     }
 
     /// Set the epsilon used to compute numerical transformation steps.
@@ -219,8 +261,12 @@ impl MnUserTransformation {
     /// # Panics
     /// Panics if the external parameter index is out of range.
     #[must_use]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states this panic"
+    )]
     pub fn int_of_ext(&self, ext: usize) -> Option<usize> {
-        self.ext_of_int[ext]
+        self.current_index().internal[ext]
     }
 
     /// Internal index → external index.
@@ -228,8 +274,12 @@ impl MnUserTransformation {
     /// # Panics
     /// Panics if the internal parameter index is out of range.
     #[must_use]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states this panic"
+    )]
     pub fn ext_of_int(&self, int: usize) -> usize {
-        self.int_of_ext[int]
+        self.current_index().external[int]
     }
 
     /// Transform a full internal vector to external values.
@@ -237,18 +287,20 @@ impl MnUserTransformation {
     /// # Panics
     /// Panics if the internal vector is too short for the variable parameters.
     #[must_use]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states this panic"
+    )]
     pub fn transform(&self, internal: &[f64]) -> Vec<f64> {
-        let mut result = Vec::with_capacity(self.parameters.len());
-        for (ext, p) in self.parameters.iter().enumerate() {
-            if p.is_fixed() {
-                result.push(p.value());
-            } else {
-                let int_idx = self.ext_of_int[ext].unwrap();
-                let int_val = internal[int_idx];
-                result.push(self.int2ext(ext, int_val));
-            }
-        }
-        result
+        self.parameters
+            .iter()
+            .zip(&self.current_index().internal)
+            .enumerate()
+            .map(|(ext, (p, int))| match int {
+                Some(int) => self.int2ext(ext, internal[*int]),
+                None => p.value(),
+            })
+            .collect()
     }
 
     /// Transform a single internal value to external.
@@ -257,7 +309,7 @@ impl MnUserTransformation {
     /// Panics if the external parameter index is out of range.
     #[must_use]
     pub fn int2ext(&self, ext: usize, internal: f64) -> f64 {
-        let p = &self.parameters[ext];
+        let p = self.parameter(ext);
         if p.has_limits() {
             SinTransform.int2ext(internal, p.upper_limit(), p.lower_limit())
         } else if p.has_lower_limit() {
@@ -275,7 +327,7 @@ impl MnUserTransformation {
     /// Panics if the external parameter index is out of range.
     #[must_use]
     pub fn ext2int(&self, ext: usize, value: f64) -> f64 {
-        let p = &self.parameters[ext];
+        let p = self.parameter(ext);
         if p.has_limits() {
             SinTransform.ext2int(value, p.upper_limit(), p.lower_limit(), &self.precision)
         } else if p.has_lower_limit() {
@@ -293,7 +345,7 @@ impl MnUserTransformation {
     /// Panics if the external parameter index is out of range.
     #[must_use]
     pub fn dint2ext(&self, ext: usize, internal: f64) -> f64 {
-        let p = &self.parameters[ext];
+        let p = self.parameter(ext);
         if p.has_limits() {
             SinTransform.dint2ext(internal, p.upper_limit(), p.lower_limit())
         } else if p.has_lower_limit() {
@@ -314,7 +366,7 @@ impl MnUserTransformation {
         jacobian_term: f64,
         external_gradient: f64,
     ) -> f64 {
-        let parameter = &self.parameters[ext];
+        let parameter = self.parameter(ext);
         let second_derivative = if parameter.has_limits() {
             -0.5 * (parameter.upper_limit() - parameter.lower_limit()) * internal.sin()
         } else if parameter.has_lower_limit() {
@@ -337,6 +389,15 @@ impl MnUserTransformation {
     /// Panics if the external parameter index is out of range.
     #[must_use]
     pub fn dext2int(&self, ext: usize, internal: f64) -> f64 {
+        let p = self.parameter(ext);
+        if p.has_limits() {
+            return SinTransform::inverse_at_angle(
+                internal,
+                p.upper_limit(),
+                p.lower_limit(),
+                &self.precision,
+            );
+        }
         let d = self.dint2ext(ext, internal);
         if d.abs() > self.precision.eps2() {
             1.0 / d
@@ -353,7 +414,7 @@ impl MnUserTransformation {
     /// Panics if the external parameter index is out of range.
     #[must_use]
     pub fn int2ext_error(&self, ext: usize, internal: f64, err: f64) -> f64 {
-        let p = &self.parameters[ext];
+        let p = self.parameter(ext);
         if !p.has_lower_limit() && !p.has_upper_limit() {
             return err;
         }
@@ -369,6 +430,7 @@ impl MnUserTransformation {
     #[must_use]
     /// # Panics
     /// Panics if the vector length or either matrix dimension differs from the number of variable parameters.
+    #[expect(clippy::indexing_slicing, reason = "the assertions check all lengths")]
     pub fn int2ext_covariance(&self, internal: &[f64], cov: &DMatrix<f64>) -> MnUserCovariance {
         let n = self.variable_parameters();
         assert_eq!(internal.len(), n, "internal vector size mismatch");
@@ -382,7 +444,7 @@ impl MnUserTransformation {
             })
             .collect();
 
-        let mut data = Vec::with_capacity(n * (n + 1) / 2);
+        let mut data = Vec::with_capacity(packed_len(n));
         for i in 0..n {
             for j in 0..=i {
                 data.push(jac[i] * cov[(i, j)] * jac[j]);
@@ -395,6 +457,7 @@ impl MnUserTransformation {
     #[must_use]
     /// # Panics
     /// Panics if the vector length or either matrix dimension differs from the number of variable parameters.
+    #[expect(clippy::indexing_slicing, reason = "the assertions check all lengths")]
     pub fn ext2int_covariance(&self, internal: &[f64], cov: &DMatrix<f64>) -> MnUserCovariance {
         let n = self.variable_parameters();
         assert_eq!(internal.len(), n, "internal vector size mismatch");
@@ -408,7 +471,7 @@ impl MnUserTransformation {
             })
             .collect();
 
-        let mut data = Vec::with_capacity(n * (n + 1) / 2);
+        let mut data = Vec::with_capacity(packed_len(n));
         for i in 0..n {
             for j in 0..=i {
                 data.push(jac_inv[i] * cov[(i, j)] * jac_inv[j]);
@@ -421,16 +484,8 @@ impl MnUserTransformation {
     /// Add a new variable parameter. Returns external index.
     pub fn add(&mut self, param: MinuitParameter) -> usize {
         let ext = self.parameters.len();
-        let is_fixed = param.is_fixed();
         self.parameters.push(param);
-
-        if is_fixed {
-            self.ext_of_int.push(None);
-        } else {
-            self.ext_of_int.push(Some(self.int_of_ext.len()));
-            self.int_of_ext.push(ext);
-        }
-        self.cache.push(0.0);
+        self.rebuild_index();
         ext
     }
 
@@ -439,7 +494,7 @@ impl MnUserTransformation {
     /// # Panics
     /// Panics if the external parameter index is out of range.
     pub fn fix(&mut self, ext: usize) {
-        self.parameters[ext].fix();
+        self.parameter_to_set(ext).fix();
         self.rebuild_index();
     }
 
@@ -448,29 +503,23 @@ impl MnUserTransformation {
     /// # Panics
     /// Panics if the external parameter index is out of range.
     pub fn release(&mut self, ext: usize) {
-        self.parameters[ext].release();
+        self.parameter_to_set(ext).release();
         self.rebuild_index();
     }
 
     fn rebuild_index(&mut self) {
-        self.int_of_ext.clear();
-        for (ext, p) in self.parameters.iter().enumerate() {
-            if p.is_fixed() {
-                self.ext_of_int[ext] = None;
-            } else {
-                self.ext_of_int[ext] = Some(self.int_of_ext.len());
-                self.int_of_ext.push(ext);
-            }
-        }
+        self.index = ParameterIndex::new(&self.parameters);
+        self.index_is_stale = false;
     }
 
     /// Build internal parameter vector from current external values.
     #[must_use]
     pub fn initial_internal_values(&self) -> Vec<f64> {
-        self.int_of_ext
+        self.current_index()
+            .external
             .iter()
             .map(|&ext| {
-                let p = &self.parameters[ext];
+                let p = self.parameter(ext);
                 self.ext2int(ext, p.value())
             })
             .collect()
@@ -479,10 +528,11 @@ impl MnUserTransformation {
     /// Build internal error vector from current external errors.
     #[must_use]
     pub fn initial_internal_errors(&self) -> Vec<f64> {
-        self.int_of_ext
+        self.current_index()
+            .external
             .iter()
             .map(|&ext| {
-                let p = &self.parameters[ext];
+                let p = self.parameter(ext);
                 let int_val = self.ext2int(ext, p.value());
                 let dx = self.dint2ext(ext, int_val);
                 if dx > 0.0 { p.error() / dx } else { p.error() }
@@ -558,6 +608,28 @@ mod tests {
     }
 
     #[test]
+    fn bounded_covariance_is_independent_of_external_units() {
+        for unit in [1.0, 1e-12] {
+            let mut t = MnUserTransformation::new(vec![
+                MinuitParameter::new(0, "fixed", 42.0, 1.0),
+                MinuitParameter::with_limits(1, "x", 2.0 * unit, 0.1 * unit, 0.0, 4.0 * unit),
+                MinuitParameter::new(2, "y", 1.0, 1.0),
+            ]);
+            t.fix(0);
+            let u = t.initial_internal_values();
+            let cov = DMatrix::from_row_slice(2, 2, &[unit * unit, 0.2 * unit, 0.2 * unit, 4.0]);
+            let int = t.ext2int_covariance(&u, &cov);
+            assert!((int.get(0, 0) - 0.25).abs() < 1e-12);
+            assert!((int.get(1, 0) - 0.1).abs() < 1e-12);
+            assert!((int.get(1, 1) - 4.0).abs() < 1e-12);
+            let inv = SinTransform.dext2int(2.0 * unit, 4.0 * unit, 0.0, t.precision());
+            assert!((inv * unit - 0.5).abs() < 1e-12);
+            assert!(t.dext2int(1, std::f64::consts::PI) < 0.0);
+            assert_eq!(t.dext2int(1, std::f64::consts::FRAC_PI_2), 0.0);
+        }
+    }
+
+    #[test]
     fn int2ext_covariance_identity_for_unbounded() {
         let params = vec![
             MinuitParameter::new(0, "x", 1.0, 0.1),
@@ -570,5 +642,57 @@ mod tests {
         assert!((ucov.get(0, 0) - 1.0).abs() < 1e-12);
         assert!((ucov.get(0, 1) - 0.2).abs() < 1e-12);
         assert!((ucov.get(1, 1) - 4.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn setters_change_the_parameter_that_the_getters_read() {
+        let mut t = MnUserTransformation::new(vec![
+            MinuitParameter::new(0, "x", 2.0, 0.25),
+            MinuitParameter::new(1, "y", 3.0, 0.5),
+        ]);
+        // Zero tolerance in this test: the setters and the getters copy the values.
+        assert_eq!((t.value(1), t.error(1)), (3.0, 0.5));
+        t.set_value(1, 4.0);
+        t.set_error(1, 0.75);
+        t.set_name(1, "slope");
+        assert_eq!((t.value(1), t.error(1)), (4.0, 0.75));
+        assert_eq!(t.index("slope"), Some(1));
+        assert_eq!((t.value(0), t.error(0)), (2.0, 0.25));
+        assert_eq!(t.index("x"), Some(0));
+    }
+
+    #[test]
+    fn limit_setters_change_the_stated_bounds() {
+        let bounds = |t: &MnUserTransformation| {
+            let p = t.parameter(0);
+            (
+                p.has_lower_limit().then(|| p.lower_limit()),
+                p.has_upper_limit().then(|| p.upper_limit()),
+            )
+        };
+        let mut t = MnUserTransformation::new(vec![MinuitParameter::new(0, "x", 2.0, 0.25)]);
+        t.set_limits(0, 1.0, 5.0);
+        // Zero tolerance in this test: the limits are copied.
+        assert_eq!(bounds(&t), (Some(1.0), Some(5.0)));
+        t.remove_limits(0);
+        assert_eq!(bounds(&t), (None, None));
+        t.set_lower_limit(0, -1.0);
+        assert_eq!(bounds(&t).0, Some(-1.0));
+        t.remove_limits(0);
+        t.set_upper_limit(0, 7.0);
+        assert_eq!(bounds(&t).1, Some(7.0));
+    }
+
+    #[test]
+    fn internal_errors_divide_by_the_slope_of_the_limit_transform() {
+        let mut t = MnUserTransformation::new(vec![
+            MinuitParameter::new(0, "fixed", 1.0, 9.0),
+            MinuitParameter::new(1, "free", 1.0, 0.125),
+            MinuitParameter::with_limits(2, "limited", 2.0, 0.5, 0.0, 4.0),
+        ]);
+        t.fix(0);
+        // At the midpoint of [0, 4] the slope of the sine transform is half the width, 2.
+        // Zero tolerance: both errors are powers of two, and so is the slope.
+        assert_eq!(t.initial_internal_errors(), vec![0.125, 0.25]);
     }
 }
