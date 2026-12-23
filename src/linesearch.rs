@@ -66,7 +66,7 @@ pub fn mn_linesearch(
     // ROOT starts at 1; shortening, failed halvings and refinements share 12.
     let mut niter = 1usize;
     let unit_value = evaluate_step(fcn, start, step, 1.0, &mut scratch);
-    niter += 1;
+    niter = niter.saturating_add(1);
 
     let mut best_lambda = 0.0;
     let mut best_value = start_value;
@@ -110,7 +110,7 @@ pub fn mn_linesearch(
         }
 
         let value = evaluate_step(fcn, start, step, slam, &mut scratch);
-        niter += 1;
+        niter = niter.saturating_add(1);
         if value < best_value {
             best_value = value;
             best_lambda = slam;
@@ -131,107 +131,92 @@ pub fn mn_linesearch(
         break value;
     };
 
-    let mut points = sorted_points([
-        MnParabolaPoint::new(0.0, start_value),
-        MnParabolaPoint::new(previous_lambda, previous_value),
-        MnParabolaPoint::new(slam, second_value),
-    ]);
-
-    // Forward cap of a vertex. The two-point search may already have lowered
-    // it. It grows with the best step on every pass (MnLineSearch.cxx:219).
-    let mut upper_step_limit = slamax;
-    // Length of the step taken from the best point when the parabola has no
-    // minimum. It starts from the same cap and grows with the best step.
-    let mut open_step_limit = slamax;
+    // ROOT keeps the points in the order in which they came, and never sorts them.
+    let mut p0 = MnParabolaPoint::new(0.0, start_value);
+    let mut p1 = MnParabolaPoint::new(previous_lambda, previous_value);
+    let mut p2 = MnParabolaPoint::new(slam, second_value);
 
     while niter < MAX_PARABOLA_REFINEMENTS {
-        let parabola = from_3_points(points[0], points[1], points[2]);
-        // The cap never passes the overall step limit (MnLineSearch.cxx:239-245).
-        upper_step_limit = upper_step_limit
-            .max(BEST_STEP_EXPANSION * best_lambda.abs())
-            .min(OVERALL_STEP_LIMIT);
-        let is_open_step = parabola.a() < prec.eps2();
-        let mut trial_lambda;
-
-        if is_open_step {
-            // A parabola without a minimum gives no vertex to test. Instead of
-            // stopping, MnLineSearch.cxx:224-229 steps from the best point
-            // along the slope, so a search that starts on a limit leaves it.
-            open_step_limit = open_step_limit.max(BEST_STEP_EXPANSION * best_lambda.abs());
+        slamax = slamax.max(BEST_STEP_EXPANSION * best_lambda.abs());
+        let parabola = from_3_points(p0, p1, p2);
+        if parabola.a() < prec.eps2() {
+            // A parabola without a minimum gives no vertex to test. Step from
+            // the best point along the slope, so a search that starts on a
+            // limit leaves it.
             let slope = 2.0 * parabola.a() * best_lambda + parabola.b();
-            trial_lambda = if slope < 0.0 {
-                best_lambda + open_step_limit
+            slam = if slope < 0.0 {
+                best_lambda + slamax
             } else {
-                best_lambda - open_step_limit
+                best_lambda - slamax
             };
-            if trial_lambda > 0.0 {
-                if trial_lambda > overall {
-                    trial_lambda = overall;
-                }
-            } else if trial_lambda < undral {
-                trial_lambda = undral;
-            }
         } else {
-            trial_lambda = parabola.min();
-
+            slam = parabola.min();
             // Keep the vertex inside the window around the best step.
-            if trial_lambda > best_lambda + upper_step_limit {
-                trial_lambda = best_lambda + upper_step_limit;
+            if slam > best_lambda + slamax {
+                slam = best_lambda + slamax;
             }
-            if trial_lambda < best_lambda - upper_step_limit {
-                trial_lambda = best_lambda - upper_step_limit;
+            if slam < best_lambda - slamax {
+                slam = best_lambda - slamax;
             }
-            if trial_lambda > 0.0 {
-                if trial_lambda > overall {
-                    trial_lambda = overall;
-                }
-            } else if trial_lambda < undral {
-                trial_lambda = undral;
+        }
+        if slam > 0.0 {
+            if slam > overall {
+                slam = overall;
             }
-            if trial_lambda < 0.0 && parabola.y(0.0) < parabola.y(trial_lambda) {
-                break;
-            }
+        } else if slam < undral {
+            slam = undral;
         }
 
         // Halve a trial that is worse than the three stored points.
         let trial_value = loop {
-            let min_spacing = toler8.max((toler8 * trial_lambda).abs());
-            if points
-                .iter()
-                .any(|point| (trial_lambda - point.x).abs() < min_spacing)
+            let min_spacing = toler8.max((toler8 * slam).abs());
+            if (p0.x - slam).abs() < min_spacing
+                || (p1.x - slam).abs() < min_spacing
+                || (p2.x - slam).abs() < min_spacing
             {
                 return MnParabolaPoint::new(best_lambda, best_value);
             }
-            let value = evaluate_step(fcn, start, step, trial_lambda, &mut scratch);
-            let worse_than_all = value > points[0].y && value > points[1].y && value > points[2].y;
-            if !worse_than_all {
+            let value = evaluate_step(fcn, start, step, slam, &mut scratch);
+            if !(value > p0.y && value > p1.y && value > p2.y) {
                 break value;
             }
-            if trial_lambda > best_lambda {
-                overall = overall.min(trial_lambda - toler8);
+            if slam > best_lambda {
+                overall = overall.min(slam - toler8);
             }
-            if trial_lambda < best_lambda {
-                undral = undral.max(trial_lambda + toler8);
+            if slam < best_lambda {
+                undral = undral.max(slam + toler8);
             }
-            trial_lambda = 0.5 * (trial_lambda + best_lambda);
-            niter += 1;
+            slam = 0.5 * (slam + best_lambda);
+            niter = niter.saturating_add(1);
             if niter >= MAX_PARABOLA_REFINEMENTS {
                 return MnParabolaPoint::new(best_lambda, best_value);
             }
         };
 
+        // The new point replaces the worst one. Equal values, and a value that
+        // is not a number, leave the last point to go.
+        let trial = MnParabolaPoint::new(slam, trial_value);
+        if p0.y > p1.y && p0.y > p2.y {
+            p0 = trial;
+        } else if p1.y > p0.y && p1.y > p2.y {
+            p1 = trial;
+        } else {
+            p2 = trial;
+        }
+
         if trial_value < best_value {
-            best_lambda = trial_lambda;
             best_value = trial_value;
+            best_lambda = slam;
+        } else {
+            // The minimum lies between the best point and this trial.
+            if slam > best_lambda {
+                overall = overall.min(slam - toler8);
+            }
+            if slam < best_lambda {
+                undral = undral.max(slam + toler8);
+            }
         }
-
-        replace_worst_point(&mut points, MnParabolaPoint::new(trial_lambda, trial_value));
-        points = sorted_points(points);
-
-        if (best_value - start_value).abs() < start_value.abs() * prec.eps() {
-            break;
-        }
-        niter += 1;
+        niter = niter.saturating_add(1);
     }
 
     MnParabolaPoint::new(best_lambda, best_value)
@@ -247,25 +232,6 @@ fn evaluate_step(
     scratch.copy_from(start);
     scratch.axpy(lambda, direction, 1.0);
     fcn.call(scratch.as_slice())
-}
-
-fn sorted_points(mut points: [MnParabolaPoint; 3]) -> [MnParabolaPoint; 3] {
-    points.sort_by(|a, b| a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal));
-    points
-}
-
-fn replace_worst_point(points: &mut [MnParabolaPoint; 3], new_point: MnParabolaPoint) {
-    let mut worst_index = 0;
-    for index in 1..points.len() {
-        let order = points[index]
-            .y
-            .partial_cmp(&points[worst_index].y)
-            .unwrap_or(std::cmp::Ordering::Equal);
-        if order != std::cmp::Ordering::Less {
-            worst_index = index;
-        }
-    }
-    points[worst_index] = new_point;
 }
 
 /// Evaluate an internal parameter point and increment the objective call count.

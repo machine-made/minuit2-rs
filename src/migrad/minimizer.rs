@@ -3,11 +3,16 @@
 //! Orchestrates the Migrad minimization by generating the seed, then running
 //! the `VariableMetricBuilder` loop.
 
-use super::builder::VariableMetricBuilder;
+use nalgebra::DMatrix;
+
+use super::builder::{BuilderStatus, VariableMetricBuilder};
 use super::seed::MigradSeedGenerator;
 use crate::fcn::FCNGradient;
 use crate::minimum::FunctionMinimum;
+use crate::minimum::seed::MinimumSeed;
+use crate::minimum::state::MinimumState;
 use crate::mn_fcn::MnFcn;
+use crate::precision::MnMachinePrecision;
 use crate::strategy::MnStrategy;
 use crate::user_transformation::MnUserTransformation;
 
@@ -35,10 +40,22 @@ impl VariableMetricMinimizer {
         maxfcn: usize,
         tolerance: f64,
     ) -> FunctionMinimum {
+        Self::minimize_from(fcn, trafo, strategy, maxfcn, tolerance, None)
+    }
+
+    /// Minimize with numerical gradients, starting from a known inverse Hessian if there is one.
+    pub(crate) fn minimize_from(
+        fcn: &MnFcn,
+        trafo: &MnUserTransformation,
+        strategy: &MnStrategy,
+        maxfcn: usize,
+        tolerance: f64,
+        known: Option<&DMatrix<f64>>,
+    ) -> FunctionMinimum {
         let up = fcn.error_def();
 
         // Generate seed: FCN eval + numerical gradient + V₀
-        let seed = MigradSeedGenerator::generate(fcn, trafo, strategy);
+        let seed = MigradSeedGenerator::generate_from(fcn, trafo, strategy, known);
 
         // ROOT checks the budget after the whole seed, before iterating
         // (ModularFunctionMinimizer.cxx:79-85).
@@ -50,32 +67,12 @@ impl VariableMetricMinimizer {
             return FunctionMinimum::new(seed, Vec::new(), up);
         }
 
-        // EDM tolerance: F77 Minuit compatibility factor
-        let edmval = tolerance * up * 0.002;
+        let edmval = edm_goal(tolerance, up, seed.precision());
 
         // Run variable-metric iteration
-        let states = VariableMetricBuilder::minimum(fcn, &seed, strategy, maxfcn, edmval);
+        let (states, stop) = VariableMetricBuilder::run(fcn, &seed, strategy, maxfcn, edmval);
 
-        // Check outcome. ROOT evaluates convergence after the Hesse-verified
-        // continuation with the extended budget before reporting a call limit
-        // (VariableMetricBuilder.cxx:177-198); a valid state converged inside
-        // (maxfcn, 1.3*maxfcn] must therefore not be marked call-limited.
-        let nfcn = fcn.num_of_calls();
-        if let Some(last) = states.last() {
-            if !last.error().is_valid() {
-                FunctionMinimum::above_max_edm(seed, states, up)
-            } else if last.edm() <= 10.0 * edmval {
-                FunctionMinimum::new(seed, states, up)
-            } else if nfcn >= maxfcn {
-                FunctionMinimum::with_call_limit(seed, states, up)
-            } else {
-                FunctionMinimum::above_max_edm(seed, states, up)
-            }
-        } else if nfcn >= maxfcn {
-            FunctionMinimum::with_call_limit(seed, states, up)
-        } else {
-            FunctionMinimum::new(seed, states, up)
-        }
+        with_status(seed, states, up, stop)
     }
 
     /// Minimize using analytical gradients provided by the user.
@@ -99,34 +96,36 @@ impl VariableMetricMinimizer {
             return FunctionMinimum::with_call_limit(seed, Vec::new(), up);
         }
 
-        // EDM tolerance: F77 Minuit compatibility factor
-        let edmval = tolerance * up * 0.002;
+        let edmval = edm_goal(tolerance, up, seed.precision());
 
         // Continue the seed's count through iteration and Hesse verification.
         let mn_fcn = MnFcn::with_num_calls(fcn, trafo, seed.nfcn());
 
         // Run variable-metric iteration with analytical gradient calculator
-        let states = VariableMetricBuilder::minimum_with_gradient(
-            &mn_fcn, fcn, &seed, strategy, maxfcn, edmval,
-        );
+        let (states, stop) =
+            VariableMetricBuilder::run_with_gradient(&mn_fcn, fcn, &seed, strategy, maxfcn, edmval);
 
-        // Check outcome; see numerical-gradient path above for the ROOT
-        // continuation/call-limit ordering.
-        let nfcn = mn_fcn.num_of_calls();
-        if let Some(last) = states.last() {
-            if !last.error().is_valid() {
-                FunctionMinimum::above_max_edm(seed, states, up)
-            } else if last.edm() <= 10.0 * edmval {
-                FunctionMinimum::new(seed, states, up)
-            } else if nfcn >= maxfcn {
-                FunctionMinimum::with_call_limit(seed, states, up)
-            } else {
-                FunctionMinimum::above_max_edm(seed, states, up)
-            }
-        } else if nfcn >= maxfcn {
-            FunctionMinimum::with_call_limit(seed, states, up)
-        } else {
-            FunctionMinimum::new(seed, states, up)
-        }
+        with_status(seed, states, up, stop)
+    }
+}
+
+/// EDM at which the search stops. ROOT never lets the tolerance times `up` fall
+/// below `eps2` (ModularFunctionMinimizer.cxx:73-76). The factor 0.002 is the one
+/// of the original Fortran Minuit.
+fn edm_goal(tolerance: f64, up: f64, precision: &MnMachinePrecision) -> f64 {
+    (tolerance * up).max(precision.eps2()) * 0.002
+}
+
+/// Build the result that belongs to the way the search ended.
+fn with_status(
+    seed: MinimumSeed,
+    states: Vec<MinimumState>,
+    up: f64,
+    stop: BuilderStatus,
+) -> FunctionMinimum {
+    match stop {
+        BuilderStatus::Finished => FunctionMinimum::new(seed, states, up),
+        BuilderStatus::CallLimit => FunctionMinimum::with_call_limit(seed, states, up),
+        BuilderStatus::AboveMaxEdm => FunctionMinimum::above_max_edm(seed, states, up),
     }
 }

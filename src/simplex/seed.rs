@@ -37,8 +37,6 @@ impl SimplexSeedGenerator {
         trafo: &MnUserTransformation,
         strategy: &MnStrategy,
     ) -> MinimumSeed {
-        let n = trafo.variable_parameters();
-
         // Get initial internal parameter values
         let int_values = trafo.initial_internal_values();
         let int_vec = DVector::from_vec(int_values.clone());
@@ -54,12 +52,11 @@ impl SimplexSeedGenerator {
         let gradient = grad_calc.compute(fcn, &params, trafo);
 
         // Build diagonal covariance from 1/g2
-        let mut diag = nalgebra::DMatrix::zeros(n, n);
         let eps2 = trafo.precision().eps2();
-        for i in 0..n {
-            let g2i = gradient.g2()[i];
-            diag[(i, i)] = if g2i.abs() > eps2 { 1.0 / g2i } else { 1.0 };
-        }
+        let variances = gradient
+            .g2()
+            .map(|g2i| if g2i.abs() > eps2 { 1.0 / g2i } else { 1.0 });
+        let diag = nalgebra::DMatrix::from_diagonal(&variances);
 
         let error = MinimumError::new(diag, 1.0);
 
@@ -74,5 +71,41 @@ impl SimplexSeedGenerator {
         let state = MinimumState::new(params, error, gradient, edm, fcn.num_of_calls());
 
         MinimumSeed::new(state, trafo.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fcn::FCN;
+    use crate::parameter::MinuitParameter;
+
+    struct HalfUp;
+
+    impl FCN for HalfUp {
+        fn value(&self, p: &[f64]) -> f64 {
+            p.iter().map(|x| x * x).sum()
+        }
+
+        fn error_def(&self) -> f64 {
+            0.5
+        }
+    }
+
+    /// With `up = 0.5` the curvature estimate is `1 / step^2`, exact for a power of two.
+    #[test]
+    fn variances_are_inverse_curvatures_above_the_precision_floor() {
+        let trafo = MnUserTransformation::new(vec![
+            MinuitParameter::new(0, "above", 0.0, 0.125),
+            MinuitParameter::new(1, "equal", 0.0, 4096.0),
+            MinuitParameter::new(2, "below", 0.0, 8192.0),
+        ]);
+        let fcn = MnFcn::new(&HalfUp, &trafo);
+        let seed = SimplexSeedGenerator::generate(&fcn, &trafo, &MnStrategy::new(1));
+        let state = seed.state();
+        // The second parameter is exactly at the floor, which counts as no curvature.
+        assert_eq!(state.gradient().g2()[1], trafo.precision().eps2());
+        let variances = state.error().matrix().diagonal();
+        assert_eq!(variances.as_slice(), [0.015_625, 1.0, 1.0]);
     }
 }

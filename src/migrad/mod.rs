@@ -8,6 +8,8 @@ pub mod builder;
 pub mod minimizer;
 pub mod seed;
 
+use nalgebra::DMatrix;
+
 use crate::application::{DEFAULT_TOLERANCE, default_max_fcn};
 use crate::fcn::{FCN, FCNGradient};
 use crate::minimum::FunctionMinimum;
@@ -29,6 +31,7 @@ pub struct MnMigrad {
     strategy: MnStrategy,
     max_fcn: Option<usize>,
     tolerance: f64,
+    inverse_hessian: Option<DMatrix<f64>>,
 }
 
 impl MnMigrad {
@@ -40,6 +43,7 @@ impl MnMigrad {
             strategy: MnStrategy::default(),
             max_fcn: None,
             tolerance: DEFAULT_TOLERANCE,
+            inverse_hessian: None,
         }
     }
 
@@ -128,6 +132,14 @@ impl MnMigrad {
         self
     }
 
+    /// Start [`Self::minimize`] from a known inverse Hessian of the free parameters,
+    /// in internal coordinates.
+    #[must_use]
+    pub(crate) fn inverse_hessian(mut self, matrix: Option<DMatrix<f64>>) -> Self {
+        self.inverse_hessian = matrix;
+        self
+    }
+
     /// Run the minimization with numerical gradients (default).
     /// # Examples
     ///
@@ -143,12 +155,13 @@ impl MnMigrad {
         let trafo = self.params.trafo().clone();
 
         let mn_fcn = MnFcn::new(fcn, &trafo);
-        minimizer::VariableMetricMinimizer::minimize(
+        minimizer::VariableMetricMinimizer::minimize_from(
             &mn_fcn,
             &trafo,
             &self.strategy,
             max_fcn,
             self.tolerance,
+            self.inverse_hessian.as_ref(),
         )
     }
 

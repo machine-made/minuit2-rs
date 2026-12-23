@@ -14,7 +14,7 @@ use crate::minimum::error::{ErrorMatrixStatus, MinimumError};
 use crate::minimum::gradient::FunctionGradient;
 use crate::minimum::state::MinimumState;
 use crate::mn_fcn::MnFcn;
-use crate::posdef::make_pos_def;
+use crate::posdef::force_pos_def;
 use crate::strategy::MnStrategy;
 use crate::user_transformation::MnUserTransformation;
 
@@ -99,6 +99,10 @@ fn call_limit_result(
     clippy::too_many_lines,
     reason = "keeps the Hessian passes together in reference order"
 )]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every index is below `n`, the dimension of each vector and matrix here"
+)]
 pub fn calculate(
     fcn: &MnFcn,
     state: &MinimumState,
@@ -106,7 +110,8 @@ pub fn calculate(
     strategy: &MnStrategy,
     maxcalls: usize,
 ) -> HesseResult {
-    if !state.is_valid() {
+    // A user gradient without every free parameter leaves nothing to estimate the EDM from.
+    if !state.is_valid() || !state.gradient().is_valid() {
         return super::analytical::hesse_failed(state);
     }
 
@@ -154,7 +159,7 @@ pub fn calculate(
     for i in 0..n {
         let ext_idx = trafo.ext_of_int(i);
         let xi = x[i];
-        let p = &trafo.parameters()[ext_idx];
+        let p = trafo.parameter(ext_idx);
         let has_limits = p.has_limits() || p.has_lower_limit() || p.has_upper_limit();
 
         let dmin = 8.0 * eps2 * (xi.abs() + eps2);
@@ -272,7 +277,7 @@ pub fn calculate(
 
     // Off-diagonal: H(i,j) = (f(x+di*ei+dj*ej) + f0 - f(x+di*ei) - f(x+dj*ej)) / (di*dj)
     for i in 0..n {
-        for j in (i + 1)..n {
+        for j in i.saturating_add(1)..n {
             let di = hessian_gstep[i];
             let dj = hessian_gstep[j];
 
@@ -288,18 +293,20 @@ pub fn calculate(
     }
 
     // --- Step 4: Make positive-definite ---
-    let (hessian_pd, was_modified) = make_pos_def(&hessian, trafo.precision());
+    let (hessian_pd, made_pos_def) = force_pos_def(hessian, trafo.precision());
 
     // --- Step 5: Invert Hessian → covariance ---
     let (error, invert_failed) = if let Some(cov) = hessian_pd.clone().try_inverse() {
-        let mut err = MinimumError::new(cov, 0.0);
-        if was_modified {
+        // ROOT gives a matrix that was made positive definite the change estimate 1
+        // (MinimumError.h, MnHesse.cxx:403-407).
+        let mut err = MinimumError::new(cov, if made_pos_def { 1.0 } else { 0.0 });
+        if made_pos_def {
             err.set_made_pos_def(true);
         }
         if hesse_failed {
             err.set_hesse_failed(true);
         }
-        if !hesse_failed && !was_modified {
+        if !hesse_failed && !made_pos_def {
             err.set_status(ErrorMatrixStatus::Accurate);
         }
         (err, false)
@@ -338,6 +345,6 @@ pub fn calculate(
         state: new_state,
         hesse_failed,
         invert_failed,
-        made_pos_def: was_modified,
+        made_pos_def,
     }
 }

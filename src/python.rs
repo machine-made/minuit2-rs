@@ -11,6 +11,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
 use std::collections::{HashMap, HashSet};
 
+use crate::application::default_max_fcn;
 use crate::{FCN, FunctionMinimum, MnContours, MnHesse, MnMigrad, MnMinos, MnSimplex};
 
 // Aliases for the numpy array handles returned by the scan/profile/contour
@@ -382,22 +383,17 @@ fn finite_or_none(v: Option<f64>) -> Option<f64> {
 }
 
 /// Resolve an int (incl. negative) or str key to a parameter name.
-#[expect(
-    clippy::cast_possible_wrap,
-    reason = "an allocated vector of names fits in isize"
-)]
-#[expect(
-    clippy::cast_sign_loss,
-    reason = "the bounds check rejects negative indices"
-)]
 fn resolve_param_name(names: &[String], key: &Bound<'_, PyAny>) -> PyResult<String> {
     if let Ok(i) = key.extract::<isize>() {
-        let n = names.len() as isize;
-        let idx = if i < 0 { i + n } else { i };
-        if idx < 0 || idx >= n {
-            return Err(PyIndexError::new_err("parameter index out of range"));
-        }
-        Ok(names[idx as usize].clone())
+        let position = if i < 0 {
+            names.len().checked_sub(i.unsigned_abs())
+        } else {
+            Some(i.unsigned_abs())
+        };
+        position
+            .and_then(|position| names.get(position))
+            .cloned()
+            .ok_or_else(|| PyIndexError::new_err("parameter index out of range"))
     } else if let Ok(s) = key.extract::<String>() {
         if names.iter().any(|x| x == &s) {
             Ok(s)
@@ -734,8 +730,8 @@ impl Minuit {
         if args.len() > names.len() {
             return Err(PyValueError::new_err("too many positional arguments"));
         }
-        for (i, val) in args.into_iter().enumerate() {
-            values.insert(names[i].clone(), val);
+        for (name, val) in names.iter().zip(args) {
+            values.insert(name.clone(), val);
         }
 
         if let Some(p) = kwds {
@@ -1138,12 +1134,11 @@ impl Minuit {
     /// # Errors
     /// Raises `RuntimeError` if no Migrad or Simplex minimum is stored.
     fn hesse(mut slf: PyRefMut<'_, Self>, py: Python<'_>) -> PyResult<Py<Minuit>> {
-        if slf.last_minimum.is_none() {
+        let Some(min) = slf.last_minimum.clone() else {
             return Err(PyRuntimeError::new_err("Run migrad/simplex first"));
-        }
+        };
 
         {
-            let min = slf.last_minimum.as_ref().unwrap().clone();
             let fcn = PythonFCN {
                 fcn: slf.fcn.clone_ref(py),
                 errordef: slf.errordef,
@@ -1177,12 +1172,11 @@ impl Minuit {
         py: Python<'_>,
         parameters: Vec<String>,
     ) -> PyResult<Py<Minuit>> {
-        if slf.last_minimum.is_none() {
+        let Some(min) = slf.last_minimum.clone() else {
             return Err(PyRuntimeError::new_err("Run migrad/simplex first"));
-        }
+        };
 
         {
-            let min = slf.last_minimum.as_ref().unwrap().clone();
             let selected: Vec<(usize, String)> = if parameters.is_empty() {
                 slf.names
                     .iter()
@@ -1249,6 +1243,10 @@ impl Minuit {
         clippy::cast_precision_loss,
         reason = "the count is far below 2^53, so the conversion is exact"
     )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "each position comes from the parameter names or the grid that sized the array"
+    )]
     fn profile<'py>(
         &self,
         py: Python<'py>,
@@ -1292,7 +1290,7 @@ impl Minuit {
         let mut fs = Vec::with_capacity(size);
         for i in 0..size {
             let x = if size > 1 {
-                low + i as f64 * (high - low) / (size - 1) as f64
+                low + i as f64 * (high - low) / size.saturating_sub(1) as f64
             } else {
                 v
             };
@@ -1347,7 +1345,7 @@ impl Minuit {
         let low = v - bound * e;
         let high = v + bound * e;
         let step = if size > 1 {
-            (high - low) / (size - 1) as f64
+            (high - low) / size.saturating_sub(1) as f64
         } else {
             0.0
         };
@@ -1383,6 +1381,10 @@ impl Minuit {
     #[expect(
         clippy::needless_pass_by_value,
         reason = "the public signature stays as it is"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "each position comes from the parameter names or the grid that sized the array"
     )]
     fn mncontour<'py>(
         &self,
@@ -1439,6 +1441,10 @@ impl Minuit {
         clippy::cast_precision_loss,
         reason = "the count is far below 2^53, so the conversion is exact"
     )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "each position comes from the parameter names or the grid that sized the array"
+    )]
     fn contour<'py>(
         &self,
         py: Python<'py>,
@@ -1473,7 +1479,7 @@ impl Minuit {
         let xg: Vec<f64> = (0..size)
             .map(|i| {
                 if size > 1 {
-                    x_low + i as f64 * (x_high - x_low) / (size - 1) as f64
+                    x_low + i as f64 * (x_high - x_low) / size.saturating_sub(1) as f64
                 } else {
                     vx
                 }
@@ -1482,7 +1488,7 @@ impl Minuit {
         let yg: Vec<f64> = (0..size)
             .map(|j| {
                 if size > 1 {
-                    y_low + j as f64 * (y_high - y_low) / (size - 1) as f64
+                    y_low + j as f64 * (y_high - y_low) / size.saturating_sub(1) as f64
                 } else {
                     vy
                 }
@@ -1540,11 +1546,19 @@ impl Minuit {
         clippy::float_cmp,
         reason = "exact equality detects collapsed bounds and keeps both signed zeros"
     )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "each position comes from the parameter names or the grid that sized the array"
+    )]
     fn scan(
         mut slf: PyRefMut<'_, Self>,
         py: Python<'_>,
         ncall: Option<usize>,
     ) -> PyResult<Py<Minuit>> {
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "each position comes from the parameter names or the grid that sized the array"
+        )]
         fn run(
             ipar: usize,
             grids: &[Vec<f64>],
@@ -1556,7 +1570,7 @@ impl Minuit {
         ) {
             if ipar == grids.len() {
                 let f = fcn.value(point);
-                *nfcn += 1;
+                *nfcn = nfcn.saturating_add(1);
                 if f < *best_f {
                     *best_f = f;
                     best.clone_from_slice(point);
@@ -1564,7 +1578,15 @@ impl Minuit {
             } else {
                 for &x in &grids[ipar] {
                     point[ipar] = x;
-                    run(ipar + 1, grids, point, best, best_f, nfcn, fcn);
+                    run(
+                        ipar.saturating_add(1),
+                        grids,
+                        point,
+                        best,
+                        best_f,
+                        nfcn,
+                        fcn,
+                    );
                 }
             }
         }
@@ -1573,7 +1595,7 @@ impl Minuit {
         let ncall = ncall
             .or(slf.max_calls)
             // iminuit's _migrad_maxcall heuristic: 200 + 100*nfit + 5*nfit^2
-            .unwrap_or(200 + 100 * nfit + 5 * nfit * nfit);
+            .unwrap_or_else(|| default_max_fcn(nfit));
         let nstep = if nfit == 0 {
             1
         } else {
@@ -1600,7 +1622,7 @@ impl Minuit {
                 // iminuit uses nstep = int(ncall ** (1 / nfit)) and evaluates
                 // np.linspace(low, high, nstep), including both boundaries.
                 (0..nstep)
-                    .map(|i| low + i as f64 * (high - low) / (nstep - 1) as f64)
+                    .map(|i| low + i as f64 * (high - low) / nstep.saturating_sub(1) as f64)
                     .collect()
             };
             grids.push(grid);
@@ -1644,7 +1666,7 @@ impl Minuit {
             }
             let flo = fcn.value(&lo);
             let fhi = fcn.value(&hi);
-            nfcn += 2;
+            nfcn = nfcn.saturating_add(2);
             let grad = (fhi - flo) / (hi[i] - lo[i]);
             let hess = (fhi - 2.0 * best_f + flo) / (0.5 * (hi[i] - lo[i])).powi(2);
             if hess.is_finite() && hess > 0.0 {

@@ -36,6 +36,10 @@ impl SimplexBuilder {
         clippy::too_many_lines,
         reason = "keeps the simplex steps and stopping branches together in reference order"
     )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the simplex has `n + 1` vertices of length `n`, and it tracks valid positions"
+    )]
     pub fn minimum(
         fcn: &MnFcn,
         seed: &MinimumSeed,
@@ -59,7 +63,7 @@ impl SimplexBuilder {
         let expanded_weight = 1.0 + REFLECTION * EXPANSION;
 
         // Build initial simplex: N+1 vertices
-        let mut vertices: Vec<(f64, Vec<f64>)> = Vec::with_capacity(n + 1);
+        let mut vertices: Vec<(f64, Vec<f64>)> = Vec::with_capacity(n.saturating_add(1));
         vertices.push((seed.fval(), start.as_slice().to_vec()));
 
         let mut trial_vertex = start.as_slice().to_vec();
@@ -116,48 +120,34 @@ impl SimplexBuilder {
                     (expanded_value - simplex.params()[worst_index].0) * reflected_weight;
                 let extrapolation_denominator = reflected_delta - expanded_delta;
 
-                if extrapolation_denominator.abs() < 1e-30 {
+                let extrapolation = 0.5
+                    * (expanded_weight * reflected_delta - reflected_weight * expanded_delta)
+                    / extrapolation_denominator;
+
+                // Without a difference between the values there is no parabola to
+                // extrapolate. ROOT would evaluate a vertex that is not a number.
+                if extrapolation.is_nan() || extrapolation < MIN_EXTRAPOLATION {
                     if expanded_value < simplex.fval_best() {
                         simplex.update(worst_index, expanded_value, expanded);
                     } else {
                         simplex.update(worst_index, reflected_value, reflected);
                     }
                 } else {
-                    let extrapolation = 0.5
-                        * (expanded_weight * reflected_delta - reflected_weight * expanded_delta)
-                        / extrapolation_denominator;
+                    let extrapolation = extrapolation.min(MAX_EXTRAPOLATION);
+                    let extrapolated =
+                        Self::combine(&centroid, extrapolation, &worst_vertex, 1.0 - extrapolation);
+                    let extrapolated_value = fcn.call(&extrapolated);
 
-                    if extrapolation < MIN_EXTRAPOLATION {
-                        if expanded_value < simplex.fval_best() {
-                            simplex.update(worst_index, expanded_value, expanded);
-                        } else {
-                            simplex.update(worst_index, reflected_value, reflected);
-                        }
+                    if extrapolated_value < simplex.fval_best()
+                        && extrapolated_value < expanded_value
+                    {
+                        simplex.update(worst_index, extrapolated_value, extrapolated);
+                    } else if expanded_value < simplex.fval_best() {
+                        simplex.update(worst_index, expanded_value, expanded);
                     } else {
-                        let extrapolation = extrapolation.min(MAX_EXTRAPOLATION);
-                        let extrapolated = Self::combine(
-                            &centroid,
-                            extrapolation,
-                            &worst_vertex,
-                            1.0 - extrapolation,
-                        );
-                        let extrapolated_value = fcn.call(&extrapolated);
-
-                        if extrapolated_value < simplex.fval_best()
-                            && extrapolated_value < expanded_value
-                        {
-                            simplex.update(worst_index, extrapolated_value, extrapolated);
-                        } else if expanded_value < simplex.fval_best() {
-                            simplex.update(worst_index, expanded_value, expanded);
-                        } else if extrapolated_value > simplex.fval_best() {
-                            if expanded_value < simplex.fval_best() {
-                                simplex.update(worst_index, expanded_value, expanded);
-                            } else {
-                                simplex.update(worst_index, reflected_value, reflected);
-                            }
-                        } else {
-                            simplex.update(worst_index, reflected_value, reflected);
-                        }
+                        // ROOT changes nothing if the extrapolated value equals the
+                        // best one. It then repeats the same step until the call limit.
+                        simplex.update(worst_index, reflected_value, reflected);
                     }
                 }
             }
@@ -229,8 +219,8 @@ impl SimplexBuilder {
             if i == excluded {
                 continue;
             }
-            for j in 0..n {
-                centroid[j] += weight * vertex[j];
+            for (sum, x) in centroid.iter_mut().zip(vertex) {
+                *sum += weight * x;
             }
         }
         centroid

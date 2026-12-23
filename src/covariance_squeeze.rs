@@ -19,25 +19,7 @@ use crate::user_covariance::MnUserCovariance;
 pub fn squeeze_matrix(mat: &DMatrix<f64>, n: usize) -> DMatrix<f64> {
     let dim = mat.nrows();
     assert!(n < dim, "index {n} out of range for {dim}x{dim} matrix");
-    let new_dim = dim - 1;
-    let mut result = DMatrix::zeros(new_dim, new_dim);
-
-    let mut ri = 0;
-    for i in 0..dim {
-        if i == n {
-            continue;
-        }
-        let mut rj = 0;
-        for j in 0..dim {
-            if j == n {
-                continue;
-            }
-            result[(ri, rj)] = mat[(i, j)];
-            rj += 1;
-        }
-        ri += 1;
-    }
-    result
+    mat.clone().remove_row(n).remove_column(n)
 }
 
 /// Squeeze a user covariance matrix: invert → remove row/col → invert back.
@@ -54,16 +36,8 @@ pub fn squeeze_user_covariance(cov: &MnUserCovariance, n: usize) -> MnUserCovari
         "index {n} out of range for {nrow}x{nrow} covariance"
     );
 
-    // Convert to DMatrix
-    let mut mat = DMatrix::zeros(nrow, nrow);
-    for i in 0..nrow {
-        for j in 0..nrow {
-            mat[(i, j)] = cov.get(i, j);
-        }
-    }
-
     // Invert to get Hessian
-    let Some(hessian) = mat.clone().try_inverse() else {
+    let Some(hessian) = cov.to_matrix().try_inverse() else {
         // Inversion failure keeps the diagonal of the remaining elements.
         return make_diagonal_user_cov(cov, n);
     };
@@ -77,11 +51,10 @@ pub fn squeeze_user_covariance(cov: &MnUserCovariance, n: usize) -> MnUserCovari
     };
 
     // Convert back to MnUserCovariance
-    let new_dim = nrow - 1;
-    let mut result = MnUserCovariance::new(new_dim);
-    for i in 0..new_dim {
-        for j in i..new_dim {
-            result.set(i, j, squeezed_cov[(i, j)]);
+    let mut result = MnUserCovariance::new(squeezed_cov.nrows());
+    for (col, column) in squeezed_cov.column_iter().enumerate() {
+        for (row, &value) in column.iter().enumerate().take(col.saturating_add(1)) {
+            result.set(row, col, value);
         }
     }
     result
@@ -115,31 +88,20 @@ pub fn squeeze_error(err: &MinimumError, n: usize) -> MinimumError {
         MinimumError::new(cov, err.dcovar())
     } else {
         // Fallback: use diagonal
-        let new_dim = dim - 1;
-        let mut diag = DMatrix::zeros(new_dim, new_dim);
-        let mut ri = 0;
-        for i in 0..dim {
-            if i == n {
-                continue;
-            }
-            diag[(ri, ri)] = mat[(i, i)];
-            ri += 1;
-        }
+        let diag = DMatrix::from_diagonal(&mat.diagonal().remove_row(n));
         MinimumError::new(diag, err.dcovar())
     }
 }
 
 /// Fallback: create diagonal `MnUserCovariance` from remaining elements.
 fn make_diagonal_user_cov(cov: &MnUserCovariance, skip: usize) -> MnUserCovariance {
-    let new_dim = cov.nrow() - 1;
-    let mut result = MnUserCovariance::new(new_dim);
-    let mut ri = 0;
-    for i in 0..cov.nrow() {
-        if i == skip {
-            continue;
-        }
-        result.set(ri, ri, cov.get(i, i));
-        ri += 1;
+    let kept: Vec<f64> = (0..cov.nrow())
+        .filter(|&i| i != skip)
+        .map(|i| cov.get(i, i))
+        .collect();
+    let mut result = MnUserCovariance::new(kept.len());
+    for (i, value) in kept.into_iter().enumerate() {
+        result.set(i, i, value);
     }
     result
 }
@@ -187,5 +149,17 @@ mod tests {
 
         let squeezed = squeeze_error(&err, 1);
         assert_eq!(squeezed.matrix().nrows(), 2);
+    }
+
+    /// A covariance without an inverse keeps the variances of the other parameters.
+    #[test]
+    fn singular_user_covariance_keeps_the_other_variances() {
+        let mut cov = MnUserCovariance::new(3);
+        cov.set(0, 0, 2.0);
+        cov.set(2, 2, 5.0);
+        let squeezed = squeeze_user_covariance(&cov, 1);
+        assert_eq!(squeezed.nrow(), 2);
+        assert_eq!((squeezed.get(0, 0), squeezed.get(1, 1)), (2.0, 5.0));
+        assert_eq!(squeezed.get(0, 1), 0.0);
     }
 }

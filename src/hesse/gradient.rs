@@ -37,6 +37,10 @@ impl HessianGradientCalculator {
     ///
     /// # Panics
     /// Panics if derivative vectors or the coordinate mapping do not cover the internal parameters.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states the lengths that prevent a panic"
+    )]
     pub fn compute(
         fcn: &MnFcn,
         params: &MinimumParameters,

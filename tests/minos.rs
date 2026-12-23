@@ -1,5 +1,7 @@
 //! Tests asymmetric MINOS errors and crossing status flags.
-use minuit2::{MnHesse, MnMigrad, MnMinos};
+use std::cell::Cell;
+
+use minuit2::{MnContours, MnHesse, MnMigrad, MnMinos};
 
 /// Symmetric case: Gaussian/quadratic fit → Minos errors ≈ Hesse errors.
 #[test]
@@ -150,4 +152,37 @@ fn minos_upper_bound_reports_limit() {
     assert!(!me.lower_new_min());
     assert!(!me.upper_new_min());
     assert!(me.nfcn() > 0);
+}
+
+/// A fit that stops at its call limit has not reached the minimum.
+#[test]
+fn an_invalid_fit_has_no_minos_errors_and_no_contour() {
+    let calls = Cell::new(0);
+    let rosenbrock = |p: &[f64]| {
+        calls.set(calls.get() + 1);
+        100.0 * (p[1] - p[0] * p[0]).powi(2) + (1.0 - p[0]).powi(2)
+    };
+    let fit = |max_calls| {
+        MnMigrad::new()
+            .add("x", -1.2, 0.1)
+            .add("y", 1.0, 0.1)
+            .max_fcn(max_calls)
+            .minimize(&rosenbrock)
+    };
+
+    let minimum = fit(40);
+    assert!(!minimum.is_valid());
+    calls.set(0);
+    let minos = MnMinos::new(&rosenbrock, &minimum);
+    for parameter in 0..2 {
+        let error = minos.minos(parameter);
+        assert!(!error.lower_valid() && !error.upper_valid(), "{error:?}");
+        assert_eq!(error.nfcn(), 0);
+    }
+    let contour = MnContours::new(&rosenbrock, &minimum).contour(0, 1, 8);
+    assert_eq!(contour.points, []);
+    assert_eq!(calls.get(), 0);
+
+    let minimum = fit(1000);
+    assert!(MnMinos::new(&rosenbrock, &minimum).minos(0).is_valid());
 }

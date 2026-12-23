@@ -6,16 +6,21 @@
 pub mod cross;
 pub mod function_cross;
 pub mod minos_error;
+pub(crate) mod search;
 
 pub use cross::MnCross;
 pub use minos_error::MinosError;
 
 use crate::application::default_max_fcn;
+use crate::error::{ParameterError, check_free};
 use crate::fcn::FCN;
 use crate::minimum::FunctionMinimum;
 use crate::strategy::MnStrategy;
 
 /// Compute MINOS asymmetric errors.
+///
+/// The minimum must be valid. For an invalid fit every result is invalid, without a call of the
+/// objective: the errors are relative to a minimum that the fit did not reach.
 /// # Examples
 ///
 /// ```
@@ -132,6 +137,28 @@ impl<'a> MnMinos<'a> {
         let lo = self.lower(par);
         let up = self.upper(par);
         MinosError::new(par, min_val, hesse_err, lo, up)
+    }
+
+    /// Asymmetric error of one parameter, or the reason why there is none to compute.
+    ///
+    /// The search itself can still fail. [`MinosError::is_valid`] tells.
+    /// # Examples
+    ///
+    /// ```
+    /// use minuit2::{MnMigrad, MnMinos};
+    /// let f = |p: &[f64]| p[0] * p[0];
+    /// let minimum = MnMigrad::new().add("x", 1.0, 0.1).minimize(&f);
+    /// let minos = MnMinos::new(&f, &minimum);
+    /// assert!(minos.try_minos_error(0)?.is_valid());
+    /// assert!(minos.try_minos_error(1).is_err());
+    /// # Ok::<(), minuit2::ParameterError>(())
+    /// ```
+    ///
+    /// # Errors
+    /// Returns an error if the parameter does not exist or is fixed.
+    pub fn try_minos_error(&self, par: usize) -> Result<MinosError, ParameterError> {
+        check_free(self.minimum, par)?;
+        Ok(self.minos_error(par))
     }
 
     /// Lower crossing only.
@@ -257,8 +284,9 @@ impl<'a> MnMinos<'a> {
         let err = p.error();
         let val = p.value();
 
-        // Check if parameter is fixed
-        if p.is_fixed() || p.is_const() {
+        // ROOT MnMinos.cxx asserts a valid minimum and a free parameter. A release build of ROOT
+        // skips the assertions; Minuit2Minimizer::GetMinosError then refuses the minimum instead.
+        if !self.minimum.is_valid() || p.is_fixed() || p.is_const() {
             return MnCross::invalid(0);
         }
 
@@ -282,5 +310,7 @@ impl<'a> MnMinos<'a> {
 }
 
 fn default_cross_calls(nvar: usize) -> usize {
-    2 * (nvar + 1) * default_max_fcn(nvar)
+    default_max_fcn(nvar)
+        .saturating_mul(nvar.saturating_add(1))
+        .saturating_mul(2)
 }

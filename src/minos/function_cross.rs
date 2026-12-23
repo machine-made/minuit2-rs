@@ -4,16 +4,19 @@
 //! Migrad runs with the scanned parameter fixed.
 //! A first fit inside the crossing tolerance is the returned crossing.
 
-use std::ops::ControlFlow::{Break, Continue};
+use nalgebra::DMatrix;
 
+use crate::covariance_squeeze::squeeze_error;
 use crate::fcn::FCN;
 use crate::migrad::MnMigrad;
 use crate::minimum::FunctionMinimum;
-use crate::parabola::{MnParabolaPoint, from_3_points};
+use crate::minimum::error::MinimumError;
 use crate::parameter::MinuitParameter;
 use crate::strategy::MnStrategy;
+use crate::user_parameter_state::MnUserParameterState;
 
 use super::cross::MnCross;
+use super::search::{CrossingSearch, SearchError, TOLERANCE, Trial};
 
 /// Find where F(par) = Fmin + Up along one parameter direction.
 ///
@@ -30,14 +33,6 @@ use super::cross::MnCross;
     clippy::too_many_arguments,
     reason = "the public signature stays as it is"
 )]
-#[expect(
-    clippy::too_many_lines,
-    reason = "keeps the crossing search branches together in reference order"
-)]
-#[expect(
-    clippy::manual_midpoint,
-    reason = "keeps the operation order of the ROOT reference"
-)]
 pub fn find_crossing(
     fcn: &dyn FCN,
     minimum: &FunctionMinimum,
@@ -53,314 +48,254 @@ pub fn find_crossing(
     }
     let up = minimum.up();
     let fmin = minimum.fval();
-    let _nvar = minimum.n_variable_params();
 
     // Use lower strategy for internal Migrad calls
-    let mgr_strategy = if strategy.strategy() > 0 {
-        MnStrategy::new(strategy.strategy() - 1)
-    } else {
-        MnStrategy::new(0)
-    };
+    let mgr_strategy = MnStrategy::new(strategy.strategy().saturating_sub(1));
     // ROOT uses the caller tolerance only for Migrad.
-    // The crossing tolerance stays at 0.01.
+    // The crossing tolerance is fixed.
     let mgr_tlr = 0.5 * tlr;
-    let tlr = 0.01;
-
-    let tlf = tlr * up;
-    let tla = tlr;
-    let target = fmin + up;
+    let tlf = TOLERANCE * up;
 
     let p = minimum.user_state().parameter(par);
     let line = CrossingLine::new(p, pmid, pdir);
     let mut nfcn_total = 0;
-    let mut fit = |a| {
+    let mut last = None;
+    // Each refit starts from the result of the last one.
+    let mut start = RefitStart::new(minimum).with_values(correlated_start(minimum, par, pdir));
+    let refit = |a| {
         let remaining = maxcalls.saturating_sub(nfcn_total);
         if remaining == 0 {
-            return Break(MnCross::call_limit_reached(nfcn_total));
+            return Err(Box::new(MnCross::call_limit_reached(nfcn_total)));
         }
         let (step, value, at_limit) = line.position(a);
         if !value.is_finite() {
-            return Break(MnCross::invalid(nfcn_total));
+            return Err(Box::new(MnCross::invalid(nfcn_total)));
         }
 
-        let minimum = run_migrad_fixed(fcn, minimum, par, value, &mgr_strategy, mgr_tlr, remaining);
-        nfcn_total += minimum.nfcn();
+        let (minimum, calls) = refit(
+            fcn,
+            minimum,
+            &start,
+            &[(par, value)],
+            &mgr_strategy,
+            mgr_tlr,
+            remaining,
+        );
+        nfcn_total = nfcn_total.saturating_add(calls);
         let score = minimum.fval();
         if minimum.reached_call_limit() {
-            return Break(MnCross::call_limit_with_state(
+            return Err(Box::new(MnCross::call_limit_with_state(
                 minimum.user_state().clone(),
                 nfcn_total,
-            ));
+            )));
         }
         if !minimum.is_valid() || !score.is_finite() {
-            return Break(MnCross::invalid(nfcn_total));
+            return Err(Box::new(MnCross::invalid(nfcn_total)));
         }
         if is_new_minimum(score, fmin, tlf) {
-            return Break(MnCross::new_minimum_found(
+            return Err(Box::new(MnCross::new_minimum_found(
                 minimum.user_state().clone(),
                 nfcn_total,
-            ));
+            )));
         }
-        if at_limit && score <= target {
-            return Break(MnCross::bounded_endpoint(
+        if at_limit && score <= fmin + up {
+            return Err(Box::new(MnCross::bounded_endpoint(
                 step,
                 minimum.user_state().clone(),
                 nfcn_total,
-            ));
+            )));
         }
-        Continue((step, minimum, nfcn_total))
+        start = RefitStart::new(&minimum);
+        last = Some(minimum.user_state().clone());
+        Ok(Trial {
+            step,
+            excess: (score - fmin) - up,
+        })
     };
 
-    let (a0, migrad_result, mut nfcn_total) = match fit(0.0) {
-        Continue(trial) => trial,
-        Break(crossing) => return crossing,
-    };
-    let f0 = migrad_result.fval();
-
-    // --- Phase 3: Heuristic step ---
-    let adjustment = if (f0 - fmin).abs() < up * 0.01 {
-        // Very close to fmin — take a unit step
-        1.0
-    } else {
-        let ratio = up / (f0 - fmin);
-        if ratio > 0.0 {
-            (ratio.sqrt() - 1.0).clamp(-0.5, 1.0)
-        } else {
-            1.0
-        }
-    };
-
-    // Scale the adjustment from the distance actually traveled if the first
-    // step was clipped. The returned multiplier keeps the original scan scale.
-    let aopt = a0 + adjustment * (1.0 + a0);
-    if (f0 - target).abs() < tlf {
-        let (step, _, _) = line.position(aopt);
-        let state = migrad_result.user_state().clone();
-        return MnCross::valid(step, state, nfcn_total);
+    let minimum_step = Some((p.value() - pmid) / pdir).filter(|step| step.is_finite());
+    let result = CrossingSearch::new(refit, up, minimum_step).run();
+    match (result, last) {
+        (Ok(step), Some(state)) => MnCross::valid(line.position(step).0, state, nfcn_total),
+        (Err(SearchError::Refit(crossing)), _) => *crossing,
+        (Err(SearchError::NotFound), _) | (Ok(_), None) => MnCross::invalid(nfcn_total),
     }
-
-    // --- Phase 4: Second Migrad ---
-    let (a1, migrad2, calls) = match fit(aopt) {
-        Continue(trial) => trial,
-        Break(crossing) => return crossing,
-    };
-    nfcn_total = calls;
-    let f1 = migrad2.fval();
-
-    // --- Phase 5: Ensure positive slope ---
-    let f_left = f0;
-    let a_left = a0;
-    let mut f_right = f1;
-    let mut a_right = a1;
-
-    // On a steep profile both trials can overshoot by more than the crossing
-    // tolerance. Bracket against the minimum on the same scan line.
-    let level = fmin + up;
-    let a_min = (p.value() - pmid) / pdir;
-    if f0 - level > tlf && f1 - level > tlf && a_min.is_finite() && a_min < a1 {
-        let mut inner = (a_min, -up);
-        let mut outer = (a1, f1 - level);
-        for _ in 0..30 {
-            let fraction = -inner.1 / (outer.1 - inner.1);
-            let a = if (0.2..=0.8).contains(&fraction) {
-                inner.0 + fraction * (outer.0 - inner.0)
-            } else {
-                inner.0.midpoint(outer.0)
-            };
-            let (a, mgr, calls) = match fit(a) {
-                Continue(trial) => trial,
-                Break(crossing) => return crossing,
-            };
-            nfcn_total = calls;
-            let delta = mgr.fval() - level;
-            if delta.abs() < 0.1 * tlf {
-                return MnCross::valid(a, mgr.user_state().clone(), nfcn_total);
-            }
-            if delta < 0.0 {
-                inner = (a, delta);
-            } else {
-                outer = (a, delta);
-            }
-        }
-        return MnCross::invalid(nfcn_total);
-    }
-
-    // dfda = (f1 - f0) / (a1 - a0)
-    let mut dfda = if (a1 - a0).abs() > 1e-15 {
-        (f1 - f0) / (a1 - a0)
-    } else {
-        0.0
-    };
-
-    // If slope is negative, we need to go further
-    let mut maxiter_slope = 15;
-    while dfda < 0.0 && maxiter_slope > 0 {
-        maxiter_slope -= 1;
-        let (step, mgr, calls) = match fit(a_right + 0.2) {
-            Continue(trial) => trial,
-            Break(crossing) => return crossing,
-        };
-        if step <= a_right {
-            return MnCross::invalid(calls);
-        }
-        a_right = step;
-        nfcn_total = calls;
-
-        f_right = mgr.fval();
-        dfda = (f_right - f_left) / (a_right - a_left);
-    }
-
-    if dfda <= 0.0 || !dfda.is_finite() {
-        return MnCross::invalid(nfcn_total);
-    }
-
-    // --- Phase 6: Linear extrapolation to crossing ---
-    let mut a_cross = a_left + (target - f_left) / dfda;
-    let (step, mgr_cross, calls) = match fit(a_cross) {
-        Continue(trial) => trial,
-        Break(crossing) => return crossing,
-    };
-    a_cross = step;
-    nfcn_total = calls;
-
-    let f_cross = mgr_cross.fval();
-
-    // Check convergence
-    let adist = (a_cross - a_right).abs();
-    let fdist = (f_cross - fmin - up).abs();
-    let tla_scaled = if aopt.abs() > 1.0 {
-        tla * aopt.abs()
-    } else {
-        tla
-    };
-
-    if adist < tla_scaled && fdist < tlf {
-        let state = mgr_cross.user_state().clone();
-        return MnCross::valid(a_cross, state, nfcn_total);
-    }
-
-    // --- Phase 7: Parabolic convergence ---
-    // We have 3 points: (a_left, f_left), (a_right, f_right), (a_cross, f_cross)
-    let mut pts = Vec::from([(a_left, f_left), (a_right, f_right), (a_cross, f_cross)]);
-    pts.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-
-    let maxitr = 15;
-    for _itr in 0..maxitr {
-        // Sort points by parameter value
-        pts.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-
-        // Fit parabola through 3 points (function value vs parameter value)
-        let p1 = MnParabolaPoint::new(pts[0].0, pts[0].1);
-        let p2 = MnParabolaPoint::new(pts[1].0, pts[1].1);
-        let p3 = MnParabolaPoint::new(pts[2].0, pts[2].1);
-
-        let parab = from_3_points(p1, p2, p3);
-
-        // Where does the parabola equal fmin + up?
-        // a*x^2 + b*x + c = fmin + up
-        // a*x^2 + b*x + (c - fmin - up) = 0
-        let disc = parab.b() * parab.b() - 4.0 * parab.a() * (parab.c() - target);
-
-        if disc < 0.0 || parab.a().abs() < 1e-15 {
-            // Parabola doesn't cross target — fall back to linear
-            let slope = (pts[2].1 - pts[0].1) / (pts[2].0 - pts[0].0);
-            if slope.abs() < 1e-15 {
-                return MnCross::invalid(nfcn_total);
-            }
-            a_cross = pts[0].0 + (target - pts[0].1) / slope;
-        } else {
-            let sqrt_disc = disc.sqrt();
-            let root1 = (-parab.b() + sqrt_disc) / (2.0 * parab.a());
-            let root2 = (-parab.b() - sqrt_disc) / (2.0 * parab.a());
-
-            // Choose root closest to the bracket
-            let mid_a = 0.5 * (pts[0].0 + pts[2].0);
-            a_cross = if (root1 - mid_a).abs() < (root2 - mid_a).abs() {
-                root1
-            } else {
-                root2
-            };
-        }
-
-        // Clamp to reasonable range (slightly beyond bracket)
-        let smalla = 0.01 * (pts[2].0 - pts[0].0).abs().max(1e-10);
-        let a_lo = pts[0].0 - smalla;
-        let a_hi = pts[2].0 + smalla;
-        a_cross = a_cross.clamp(a_lo, a_hi);
-
-        let (step, mgr, calls) = match fit(a_cross) {
-            Continue(trial) => trial,
-            Break(crossing) => return crossing,
-        };
-        a_cross = step;
-        nfcn_total = calls;
-
-        let f_new = mgr.fval();
-
-        // Check convergence
-        let adist = (a_cross - pts[1].0).abs();
-        let fdist = (f_new - target).abs();
-        let tla_scaled = if aopt.abs() > 1.0 {
-            tla * aopt.abs()
-        } else {
-            tla
-        };
-
-        if adist < tla_scaled && fdist < tlf {
-            let state = mgr.user_state().clone();
-            return MnCross::valid(a_cross, state, nfcn_total);
-        }
-
-        // Replace the farthest-from-target point
-        let new_pt = (a_cross, f_new);
-        // Find which existing point to replace: the one whose f is farthest from target
-        let mut worst_idx = 0;
-        let mut worst_dist = (pts[0].1 - target).abs();
-        for (idx, pt) in pts.iter().enumerate().skip(1) {
-            let d = (pt.1 - target).abs();
-            if d > worst_dist {
-                worst_dist = d;
-                worst_idx = idx;
-            }
-        }
-        pts[worst_idx] = new_pt;
-    }
-
-    // Didn't converge after maxitr — return best estimate
-    MnCross::invalid(nfcn_total)
 }
 
-/// Run Migrad with one parameter fixed at a given value.
+/// Start values for the refits: every free parameter moves along with the scanned one.
+///
+/// ROOT moves them to the edge of the error ellipse in internal coordinates.
+fn correlated_start(minimum: &FunctionMinimum, par: usize, direction: f64) -> Vec<f64> {
+    let trafo = minimum.seed().trafo();
+    let state = minimum.state();
+    let mut values = external_values(minimum.user_state());
+    let Some(scanned) = trafo.int_of_ext(par).filter(|_| state.error().is_valid()) else {
+        return values;
+    };
+    let covariance = state.error().matrix();
+    // The sign follows ROOT on purpose: an upper limit can reverse the internal coordinate,
+    // and the hidden parameters then start on the opposite side. The refits recover.
+    let shift = direction.signum() * (2.0 * minimum.up() / covariance[(scanned, scanned)]).sqrt();
+    for (int, &fitted) in state.parameters().vec().iter().enumerate() {
+        let ext = trafo.ext_of_int(int);
+        let moved = trafo.int2ext(ext, fitted + shift * covariance[(int, scanned)]);
+        if int != scanned && moved.is_finite() {
+            if let Some(value) = values.get_mut(ext) {
+                *value = moved;
+            }
+        }
+    }
+    values
+}
+
+pub(crate) fn external_values(state: &MnUserParameterState) -> Vec<f64> {
+    (0..state.len())
+        .map(|i| state.parameter(i).value())
+        .collect()
+}
+
+/// Where a refit starts: values, errors, limits and the inverse Hessian of a fit.
+///
+/// ROOT keeps one Migrad object for all refits of a search. Each refit then
+/// starts from the values, the errors and the covariance of the one before.
+#[derive(Debug, Clone)]
+pub(crate) struct RefitStart {
+    state: MnUserParameterState,
+    values: Vec<f64>,
+    error: Option<MinimumError>,
+}
+
+impl RefitStart {
+    /// Start from the result of `fit`.
+    pub(crate) fn new(fit: &FunctionMinimum) -> Self {
+        let state = fit.user_state().clone();
+        let error = fit.state().error();
+        Self {
+            values: external_values(&state),
+            state,
+            error: error.is_valid().then(|| error.clone()),
+        }
+    }
+
+    /// Start from other parameter values.
+    pub(crate) fn with_values(mut self, values: Vec<f64>) -> Self {
+        self.values = values;
+        self
+    }
+
+    /// Start without a covariance, so that Migrad measures the curvature at the start.
+    pub(crate) fn without_covariance(mut self) -> Self {
+        self.error = None;
+        self
+    }
+
+    /// Return whether `fit` moved a parameter by more than its error at the fitted minimum.
+    ///
+    /// Parameters in `held` do not count.
+    fn is_far_from(
+        &self,
+        fit: &FunctionMinimum,
+        fitted: &FunctionMinimum,
+        held: &[(usize, f64)],
+    ) -> bool {
+        let errors = fitted.user_state().errors();
+        let ends = external_values(fit.user_state());
+        self.values
+            .iter()
+            .zip(&ends)
+            .zip(&errors)
+            .enumerate()
+            .filter(|(i, _)| held.iter().all(|(index, _)| index != i))
+            .any(|(_, ((start, end), error))| (end - start).abs() > *error)
+    }
+
+    /// Inverse Hessian of the parameters that stay free when those in `held` are fixed.
+    ///
+    /// The internal value of a limited parameter comes from its external value again, between
+    /// -90 and 90 degrees. If the fit ended outside of that range, the covariances of this
+    /// parameter have the wrong sign in the new start. ROOT does the same. It changes the path
+    /// of the refit, not the function that it minimizes.
+    fn inverse_hessian(&self, held: &[(usize, f64)]) -> Option<DMatrix<f64>> {
+        let mut free: Vec<usize> = (0..self.state.len())
+            .filter(|&i| {
+                let p = self.state.parameter(i);
+                !p.is_fixed() && !p.is_const()
+            })
+            .collect();
+        let mut error = self.error.clone()?;
+        for (index, _) in held {
+            if let Some(row) = free.iter().position(|i| i == index) {
+                if row < error.matrix().nrows() {
+                    error = squeeze_error(&error, row);
+                    free.remove(row);
+                }
+            }
+        }
+        (!free.is_empty()).then(|| error.matrix().clone())
+    }
+}
+
+/// Refit from `start` with each parameter in `held` fixed, and return the number of calls.
+///
+/// ROOT makes one fit from the covariance in `start`. On a curved valley its first step can
+/// land on the other side of the valley, in a higher local minimum. A long way from start to
+/// end is the sign of that. This function then fits again without the covariance, and returns
+/// the second fit if it is clearly lower. It does the same if the first fit is invalid.
+pub(crate) fn refit(
+    fcn: &dyn FCN,
+    fitted: &FunctionMinimum,
+    start: &RefitStart,
+    held: &[(usize, f64)],
+    strategy: &MnStrategy,
+    tolerance: f64,
+    maxcalls: usize,
+) -> (FunctionMinimum, usize) {
+    let fit = run_migrad_fixed(fcn, start, held, strategy, tolerance, maxcalls);
+    let calls = fit.nfcn();
+    let remaining = maxcalls.saturating_sub(calls);
+    let is_settled = fit.is_valid() && !start.is_far_from(&fit, fitted, held);
+    if is_settled || fit.reached_call_limit() || remaining == 0 || start.error.is_none() {
+        return (fit, calls);
+    }
+    let start = start.clone().without_covariance();
+    let again = run_migrad_fixed(fcn, &start, held, strategy, tolerance, remaining);
+    let calls = calls.saturating_add(again.nfcn());
+    let is_lower = again.fval() < fit.fval() - TOLERANCE * fitted.up();
+    let is_better = if fit.is_valid() {
+        again.is_valid() && is_lower
+    } else {
+        // Without a valid fit, the caller must learn that the calls ran out.
+        again.is_valid() || again.reached_call_limit()
+    };
+    if is_better {
+        (again, calls)
+    } else {
+        (fit, calls)
+    }
+}
+
+/// Run Migrad from `start` with each parameter in `held` fixed at its given value.
 fn run_migrad_fixed(
     fcn: &dyn FCN,
-    minimum: &FunctionMinimum,
-    fix_par: usize,
-    fix_val: f64,
+    start: &RefitStart,
+    held: &[(usize, f64)],
     strategy: &MnStrategy,
     tolerance: f64,
     maxcalls: usize,
 ) -> FunctionMinimum {
-    let user_state = minimum.user_state();
-    let nparams = user_state.len();
-
     let mut builder = MnMigrad::new()
         .with_strategy(strategy.strategy())
         .tolerance(tolerance)
-        .max_fcn(maxcalls);
-
-    // Add all parameters from the minimum, with the scan parameter fixed
-    for i in 0..nparams {
-        let p = user_state.parameter(i);
-        let val = if i == fix_par { fix_val } else { p.value() };
-        builder = add_parameter_to_builder(builder, p, val);
-        if i != fix_par && p.is_fixed() && !p.is_const() {
+        .max_fcn(maxcalls)
+        .inverse_hessian(start.inverse_hessian(held));
+    for (i, &value) in start.values.iter().enumerate() {
+        let p = start.state.parameter(i);
+        let held = held.iter().find(|(index, _)| *index == i);
+        builder = add_parameter_to_builder(builder, p, held.map_or(value, |&(_, value)| value));
+        if held.is_some() || (p.is_fixed() && !p.is_const()) {
             builder = builder.fix(i);
         }
     }
-
-    // Fix the scan parameter.
-    builder = builder.fix(fix_par);
-
     builder.minimize(fcn)
 }
 
@@ -435,4 +370,33 @@ fn add_parameter_to_builder(mut builder: MnMigrad, p: &MinuitParameter, val: f64
         builder = builder.add(p.name(), val, err.max(1e-10));
     }
     builder
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On `x^2 + xy + y^2` the best `y` for a given `x` is `-x / 2`, and the objective rises
+    /// by one at `x = sqrt(4 / 3)`.
+    #[test]
+    fn hidden_parameters_start_at_the_edge_of_the_error_ellipse() {
+        let f = |p: &[f64]| p[0] * p[0] + p[0] * p[1] + p[1] * p[1];
+        let minimum = MnMigrad::new()
+            .add("x", 1.0, 0.1)
+            .add("y", -1.0, 0.1)
+            .minimize(&f);
+        assert!(minimum.is_valid());
+        let fitted = minimum.params();
+        let edge = (4.0_f64 / 3.0).sqrt();
+        for direction in [1.0, -1.0] {
+            let start = correlated_start(&minimum, 0, direction);
+            assert_eq!(start[0], fitted[0], "the caller sets the scanned value");
+            let shift = start[1] - fitted[1];
+            // Migrad builds its covariance from updates, so it is not exact.
+            assert!(
+                (shift + 0.5 * direction * edge).abs() < 0.02,
+                "direction {direction}: y moves by {shift}"
+            );
+        }
+    }
 }
