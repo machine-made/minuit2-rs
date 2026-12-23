@@ -88,6 +88,16 @@ export function ContourChart({
       )
       .join(" ");
 
+  // The line joins every point. At most 16 of them get a mark.
+  const markCount = Math.min(16, activePoints.length);
+  const markedPoints = Array.from(
+    { length: markCount },
+    (_, index) =>
+      activePoints[
+        Math.floor((index * activePoints.length) / markCount)
+      ] as number[],
+  );
+
   const contourPath =
     activePoints.length > 0
       ? `${toPath(activePoints.map((p) => [p[0] as number, p[1] as number]))} Z`
@@ -195,7 +205,7 @@ export function ContourChart({
         {contourPath ? (
           <path d={contourPath} className="contour-line" fill="none" />
         ) : null}
-        {activePoints.map((point, index) => (
+        {markedPoints.map((point, index) => (
           <circle
             key={index}
             cx={scaleX(point[0] as number)}

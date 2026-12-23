@@ -1,7 +1,7 @@
 import * as SliderPrimitive from "@radix-ui/react-slider";
 import * as SwitchPrimitive from "@radix-ui/react-switch";
 import type { CaseMeta } from "../cases.ts";
-import { sliderRange } from "../chartUtils.ts";
+import { hesseError, sliderRange } from "../chartUtils.ts";
 import { sig, sigSigned } from "../format.ts";
 import type { FitResult, Spec } from "../types.ts";
 
@@ -157,7 +157,7 @@ export function ParameterDeck({
                 <div className="min-w-0">
                   <div className="text-[11px] text-slate-400">HESSE ±</div>
                   <div className="text-slate-200 whitespace-nowrap">
-                    {isFixed ? "fixed" : sig(param.hesse_fresh, 4)}
+                    {isFixed ? "fixed" : sig(hesseError(result, index), 4)}
                   </div>
                 </div>
                 <div className="col-span-2 min-w-0 sm:col-span-1">

@@ -1,4 +1,10 @@
-import { formatAxisTick, makeScale, paddedDomain } from "../chartUtils.ts";
+import { useId } from "react";
+import {
+  formatAxisTick,
+  hesseError,
+  makeScale,
+  paddedDomain,
+} from "../chartUtils.ts";
 import type { FitResult, ProfileResult } from "../types.ts";
 
 interface ProfileChartProps {
@@ -33,7 +39,9 @@ export function ProfileChart({
   const plotW = width - margin.left - margin.right;
   const plotH = height - margin.top - margin.bottom;
 
+  const clipId = useId();
   const points = profile?.points ?? [];
+  const slicePoints = profile?.slice_points ?? [];
   const xs = points.map((p) => p.x);
   const xDomain =
     xs.length > 1
@@ -41,7 +49,7 @@ export function ProfileChart({
       : paddedDomain([param?.value ?? 0], false);
 
   const best = param?.value ?? 0;
-  const sigma = param?.hesse_fresh ?? null;
+  const sigma = hesseError(result, selectedParam);
   const profileValues = points.flatMap((point) =>
     point.profile !== null && Number.isFinite(point.profile)
       ? [point.profile]
@@ -60,11 +68,13 @@ export function ProfileChart({
   const xTicks = scaleX.ticks(4);
   const yTicks = [0, 1, 4, 9].filter((v) => v <= yCeiling);
 
-  const toClippedPath = (vals: Array<[number, number]>) =>
+  // The plot area clips the lines. Values cut before they are joined would
+  // bend the last segment.
+  const toPath = (vals: Array<[number, number]>) =>
     vals
       .map(
         ([x, y], idx) =>
-          `${idx === 0 ? "M" : "L"}${scaleX(x).toFixed(1)},${scaleY(Math.min(yCeiling, Math.max(0, y))).toFixed(1)}`,
+          `${idx === 0 ? "M" : "L"}${scaleX(x).toFixed(1)},${scaleY(Math.max(0, y)).toFixed(1)}`,
       )
       .join(" ");
 
@@ -72,7 +82,7 @@ export function ProfileChart({
   {
     let current: Array<[number, number]> = [];
     const flush = () => {
-      if (current.length > 1) profileSegments.push(toClippedPath(current));
+      if (current.length > 1) profileSegments.push(toPath(current));
       current = [];
     };
     for (const point of points) {
@@ -81,14 +91,13 @@ export function ProfileChart({
     }
     flush();
   }
-  const slicePath =
-    points.length > 1 ? toClippedPath(points.map((p) => [p.x, p.slice])) : "";
+  const slicePath = slicePoints.length > 1 ? toPath(slicePoints) : "";
   const hessePath =
-    sigma !== null && sigma > 0 && points.length > 1
-      ? toClippedPath(
-          points.map((p) => {
-            const z = (p.x - best) / sigma;
-            return [p.x, z * z];
+    sigma !== null && sigma > 0 && slicePoints.length > 1
+      ? toPath(
+          slicePoints.map(([x]) => {
+            const z = (x - best) / sigma;
+            return [x, z * z];
           }),
         )
       : "";
@@ -215,26 +224,33 @@ export function ProfileChart({
           />
         ) : null}
 
-        {slicePath ? (
-          <path
-            d={slicePath}
-            fill="none"
-            stroke="#818cf8"
-            strokeWidth={1.4}
-            strokeDasharray="2 3"
-          />
-        ) : null}
-        {hessePath ? (
-          <path d={hessePath} className="ellipse" fill="none" />
-        ) : null}
-        {profileSegments.map((segment, index) => (
-          <path
-            key={`profile-${index}`}
-            d={segment}
-            className="contour-line"
-            fill="none"
-          />
-        ))}
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={margin.left} y={margin.top} width={plotW} height={plotH} />
+          </clipPath>
+        </defs>
+        <g clipPath={`url(#${clipId})`}>
+          {slicePath ? (
+            <path
+              d={slicePath}
+              fill="none"
+              stroke="#818cf8"
+              strokeWidth={1.4}
+              strokeDasharray="2 3"
+            />
+          ) : null}
+          {hessePath ? (
+            <path d={hessePath} className="ellipse" fill="none" />
+          ) : null}
+          {profileSegments.map((segment, index) => (
+            <path
+              key={`profile-${index}`}
+              d={segment}
+              className="contour-line"
+              fill="none"
+            />
+          ))}
+        </g>
 
         <circle cx={scaleX(best)} cy={scaleY(0)} r={4} className="centre-dot" />
 

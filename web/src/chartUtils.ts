@@ -1,9 +1,23 @@
 import { scaleLinear, scaleLog } from "d3-scale";
-import type { Spec } from "./types.ts";
+import type { FitResult, Spec } from "./types.ts";
 
 export function makeScale(log: boolean, domain: number[], range: number[]) {
   const scale = log ? scaleLog() : scaleLinear();
   return scale.domain(domain).range(range);
+}
+
+/**
+ * HESSE error of one parameter at the fit result, from the same covariance as
+ * the ellipse and the correlations. `hesse_fresh` is only for the comparison
+ * with iminuit: it starts from the first fit steps, which can be far wider
+ * than the errors.
+ */
+export function hesseError(
+  result: Pick<FitResult, "covariance">,
+  index: number,
+): number | null {
+  const variance = result.covariance?.[index]?.[index] ?? null;
+  return variance !== null && variance > 0 ? Math.sqrt(variance) : null;
 }
 
 export function paddedDomain(values: number[], log: boolean): [number, number] {

@@ -2,7 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { animate } from "motion/mini";
 import { CASES, caseMeta } from "./cases.ts";
-import { radialVelocityTimeXs } from "./curveSampling.ts";
+import { hesseError } from "./chartUtils.ts";
+import {
+  contourPointCount,
+  profileRange,
+  radialVelocityTimeXs,
+  TRANSIT_CURVE_POINTS,
+} from "./curveSampling.ts";
 import { CodeDrawer } from "./components/CodeDrawer.tsx";
 import { ContourChart } from "./components/ContourChart.tsx";
 import { CorrelationMatrix } from "./components/CorrelationMatrix.tsx";
@@ -58,7 +64,7 @@ function buildDenseXs(
     .filter((v) => Number.isFinite(v));
   const minX = Math.min(...xs);
   const maxX = Math.max(...xs);
-  const count = 160;
+  const count = caseId === "transit" ? TRANSIT_CURVE_POINTS : 160;
   if (caseId === "blazar" || caseId === "supernova") {
     const logLo = Math.log(minX);
     const logHi = Math.log(maxX);
@@ -86,7 +92,7 @@ export function App() {
   const nextIdRef = useRef(1);
   const fitTokenRef = useRef(0);
   const fitPendingRef = useRef(false);
-  const contourTokenRef = useRef(0);
+  const contourWorkerRef = useRef<Worker | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const prevCaseRef = useRef<string | null>(null);
   const defaultControlsRef = useRef<Record<string, Controls>>({});
@@ -121,13 +127,13 @@ export function App() {
     [number, number][] | null
   >(null);
   const [rvPhaseFolded, setRvPhaseFolded] = useState(true);
-  const [chartsMounted, setChartsMounted] = useState(false);
+  // 0: no charts, 1: fit and parameters, 2: also the row below them.
+  const [chartStage, setChartStage] = useState(0);
 
   const meta = caseMeta(caseId);
 
-  useEffect(() => {
+  const startWorker = useCallback(() => {
     const worker = new Worker("/worker.js", { type: "module" });
-    workerRef.current = worker;
     worker.onmessage = (event: MessageEvent<WorkerReply>) => {
       const reply = event.data;
       const pending = pendingRef.current.get(reply.id);
@@ -139,26 +145,37 @@ export function App() {
         pending.reject(new Error(reply.error ?? "worker request failed"));
       }
     };
+    return worker;
+  }, []);
+
+  useEffect(() => {
+    const worker = startWorker();
+    workerRef.current = worker;
     worker.onerror = (event) => {
       setStatus("error");
       setErrorText(event.message || "worker error");
     };
     return () => worker.terminate();
-  }, []);
+  }, [startWorker]);
 
-  const callWorker = useCallback((payload: Record<string, unknown>) => {
-    return new Promise<WorkerReply>((resolve, reject) => {
-      const worker = workerRef.current;
-      if (worker === null) {
-        reject(new Error("worker not ready"));
-        return;
-      }
-      const id = nextIdRef.current;
-      nextIdRef.current += 1;
-      pendingRef.current.set(id, { resolve, reject });
-      worker.postMessage({ id, ...payload });
-    });
-  }, []);
+  const callWorker = useCallback(
+    (
+      payload: Record<string, unknown>,
+      worker: Worker | null = workerRef.current,
+    ) => {
+      return new Promise<WorkerReply>((resolve, reject) => {
+        if (worker === null) {
+          reject(new Error("worker not ready"));
+          return;
+        }
+        const id = nextIdRef.current;
+        nextIdRef.current += 1;
+        pendingRef.current.set(id, { resolve, reject });
+        worker.postMessage({ id, ...payload });
+      });
+    },
+    [],
+  );
 
   const runFit = useCallback(
     async (
@@ -170,6 +187,7 @@ export function App() {
       const token = ++fitTokenRef.current;
       fitPendingRef.current = true;
       setStatus("fitting");
+      contourWorkerRef.current?.terminate();
       setContourLoading(false);
       setProfile(null);
       setProfileLoading(false);
@@ -248,14 +266,17 @@ export function App() {
     void runFit(initialCase, null, null, 2);
   }, [runFit]);
 
-  // Mount charts in a later task. The first result render then stays under 50 ms.
+  // Mount the charts in two later tasks. Each render then stays under 50 ms.
   const fittedCase = result?.case ?? null;
   useEffect(() => {
     if (fittedCase === null) {
-      setChartsMounted(false);
+      setChartStage(0);
       return;
     }
-    const timer = window.setTimeout(() => setChartsMounted(true), 0);
+    let timer = window.setTimeout(() => {
+      setChartStage(1);
+      timer = window.setTimeout(() => setChartStage(2), 0);
+    }, 0);
     return () => window.clearTimeout(timer);
   }, [fittedCase]);
 
@@ -385,18 +406,9 @@ export function App() {
       return;
     }
     const sigma =
-      param.hesse_fresh && param.hesse_fresh > 0
-        ? param.hesse_fresh
-        : Math.max(spec.step * 2, Math.abs(param.value) * 0.05, 1e-4);
-    const halfSpan = Math.max(sigma * 2.7, spec.step * 0.5);
-    const lo =
-      spec.lower !== null
-        ? Math.max(spec.lower + 1e-7, param.value - halfSpan)
-        : param.value - halfSpan;
-    const hi =
-      spec.upper !== null
-        ? Math.min(spec.upper - 1e-7, param.value + halfSpan)
-        : param.value + halfSpan;
+      hesseError(result, selectedParam) ??
+      Math.max(spec.step * 2, Math.abs(param.value) * 0.05, 1e-4);
+    const [lo, hi] = profileRange(param.value, sigma, spec.lower, spec.upper);
     if (!(hi > lo)) return;
 
     let cancelled = false;
@@ -427,53 +439,58 @@ export function App() {
     };
   }, [result, selectedParam, callWorker]);
 
-  const handleSelectContourAxes = useCallback(
-    (axisX: number, axisY: number) => {
-      const contourToken = ++contourTokenRef.current;
-      const fitToken = fitTokenRef.current;
-      setContourAxes([axisX, axisY]);
-      setContourOverride(null);
-      setContourLoading(false);
+  // The fit brings a coarse contour of the default axes. This traces the
+  // shown contour with enough points for a smooth line, in its own worker.
+  useEffect(() => {
+    if (result === null || parityMode || fitPendingRef.current) return;
+    const [axisX, axisY] = contourAxes;
+    const isFree = (index: number) => result.specs[index]?.fixed === false;
+    if (!isFree(axisX) || !isFree(axisY)) return;
+    let cancelled = false;
+    const hasCoarseContour =
+      axisX === result.contour_axes[0] && axisY === result.contour_axes[1];
+    setContourOverride(null);
+    setContourLoading(!hasCoarseContour);
+    // A later task, so that the first picture and a dragged slider stay quick.
+    const timer = window.setTimeout(() => {
       if (fitPendingRef.current) return;
-      if (!result) return;
-      if (
-        axisX === result.contour_axes[0] &&
-        axisY === result.contour_axes[1]
-      ) {
-        setContourOverride(null);
-        return;
-      }
-      setContourLoading(true);
-      void callWorker({
-        type: "contour",
-        caseId: result.case,
-        values: result.parameters.map((p) => p.value),
-        fixed: result.specs.map((s) => s.fixed),
-        strategy,
-        axisX,
-        axisY,
-        nPoints: 14,
-      })
+      const worker = startWorker();
+      contourWorkerRef.current = worker;
+      void callWorker(
+        {
+          type: "contour",
+          caseId: result.case,
+          values: result.parameters.map((p) => p.value),
+          fixed: result.specs.map((s) => s.fixed),
+          strategy,
+          axisX,
+          axisY,
+          nPoints: contourPointCount(result.case),
+        },
+        worker,
+      )
         .then((reply) => {
-          if (
-            contourToken === contourTokenRef.current &&
-            fitToken === fitTokenRef.current &&
-            reply.contour
-          )
+          if (!cancelled && !fitPendingRef.current && reply.contour)
             setContourOverride(reply.contour);
         })
         .catch(() => {
-          // keep fallback
+          // The coarse contour stays.
         })
         .finally(() => {
-          if (
-            contourToken === contourTokenRef.current &&
-            fitToken === fitTokenRef.current
-          )
-            setContourLoading(false);
+          worker.terminate();
+          if (!cancelled) setContourLoading(false);
         });
-    },
-    [result, strategy, callWorker],
+    }, 150);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      contourWorkerRef.current?.terminate();
+    };
+  }, [result, contourAxes, strategy, startWorker, callWorker]);
+
+  const handleSelectContourAxes = useCallback(
+    (axisX: number, axisY: number) => setContourAxes([axisX, axisY]),
+    [],
   );
 
   const currentControls = controls[caseId];
@@ -591,7 +608,7 @@ export function App() {
 
   const fullPlotReady =
     result !== null &&
-    chartsMounted &&
+    chartStage === 2 &&
     profile !== null &&
     (result.case === "rotation" || curvePoints !== null);
 
@@ -741,7 +758,7 @@ export function App() {
             )}
           </section>
 
-          {result !== null && chartsMounted ? (
+          {result !== null && chartStage > 0 ? (
             <div ref={bodyRef} key={result.case} className="space-y-5">
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
                 <div className="flex flex-col gap-5 lg:col-span-7">
@@ -783,52 +800,54 @@ export function App() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-                <section className="panel">
-                  <h3 className="text-base font-semibold text-slate-50">
-                    2D Confidence Contour
-                  </h3>
-                  <p className="mb-3 text-xs text-slate-400">
-                    Exact profiled Δχ² = 1 contour vs linear HESSE ellipse.
-                  </p>
-                  <ContourChart
-                    result={result}
-                    contourOverride={contourOverride}
-                    axisX={contourAxes[0]}
-                    axisY={contourAxes[1]}
-                    loading={contourLoading}
-                    onSelectAxes={handleSelectContourAxes}
-                  />
-                </section>
+              {chartStage === 2 ? (
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+                  <section className="panel">
+                    <h3 className="text-base font-semibold text-slate-50">
+                      2D Confidence Contour
+                    </h3>
+                    <p className="mb-3 text-xs text-slate-400">
+                      Exact profiled Δχ² = 1 contour vs linear HESSE ellipse.
+                    </p>
+                    <ContourChart
+                      result={result}
+                      contourOverride={contourOverride}
+                      axisX={contourAxes[0]}
+                      axisY={contourAxes[1]}
+                      loading={contourLoading}
+                      onSelectAxes={handleSelectContourAxes}
+                    />
+                  </section>
 
-                <section className="panel">
-                  <h3 className="text-base font-semibold text-slate-50">
-                    1D Δχ² Likelihood Profile
-                  </h3>
-                  <p className="mb-3 text-xs text-slate-400">
-                    Profiled scan (other parameters re-minimized) vs HESSE
-                    parabola and fixed slice.
-                  </p>
-                  <ProfileChart
-                    result={result}
-                    profile={profile}
-                    selectedParam={selectedParam}
-                    loading={profileLoading}
-                    onSelectParam={setSelectedParam}
-                  />
-                </section>
+                  <section className="panel">
+                    <h3 className="text-base font-semibold text-slate-50">
+                      1D Δχ² Likelihood Profile
+                    </h3>
+                    <p className="mb-3 text-xs text-slate-400">
+                      Profiled scan (other parameters re-minimized) vs HESSE
+                      parabola and fixed slice.
+                    </p>
+                    <ProfileChart
+                      result={result}
+                      profile={profile}
+                      selectedParam={selectedParam}
+                      loading={profileLoading}
+                      onSelectParam={setSelectedParam}
+                    />
+                  </section>
 
-                <section className="panel">
-                  <h3 className="text-base font-semibold text-slate-50">
-                    HESSE Correlation Matrix
-                  </h3>
-                  <p className="mb-3 text-xs text-slate-400">
-                    Linear parameter correlation ρ(i, j) from the inverse
-                    Hessian.
-                  </p>
-                  <CorrelationMatrix result={result} />
-                </section>
-              </div>
+                  <section className="panel">
+                    <h3 className="text-base font-semibold text-slate-50">
+                      HESSE Correlation Matrix
+                    </h3>
+                    <p className="mb-3 text-xs text-slate-400">
+                      Linear parameter correlation ρ(i, j) from the inverse
+                      Hessian.
+                    </p>
+                    <CorrelationMatrix result={result} />
+                  </section>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </main>

@@ -270,8 +270,15 @@ try {
   try {
     const origin = `http://127.0.0.1:${port}`;
     const workerSessions = new Set<string>();
+    const endedSessions = new Set<string>();
     const workerNet = { requests: 0, foreign: [] as string[], csp: 0 };
     page.onEvent((method, params, sessionId) => {
+      if (method === "Target.detachedFromTarget") {
+        if (typeof params.sessionId === "string") {
+          endedSessions.add(params.sessionId);
+        }
+        return;
+      }
       if (method === "Target.attachedToTarget") {
         const child =
           typeof params.sessionId === "string" ? params.sessionId : sessionId;
@@ -298,10 +305,19 @@ try {
           .then(
             () => page.send("Runtime.runIfWaitingForDebugger", {}, child),
             (error: unknown) => {
-              console.error(`CDP attach ${type}: ${String(error)}`);
+              if (!endedSessions.has(child)) {
+                console.error(`CDP attach ${type}: ${String(error)}`);
+              }
               return page.send("Runtime.runIfWaitingForDebugger", {}, child);
             },
-          );
+          )
+          .catch((error: unknown) => {
+            // The page stops an outdated worker at any time, also while this
+            // script attaches to it. Only a worker that still runs is a fault.
+            if (endedSessions.has(child)) return;
+            failures += 1;
+            console.error(`FAIL CDP resume ${type}: ${String(error)}`);
+          });
         return;
       }
       if (!sessionId || !workerSessions.has(sessionId)) return;

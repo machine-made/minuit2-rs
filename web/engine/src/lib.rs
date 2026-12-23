@@ -9,6 +9,7 @@
 //! reference result as a JSON string, extended with the recorded
 //! evaluation trace, the fitted model curve, the data table, the
 //! parameter specs and the HESSE covariance matrix.
+#![forbid(unsafe_code)]
 
 #[path = "../../../examples/astro_shared/mod.rs"]
 mod astro_shared;

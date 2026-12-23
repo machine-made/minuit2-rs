@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { radialVelocityTimeXs } from "./curveSampling.ts";
+import { profileRange, radialVelocityTimeXs } from "./curveSampling.ts";
 import reference from "../../examples/data/astro/radial_velocity/reference.json";
 
 test("51 Peg time series resolves every 4.23 day orbit across the data span", () => {
@@ -23,4 +23,18 @@ test("APF curve at a 51 Peg observation follows the fitted orbit", () => {
   const plotted = model(x1) + ((model(x2) - model(x1)) * (at - x1)) / (x2 - x1);
   expect(model(at)).toBeCloseTo(-48.73, 1);
   expect(Math.abs(plotted - model(at))).toBeLessThan(0.5);
+});
+
+test("the 51 Peg period profile spans 2.7 HESSE errors, not the fit step", () => {
+  const period = reference.parameters[0]!;
+  const sigma = period.hesse_fresh!;
+  const [lo, hi] = profileRange(period.value, sigma, null, null);
+  expect((hi - period.value) / sigma).toBeCloseTo(2.7, 6);
+  expect((period.value - lo) / sigma).toBeCloseTo(2.7, 6);
+  // 19 scan points then lie 0.3 errors apart.
+  expect((hi - lo) / 18 / sigma).toBeCloseTo(0.3, 6);
+});
+
+test("a profile range stays inside the parameter limits", () => {
+  expect(profileRange(0.1, 1, 0, 1)).toEqual([1e-7, 1 - 1e-7]);
 });

@@ -51,6 +51,7 @@ export interface ProfileResult {
   lower_bound: number | null;
   upper_bound: number | null;
   points: ProfilePoint[];
+  slice_points: [number, number][];
 }
 
 export interface ContourResult {

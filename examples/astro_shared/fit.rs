@@ -250,7 +250,19 @@ pub fn compute(
         trace: RefCell::new(Vec::new()),
         record_trace,
     };
-    let minimum = builder(case, &starts_used, &fixed_used, strategy).minimize(&fcn);
+    // MIGRAD stops at an EDM of about 1e-8 for any smaller tolerance. The
+    // error of mass_to_light is 68 percent of its value, so that stop leaves
+    // more than the 1e-6 relative that the iminuit check allows. A second pass
+    // gives the rotation curve its last digits.
+    let first = builder(case, &starts_used, &fixed_used, strategy).minimize(&fcn);
+    let minimum = if matches!(case, Case::Rotation) && first.is_valid() {
+        let values: Vec<f64> = (0..spec_list.len())
+            .map(|index| first.user_state().parameter(index).value())
+            .collect();
+        builder(case, &values, &fixed_used, strategy).minimize(&fcn)
+    } else {
+        first
+    };
     if !minimum.is_valid() {
         return Err(format!(
             "{}: MIGRAD did not converge after {} evaluations (edm {:e}); check the parameter starts and steps in the case spec, or raise the call budget",
@@ -379,6 +391,45 @@ pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Add scan points where straight lines between the points miss the profile.
+///
+/// Each round halves the interval with the largest estimated gap, until every
+/// gap is below 0.05 in delta-chi2 or 24 points are added. Only the drawn part
+/// of the chart counts, up to a delta-chi2 of 9.5. A bend, such as another
+/// parameter that reaches its limit, gets most of the points.
+fn refine_profile(
+    points: &mut Vec<(f64, Option<f64>, f64)>,
+    mut scan: impl FnMut(f64) -> (f64, Option<f64>, f64),
+) {
+    const LARGEST_GAP: f64 = 0.05;
+    const DRAWN: f64 = 9.5;
+    for _ in 0..24 {
+        // The change of slope at a point, over the width of the interval
+        // beside it, bounds the gap in that interval for a smooth curve.
+        let mut worst = (LARGEST_GAP, None);
+        for (middle, three) in points.windows(3).enumerate() {
+            let (Some(y0), Some(y1), Some(y2)) = (three[0].1, three[1].1, three[2].1) else {
+                continue;
+            };
+            let (left, right) = (three[1].0 - three[0].0, three[2].0 - three[1].0);
+            let bend = ((y2 - y1) / right - (y1 - y0) / left).abs() / 4.0;
+            for (index, width, lowest) in
+                [(middle, left, y0.min(y1)), (middle + 1, right, y1.min(y2))]
+            {
+                let gap = bend * width * width / (left + right);
+                if lowest < DRAWN && gap > worst.0 {
+                    worst = (gap, Some(index));
+                }
+            }
+        }
+        let (_, Some(index)) = worst else {
+            return;
+        };
+        let x = f64::midpoint(points[index].0, points[index + 1].0);
+        points.insert(index + 1, scan(x));
+    }
+}
+
 /// Evaluate the 1D profiled and conditional delta-chi2 around `values` for `param_index`.
 #[allow(dead_code)] // Called by the browser engine.
 pub fn profile_1d(
@@ -434,38 +485,42 @@ pub fn profile_1d(
         grid.push(eff_lo + frac * (eff_hi - eff_lo));
     }
 
-    let mut points = Vec::with_capacity(grid.len());
-    let mut trial = values.to_vec();
-    let mut prof_fixed = fixed.to_vec();
-    prof_fixed[param_index] = true;
-
-    for &x in &grid {
+    // One scan point: x, the profile (none if the refit fails) and the slice.
+    let scan = |x: f64| {
+        let mut trial = values.to_vec();
+        let mut held = fixed.to_vec();
+        held[param_index] = true;
         trial[param_index] = x;
-        let slice_dchi2 = (fcn.value(&trial) - chi2_min).max(0.0);
-        let profile_dchi2 = if has_other_free {
-            let min = MnMigrad::new();
-            let mut fit = min;
-            for (index, item) in spec_list.iter().enumerate() {
-                fit = add_migrad(fit, item, trial[index], prof_fixed[index]);
-            }
-            let res = fit
-                .with_strategy(1)
-                .tolerance(1e-4)
-                .max_fcn(2_000)
-                .minimize(&fcn);
-            if res.is_valid() {
-                Some((res.fval() - chi2_min).max(0.0))
-            } else {
-                None
-            }
-        } else {
-            Some(slice_dchi2)
-        };
-        points.push(json!({
-            "x": x,
-            "profile": profile_dchi2,
-            "slice": slice_dchi2,
-        }));
+        let slice = (fcn.value(&trial) - chi2_min).max(0.0);
+        if !has_other_free {
+            return (x, Some(slice), slice);
+        }
+        let mut fit = MnMigrad::new();
+        for (index, item) in spec_list.iter().enumerate() {
+            fit = add_migrad(fit, item, trial[index], held[index]);
+        }
+        let refit = fit
+            .with_strategy(1)
+            .tolerance(1e-4)
+            .max_fcn(2_000)
+            .minimize(&fcn);
+        let profile = refit.is_valid().then(|| (refit.fval() - chi2_min).max(0.0));
+        (x, profile, slice)
+    };
+    let mut points: Vec<_> = grid.into_iter().map(scan).collect();
+    refine_profile(&mut points, scan);
+    let points: Vec<Value> = points
+        .into_iter()
+        .map(|(x, profile, slice)| json!({ "x": x, "profile": profile, "slice": slice }))
+        .collect();
+    let mut trial = values.to_vec();
+
+    // The slice needs one model evaluation per point, so it gets a fine grid.
+    let mut slice_points = Vec::with_capacity(241);
+    for i in 0..=240_u32 {
+        let x = eff_lo + f64::from(i) / 240.0 * (eff_hi - eff_lo);
+        trial[param_index] = x;
+        slice_points.push([x, (fcn.value(&trial) - chi2_min).max(0.0)]);
     }
 
     Ok(json!({
@@ -475,6 +530,7 @@ pub fn profile_1d(
         "lower_bound": spec.lower,
         "upper_bound": spec.upper,
         "points": points,
+        "slice_points": slice_points,
     }))
 }
 
@@ -521,7 +577,7 @@ pub fn contour_2d(
     }
     let contour = MnContours::new(&fcn, &hesse)
         .with_strategy(strategy)
-        .points(axis_x, axis_y, n_points.clamp(8, 32));
+        .points(axis_x, axis_y, n_points.clamp(8, 256));
     Ok(json!({
         "axis_x": axis_x,
         "axis_y": axis_y,
@@ -612,6 +668,63 @@ mod tests {
         let apf = eval_curve(Case::RadialVelocity, &values, &[1_000.0], 0.0).unwrap();
         let hires = eval_curve(Case::RadialVelocity, &values, &[1_000.0], 1.0).unwrap();
         assert!((hires[0] - apf[0] - values[6]).abs() < 1e-12);
+    }
+
+    // Independent value: central second differences of chi-square at the
+    // minimum give a period error of 5.672e-5 days.
+    #[test]
+    fn covariance_gives_the_51_peg_period_error() {
+        let fit = compute(Case::RadialVelocity, None, None, 2, false).unwrap();
+        let variance = fit.covariance.unwrap()[0][0].unwrap();
+        assert!((variance.sqrt() / 5.672e-5 - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn profile_carries_a_fine_slice_over_the_same_range() {
+        let values = [3.457, 2.21, 0.058, 0.143];
+        let profile = profile_1d(Case::Blazar, &values, &[false; 4], 1, 2.1, 2.3, 5).unwrap();
+        let slice = profile["slice_points"].as_array().unwrap();
+        let points = profile["points"].as_array().unwrap();
+        assert_eq!(slice.len(), 241);
+        for part in 0..5 {
+            let x = slice[part * 60][0].as_f64().unwrap();
+            let point = points.iter().find(|p| p["x"].as_f64() == Some(x)).unwrap();
+            assert_eq!(slice[part * 60][1], point["slice"]);
+        }
+    }
+
+    // The profile of w bends where omega_m reaches its lower limit. The line
+    // through the scan points must follow a scan with 241 points there.
+    #[test]
+    fn supernova_w_profile_line_follows_the_curve_at_the_bend() {
+        let fit = compute(Case::Supernova, None, None, 2, false).unwrap();
+        let values: Vec<f64> = fit.reference["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["value"].as_f64().unwrap())
+            .collect();
+        let line = |count: usize| -> Vec<(f64, f64)> {
+            let free = [false; 3];
+            let scan = profile_1d(Case::Supernova, &values, &free, 1, -0.7, -0.5, count);
+            scan.unwrap()["points"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| (p["x"].as_f64().unwrap(), p["profile"].as_f64().unwrap()))
+                .collect()
+        };
+        let drawn = line(7);
+        for (x, exact) in line(241) {
+            let index = drawn
+                .partition_point(|p| p.0 <= x)
+                .clamp(1, drawn.len() - 1);
+            let (a, b) = (drawn[index - 1], drawn[index]);
+            let shown = a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0);
+            if exact < 9.0 {
+                assert!((shown - exact).abs() < 0.1, "{x}: {shown} {exact}");
+            }
+        }
     }
 
     #[test]
