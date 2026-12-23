@@ -10,7 +10,7 @@
 - Fixed Every point that `MnContours` returns is on the contour level, within 2 percent of the error definition
 - Fixed `MnScanMinimizer` reports the steps of the parameters as errors and no covariance, as ROOT does. Every error was the square root of twice the error definition
 - Fixed A fit without free parameters is valid and takes one call
-- Added `MnContours` traces a contour that a parameter limit cuts, as ROOT does. It has two points on the limit, and the contour follows the limit between them. Earlier releases returned no points. This replaces the empty contour of #59 by Christoph Deil (@cdeil), whose check that an end below the level is never a contour point stays
+- Added `MnContours` traces a contour that a parameter limit cuts, as ROOT does. It has two points on the limit, and the contour follows the limit between them. Where two limits meet inside the contour, ROOT returns points below the level, and `MnContours` returns only points on it. Earlier releases returned no points. This replaces the empty contour of #59 by Christoph Deil (@cdeil), whose check that an end below the level is never a contour point stays
 - Added `ParameterError`, with `MnMinos::try_minos_error`, `MnContours::try_contour` and `MnScan::try_scan`. They name an unknown, fixed or repeated parameter instead of a panic or an invalid result
 - Fixed An analytical gradient that does not cover every free parameter gives an invalid fit, at the start and in a later iteration. It caused a panic
 - Fixed `MnContours` accepts any number of requested points. A very large number overflowed its call budget

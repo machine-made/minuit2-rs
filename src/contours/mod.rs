@@ -52,15 +52,20 @@ impl<'a> MnContours<'a> {
     /// Compute contour points for parameters `par_x` and `par_y`.
     ///
     /// Every other parameter is refitted at each point. The points follow the
-    /// contour counterclockwise, from the largest `par_x` value. Requests for
-    /// fewer than four points return the four MINOS extremes.
+    /// contour counterclockwise, from the largest `par_x` value. There are at
+    /// least four: the MINOS extremes come first, and a request for fewer returns
+    /// them all.
     ///
     /// A parameter limit can cut the contour. Two neighbouring points then lie on
     /// the limit, and the line between them is part of the boundary, as in ROOT.
+    /// Each limit adds a point, so a request for four can return up to eight.
+    /// Where two limits meet inside the contour, their corner is below the level
+    /// and not a point of the result. A line through the points cuts it off. ROOT
+    /// returns points there that are below the level.
     ///
-    /// Returns an empty vector if the fit or any MINOS side is invalid, or if a
-    /// refit falls below the fitted minimum by more than 1 percent of the error
-    /// definition.
+    /// Returns an empty vector if the fit or any MINOS side is invalid, if one of
+    /// the extremes is not found within the calls, or if a refit falls below the
+    /// fitted minimum by more than 1 percent of the error definition.
     /// Returns fewer points than requested if the search finds no further
     /// crossing or uses up its calls, as ROOT does.
     /// # Examples
@@ -179,7 +184,8 @@ fn trace(
     if !(x_minos.is_valid() && y_minos.is_valid()) {
         return Vec::new();
     }
-    let Some((extremes, right)) = extremes(finder, x_minos, y_minos) else {
+    // No contour without all four ends, whatever the reason.
+    let Ok((extremes, right)) = extremes(finder, x_minos, y_minos) else {
         return Vec::new();
     };
     let scale = (
@@ -189,15 +195,20 @@ fn trace(
 
     // The caller's `npoints` has no upper bound, so the list grows with the points found.
     let mut points = extremes;
+    // Gaps around a corner of two limits. The contour does not pass there.
+    let mut corners: Vec<(Point, Point)> = Vec::new();
     while points.len() < npoints {
-        let Some((index, from, to)) =
-            widest_gap(&points, scale, |from, to| finder.along_limit(from, to))
-        else {
+        let Some((index, from, to)) = widest_gap(&points, scale, |from, to| {
+            finder.along_limit(from, to) || corners.contains(&(from, to))
+        }) else {
             break;
         };
         match point_between(finder, from, to, scale) {
             Ok(point) => points.insert(index.saturating_add(1), point),
             Err(CrossingError::NewMinimum) => return Vec::new(),
+            Err(CrossingError::NotFound) if finder.on_limit(from) && finder.on_limit(to) => {
+                corners.push((from, to));
+            }
             Err(CrossingError::CallLimit | CrossingError::NotFound) => break,
         }
     }
@@ -213,12 +224,13 @@ fn trace(
 ///
 /// The other parameter is refitted at each end. Its value at the minimum lies on
 /// the contour only if the two parameters are not correlated. An end at a parameter
-/// limit can have two points. All points are in counterclockwise order.
+/// limit can have two points. All points are in counterclockwise order. An end without
+/// a point is an error.
 fn extremes(
     finder: &mut CrossingFinder,
     x_minos: &MinosError,
     y_minos: &MinosError,
-) -> Option<(Vec<Point>, Point)> {
+) -> Result<(Vec<Point>, Point), CrossingError> {
     let mut end = |minos: &MinosError, upper: bool| {
         let (error, crossing, capped) = if upper {
             (minos.upper_error(), minos.upper(), minos.at_upper_limit())
@@ -226,8 +238,11 @@ fn extremes(
             (minos.lower_error(), minos.lower(), minos.at_lower_limit())
         };
         let value = finder.inside(minos.parameter(), minos.min() + error);
-        let points = finder.end(crossing, (minos.parameter(), value), capped);
-        (!points.is_empty()).then_some(points)
+        let points = finder.end(crossing, (minos.parameter(), value), capped)?;
+        if points.is_empty() {
+            return Err(CrossingError::NotFound);
+        }
+        Ok(points)
     };
     let mut left = end(x_minos, false)?;
     let right = end(x_minos, true)?;
@@ -235,31 +250,36 @@ fn extremes(
     let mut top = end(y_minos, true)?;
     left.reverse();
     top.reverse();
-    let start = *right.first()?;
-    Some(([left, bottom, right, top].concat(), start))
+    let start = *right.first().ok_or(CrossingError::NotFound)?;
+    Ok(([left, bottom, right, top].concat(), start))
 }
 
 /// Neighbouring points with the largest scaled distance, and the index of the first.
 ///
 /// The gap between the last and the first point wins a tie, then the first gap.
-/// Two points on the same parameter limit have nothing between them to look for.
+/// A gap to `skip` has no point of the contour inside, such as two points on the
+/// same parameter limit.
 fn widest_gap(
     points: &[Point],
     scale: (f64, f64),
-    along_limit: impl Fn(Point, Point) -> bool,
+    skip: impl Fn(Point, Point) -> bool,
 ) -> Option<(usize, Point, Point)> {
     let last = points.len().checked_sub(1)?;
     let closing = (last, *points.last()?, *points.first()?);
     let distance = |from: Point, to: Point| {
         ((from.0 - to.0) * scale.0).powi(2) + ((from.1 - to.1) * scale.1).powi(2)
     };
-    let mut widest = closing;
-    for (index, (&from, &to)) in points.iter().zip(points.iter().skip(1)).enumerate() {
-        if distance(from, to) > distance(widest.1, widest.2) && !along_limit(from, to) {
-            widest = (index, from, to);
+    let neighbours = points.iter().zip(points.iter().skip(1)).enumerate();
+    let mut widest: Option<(usize, Point, Point)> = None;
+    for (index, from, to) in
+        std::iter::once(closing).chain(neighbours.map(|(index, (&from, &to))| (index, from, to)))
+    {
+        let wider = widest.is_none_or(|(_, a, b)| distance(from, to) > distance(a, b));
+        if wider && !skip(from, to) {
+            widest = Some((index, from, to));
         }
     }
-    Some(widest)
+    widest
 }
 
 /// Search outward at right angles to the line between two neighbours.

@@ -202,11 +202,15 @@ fn contour_follows_a_limit_that_cuts_it() {
         for points in [&points, &swapped] {
             assert_eq!(points.len(), 8);
             for &(x, y) in points {
+                // The search interpolates with a parabola, which is exact here. The largest
+                // error is 2.2e-16. The rest is room for another math library.
                 assert!((x.hypot(y) - 1.0).abs() < 1e-8, "({x}, {y})");
             }
         }
         let half = 0.866_025_403_784;
         for limit in [lo, hi].into_iter().filter(|limit| limit.abs() < 1.0) {
+            // A point on the limit has exactly its value, and the next point of the contour is
+            // 0.24 away. The tolerance only separates the two.
             let mut ends: Vec<f64> = points
                 .iter()
                 .filter(|point| (point.0 - limit).abs() < 1e-12)
@@ -234,6 +238,26 @@ fn contour_that_touches_a_limit_has_one_point_on_it() {
     }
 }
 
+/// Two limits that meet inside the contour leave a gap at their corner. The other gaps get the
+/// points. ROOT returns points on both limits there with a value of 0.35 and 0.28 instead of 1.
+#[test]
+fn contour_around_a_corner_of_two_limits_has_all_points_on_the_level() {
+    let f = |p: &[f64]| p[0] * p[0] + 1.5 * p[0] * p[1] + p[1] * p[1];
+    let minimum = MnMigrad::new()
+        .add_lower_limited("x", 0.5, 0.1, -0.9)
+        .add_upper_limited("y", 0.5, 0.1, 0.8)
+        .minimize(&f);
+    for npoints in [4, 8, 12, 40] {
+        let points = MnContours::new(&f, &minimum).points(0, 1, npoints);
+        assert_eq!(points.len(), npoints);
+        for &(x, y) in &points {
+            // The contour search accepts a point within 2 percent of the level.
+            assert!((f(&[x, y]) - 1.0).abs() < 0.02, "({x}, {y})");
+            assert!(x >= -0.9 && y <= 0.8, "({x}, {y})");
+        }
+    }
+}
+
 /// The search along a limit starts at the distance that ROOT uses. Another start gives the same
 /// points with another number of calls.
 #[test]
@@ -250,30 +274,40 @@ fn search_along_a_limit_starts_at_the_distance_of_root() {
 /// A lower value at a contour point means that the fit is not the minimum.
 ///
 /// The function has a hole at exactly one of the points. Only the last refit of the search for
-/// that point finds it, after other trials that are on the level.
+/// that point finds it, after other trials that are on the level. In the second fit, a limit cuts
+/// the contour at two points. A hole at one of them must not leave a contour with the other.
 #[test]
 fn contour_is_empty_if_the_last_refit_finds_a_lower_value() {
     let ellipse = |p: &[f64]| p[0] * p[0] + 1.5 * p[0] * p[1] + p[1] * p[1];
-    let fit = MnMigrad::new()
+    let free = MnMigrad::new()
         .add("x", 0.5, 0.1)
         .add("y", 0.5, 0.1)
         .minimize(&ellipse);
-    let points = MnContours::new(&ellipse, &fit).contour(0, 1, 12).points;
-    assert_eq!(points.len(), 12);
-    for hole in points {
-        let with_hole = |p: &[f64]| {
-            if (p[0], p[1]) == hole {
-                -1.0
-            } else {
-                ellipse(p)
-            }
-        };
-        let contour = MnContours::new(&with_hole, &fit).contour(0, 1, 12);
-        assert_eq!(contour.points, [], "hole at {hole:?}");
+    let limited = MnMigrad::new()
+        .add_lower_limited("x", 0.5, 0.1, -0.9)
+        .add("y", 0.5, 0.1)
+        .minimize(&ellipse);
+    for (fit, requested) in [(&free, 12), (&limited, 5), (&limited, 12)] {
+        let points = MnContours::new(&ellipse, fit).points(0, 1, requested);
+        assert_eq!(points.len(), requested);
+        for hole in points {
+            let with_hole = |p: &[f64]| {
+                if (p[0], p[1]) == hole {
+                    -1.0
+                } else {
+                    ellipse(p)
+                }
+            };
+            let points = MnContours::new(&with_hole, fit).points(0, 1, requested);
+            assert_eq!(points, [], "hole at {hole:?}");
+        }
     }
 }
 
 /// Compare with the points of ROOT Minuit2 6.36.08, which lists them from the lowest `x`.
+///
+/// The expected values have 12 decimals. Both programs take the same steps on these functions, and
+/// the largest difference is 3e-13. The tolerance of 1e-8 leaves room for another math library.
 #[track_caller]
 fn assert_points(points: &[(f64, f64)], expected: &[(f64, f64)]) {
     assert_eq!(points.len(), expected.len(), "{points:?}");
