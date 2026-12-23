@@ -4,12 +4,15 @@ Run differential comparisons between ROOT Minuit2 reference runner and Rust runn
 
 Inputs:
   - verification/workloads/root_minuit2_v6_36_08.json
+  - verification/workloads/root_contours.json, with --workloads
 
 Outputs:
   - reports/verification/raw/ref/<workload>.json
   - reports/verification/raw/rust/<workload>.json
   - reports/verification/diff_results.csv
   - reports/verification/diff_summary.md
+
+The exit status is 1 if a workload fails.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ class DiffOutcome:
     max_error_abs: float
     max_cov_abs: float
     minos_abs: float
+    contour_abs: float
     fval_abs: float
     edm_abs: float
     nfcn_rel: float
@@ -79,6 +83,20 @@ def max_abs_diff_matrix(a: list[list[float]], b: list[list[float]]) -> float:
 def relative_diff(a: float, b: float) -> float:
     denom = max(abs(a), abs(b), 1e-16)
     return abs(a - b) / denom
+
+
+def contour_distance(ref: list[list[float]], rust: list[list[float]]) -> float:
+    """Return the largest distance between paired points of two closed contours.
+
+    Both programs go around the contour in the same direction, but they can start at different points.
+    """
+    if len(ref) != len(rust):
+        return float("inf")
+    if not ref:
+        return 0.0
+    return min(
+        max(math.dist(a, b) for a, b in zip(ref, rust[start:] + rust[:start])) for start in range(len(rust))
+    )
 
 
 def compare(ref: dict[str, Any], rust: dict[str, Any], tol: dict[str, float]) -> DiffOutcome:
@@ -148,6 +166,22 @@ def compare(ref: dict[str, Any], rust: dict[str, Any], tol: dict[str, float]) ->
             if minos_abs > minos_tol:
                 issues.append(f"minos max abs diff {minos_abs:.3e} > {minos_tol}")
 
+    contour_abs = 0.0
+    if "contour_abs" in tol:
+        ref_c = ref.get("contour")
+        rust_c = rust.get("contour")
+        if ref_c is None or rust_c is None:
+            issues.append("contour missing")
+        else:
+            for flag in ("xMinosValid", "yMinosValid"):
+                if ref_c[flag] != rust_c[flag]:
+                    issues.append(f"contour {flag} mismatch ref={ref_c[flag]} rust={rust_c[flag]}")
+            contour_abs = contour_distance(ref_c["points"], rust_c["points"])
+            if not math.isfinite(contour_abs):
+                issues.append(f"contour size mismatch ref={len(ref_c['points'])} rust={len(rust_c['points'])}")
+            elif contour_abs > float(tol["contour_abs"]):
+                issues.append(f"contour max distance {contour_abs:.3e} > {tol['contour_abs']}")
+
     nfcn_ref = float(ref.get("nfcn", 0.0))
     nfcn_rust = float(rust.get("nfcn", 0.0))
     nfcn_rel = relative_diff(nfcn_ref, nfcn_rust)
@@ -175,6 +209,7 @@ def compare(ref: dict[str, Any], rust: dict[str, Any], tol: dict[str, float]) ->
         max_error_abs=max_error_abs if math.isfinite(max_error_abs) else -1.0,
         max_cov_abs=max_cov_abs if math.isfinite(max_cov_abs) else -1.0,
         minos_abs=minos_abs,
+        contour_abs=contour_abs if math.isfinite(contour_abs) else -1.0,
         fval_abs=fval_abs,
         edm_abs=edm_abs,
         nfcn_rel=nfcn_rel,
@@ -240,6 +275,7 @@ def main() -> int:
                 "max_error_abs": f"{outcome.max_error_abs:.6e}",
                 "max_cov_abs": f"{outcome.max_cov_abs:.6e}",
                 "minos_abs": f"{outcome.minos_abs:.6e}",
+                "contour_abs": f"{outcome.contour_abs:.6e}",
                 "nfcn_rel": f"{outcome.nfcn_rel:.6e}",
             }
         )
@@ -261,6 +297,7 @@ def main() -> int:
                 "max_error_abs",
                 "max_cov_abs",
                 "minos_abs",
+                "contour_abs",
                 "nfcn_rel",
             ],
         )
@@ -318,7 +355,7 @@ def main() -> int:
     print(f"Wrote {csv_path.relative_to(REPO_ROOT)}")
     print(f"Wrote {summary_path.relative_to(REPO_ROOT)}")
     print(f"Status counts: pass={counts['pass']} warn={counts['warn']} fail={counts['fail']}")
-    return 0
+    return 1 if counts["fail"] else 0
 
 
 if __name__ == "__main__":
