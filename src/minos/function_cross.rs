@@ -210,6 +210,11 @@ impl RefitStart {
     }
 
     /// Inverse Hessian of the parameters that stay free when those in `held` are fixed.
+    ///
+    /// The internal value of a limited parameter comes from its external value again, between
+    /// -90 and 90 degrees. If the fit ended outside of that range, the covariances of this
+    /// parameter have the wrong sign in the new start. ROOT does the same. It changes the path
+    /// of the refit, not the function that it minimizes.
     fn inverse_hessian(&self, held: &[(usize, f64)]) -> Option<DMatrix<f64>> {
         let mut free: Vec<usize> = (0..self.state.len())
             .filter(|&i| {
@@ -256,7 +261,13 @@ pub(crate) fn refit(
     let again = run_migrad_fixed(fcn, &start, held, strategy, tolerance, remaining);
     let calls = calls.saturating_add(again.nfcn());
     let is_lower = again.fval() < fit.fval() - TOLERANCE * fitted.up();
-    if again.is_valid() && (is_lower || !fit.is_valid()) {
+    let is_better = if fit.is_valid() {
+        again.is_valid() && is_lower
+    } else {
+        // Without a valid fit, the caller must learn that the calls ran out.
+        again.is_valid() || again.reached_call_limit()
+    };
+    if is_better {
         (again, calls)
     } else {
         (fit, calls)
