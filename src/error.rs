@@ -17,7 +17,10 @@ use crate::minimum::FunctionMinimum;
 /// let minimum = MnMigrad::new().add("x", 1.0, 0.1).minimize(&f);
 /// let error = MnMinos::new(&f, &minimum).try_minos_error(3).unwrap_err();
 /// assert_eq!(error, ParameterError::Unknown { index: 3, count: 1 });
-/// assert_eq!(error.to_string(), "parameter index 3 is out of range: the fit has 1 parameter(s)");
+/// assert_eq!(
+///     error.to_string(),
+///     "parameter index 3 is out of range: the fit has 1 parameter(s), use an index below 1"
+/// );
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -44,13 +47,17 @@ pub enum ParameterError {
 impl fmt::Display for ParameterError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Unknown { index, count: 0 } => write!(
+                f,
+                "parameter index {index} is out of range: the fit has no parameters, add one and fit again"
+            ),
             Self::Unknown { index, count } => write!(
                 f,
-                "parameter index {index} is out of range: the fit has {count} parameter(s)"
+                "parameter index {index} is out of range: the fit has {count} parameter(s), use an index below {count}"
             ),
             Self::Fixed { index } => write!(
                 f,
-                "parameter {index} is fixed and has no uncertainty: release it and fit again (a constant cannot be released)"
+                "parameter {index} is fixed and has no uncertainty: release it and fit again, or add a constant as a variable in a new fit"
             ),
             Self::Repeated { index } => write!(
                 f,

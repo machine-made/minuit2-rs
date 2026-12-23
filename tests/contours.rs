@@ -55,6 +55,32 @@ fn contour_quadratic_ellipse() {
     }
 }
 
+/// The contour and its points take the same calls, with one MINOS run for each axis.
+///
+/// ROOT 6.36.08 takes the same 40 calls in total and 20 in MINOS.
+#[test]
+fn contour_computes_the_minos_errors_once() {
+    let calls = std::cell::Cell::new(0);
+    let circle = |p: &[f64]| {
+        calls.set(calls.get() + 1);
+        p[0] * p[0] + p[1] * p[1]
+    };
+    let fit = MnMigrad::new()
+        .add("x", 0.0, 0.1)
+        .add("y", 0.0, 0.1)
+        .minimize(&circle);
+    let contours = MnContours::new(&circle, &fit);
+
+    calls.set(0);
+    let contour = contours.contour(0, 1, 4);
+    assert_eq!(calls.get(), 40);
+    assert_eq!(contour.x_minos.nfcn() + contour.y_minos.nfcn(), 20);
+
+    calls.set(0);
+    assert_eq!(contours.points(0, 1, 4), contour.points);
+    assert_eq!(calls.get(), 40);
+}
+
 /// Correlated 2D quadratic: contour should be tilted ellipse.
 #[test]
 fn contour_correlated() {

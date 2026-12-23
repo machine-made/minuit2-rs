@@ -106,6 +106,7 @@ mod tests {
         )]);
         let f = |p: &[f64]| 3.0 * p[0];
         let fcn = MnFcn::new(&f, &trafo);
+        // Zero tolerance: products of small integers are exact.
         assert_eq!(fcn.call_with_transformed_params(&[2.0]), 6.0);
         assert_eq!(fcn.call_without_doing_trafo(&[4.0]), 12.0);
         assert_eq!(fcn.num_of_calls(), 2);

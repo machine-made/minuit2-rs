@@ -496,10 +496,12 @@ fn positive_nearly_singular_hessian_is_not_modified() {
 }
 
 #[test]
-fn diagonal_shift_alone_preserves_root_accurate_status() {
+fn diagonal_shift_alone_is_reported_as_forced() {
     let result = calculate_at_nonzero_gradient(vec![-2.0, 0.0, 2.0]);
-    assert!(!result.made_pos_def);
-    assert!(result.state.error().is_accurate());
+    // ROOT 6.36.08 says "accurate" here. The second derivative of the first parameter is negative,
+    // so it has no minimum here, and the shift makes up both errors. A caller needs the warning.
+    assert!(result.made_pos_def);
+    assert!(!result.state.error().is_accurate());
     assert_eq!(result.state.error().dcovar(), 0.0);
     let shift = 2.5 + minuit2::precision::MnMachinePrecision::new().eps2();
     assert_relative(result.state.error().matrix()[(0, 0)], 1.0 / (-2.0 + shift));

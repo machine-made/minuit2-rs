@@ -136,7 +136,7 @@ impl MnUserParameters {
     /// # Panics
     /// Panics if the external parameter index is out of range.
     pub fn set_value(&mut self, ext: usize, val: f64) {
-        self.trafo.parameter_mut(ext).set_value(val);
+        self.trafo.set_value(ext, val);
     }
 
     /// Set error by external index.
@@ -144,7 +144,7 @@ impl MnUserParameters {
     /// # Panics
     /// Panics if the external parameter index is out of range.
     pub fn set_error(&mut self, ext: usize, err: f64) {
-        self.trafo.parameter_mut(ext).set_error(err);
+        self.trafo.set_error(ext, err);
     }
 
     /// Set limits by external index.
@@ -153,7 +153,7 @@ impl MnUserParameters {
     /// Panics if the external parameter index is out of range.
     /// Panics if the lower bound is not less than the upper bound.
     pub fn set_limits(&mut self, ext: usize, lower: f64, upper: f64) {
-        self.trafo.parameter_mut(ext).set_limits(lower, upper);
+        self.trafo.set_limits(ext, lower, upper);
     }
 
     /// Set the lower bound in external coordinates.
@@ -161,7 +161,7 @@ impl MnUserParameters {
     /// # Panics
     /// Panics if the external parameter index is out of range.
     pub fn set_lower_limit(&mut self, ext: usize, lower: f64) {
-        self.trafo.parameter_mut(ext).set_lower_limit(lower);
+        self.trafo.set_lower_limit(ext, lower);
     }
 
     /// Set the upper bound in external coordinates.
@@ -169,7 +169,7 @@ impl MnUserParameters {
     /// # Panics
     /// Panics if the external parameter index is out of range.
     pub fn set_upper_limit(&mut self, ext: usize, upper: f64) {
-        self.trafo.parameter_mut(ext).set_upper_limit(upper);
+        self.trafo.set_upper_limit(ext, upper);
     }
 
     /// Remove limits by external index.
@@ -177,7 +177,7 @@ impl MnUserParameters {
     /// # Panics
     /// Panics if the external parameter index is out of range.
     pub fn remove_limits(&mut self, ext: usize) {
-        self.trafo.parameter_mut(ext).remove_limits();
+        self.trafo.remove_limits(ext);
     }
 
     /// Set the parameter name.
@@ -187,7 +187,7 @@ impl MnUserParameters {
     pub fn set_name(&mut self, ext: usize, name: impl Into<String>) {
         let old = self.trafo.parameter(ext).name().to_string();
         let new = name.into();
-        self.trafo.parameter_mut(ext).set_name(new.clone());
+        self.trafo.set_name(ext, new.clone());
         self.name_map.remove(&old);
         self.name_map.insert(new, ext);
     }
@@ -289,6 +289,20 @@ mod tests {
         assert_eq!(p.variable_parameters(), 1);
         p.release(0);
         assert_eq!(p.variable_parameters(), 2);
+    }
+
+    #[test]
+    fn limits_are_set_and_removed() {
+        let mut p = MnUserParameters::new();
+        assert!(p.is_empty());
+        p.add("x", 1.0, 0.1);
+        assert!(!p.is_empty());
+        p.set_limits(0, -1.0, 3.0);
+        assert!(p.params()[0].has_limits());
+        assert_eq!(p.params()[0].lower_limit(), -1.0);
+        assert_eq!(p.params()[0].upper_limit(), 3.0);
+        p.remove_limits(0);
+        assert!(!p.params()[0].has_limits());
     }
 
     #[test]

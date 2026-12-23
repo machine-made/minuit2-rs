@@ -121,7 +121,9 @@ impl MigradSeedGenerator {
     /// Generate a seed using external analytical gradients from the user.
     ///
     /// Internal derivatives produce an invalid seed without evaluating the function.
-    /// A gradient that does not cover every free parameter also produces an invalid seed.
+    /// With g2 or a Hessian, a gradient that does not cover every free parameter also
+    /// produces an invalid seed. Without them the seed is numerical, as in ROOT, and Migrad
+    /// reads the gradient from its first iteration.
     pub fn generate_with_gradient(
         fcn: &dyn FCNGradient,
         trafo: &MnUserTransformation,
@@ -553,6 +555,7 @@ mod tests {
             let (error, _) = build_seed_error_and_edm(&gradient, eps, signed);
             error.matrix().diagonal().as_slice().to_vec()
         };
+        // Zero tolerance: the inverse of a power of two is exact.
         assert_eq!(variances(false), [0.25, 1.0, 1.0, 1.0]);
         assert_eq!(variances(true), [0.25, 1.0, 1.0, -0.25]);
     }

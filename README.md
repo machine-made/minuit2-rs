@@ -951,8 +951,9 @@ dependency-free, memory-safe, easy-to-embed pure-Rust library.
 | **Global Correlations** | Done | Global correlation coefficients from covariance |
 | **Covariance Squeeze** | Done | Remove parameter from covariance matrix |
 
-The project is feature-complete and in maintenance mode as of v0.5.2. No new
-features are planned; bug reports and correctness fixes are welcome.
+The port is feature-complete. Work continues on correctness and on improvements
+beyond ROOT. ROOT's behavior stays the default and is checked against ROOT; an
+improvement that changes the method is opt-in.
 
 ---
 

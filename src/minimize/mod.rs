@@ -11,6 +11,7 @@ use crate::application::{DEFAULT_TOLERANCE, default_max_fcn};
 use crate::fcn::FCN;
 use crate::migrad::MnMigrad;
 use crate::minimum::FunctionMinimum;
+use crate::minos::search::TOLERANCE;
 use crate::parameter::MinuitParameter;
 use crate::simplex::MnSimplex;
 use crate::strategy::MnStrategy;
@@ -144,6 +145,10 @@ impl MnMinimize {
     /// 2) If Migrad fails, run Simplex with strategy 2.
     /// 3) If Simplex succeeds, run Migrad again from that point (strategy 2).
     /// 4) If second Migrad fails, return the Simplex minimum.
+    ///
+    /// A first Migrad that converged can still be invalid, because an error is not a finite number.
+    /// The combined result then replaces it only if it is valid and not clearly higher.
+    ///
     /// # Examples
     ///
     /// ```
@@ -168,8 +173,18 @@ impl MnMinimize {
         if min.is_valid() {
             return min;
         }
+        let fallback = self.simplex_then_migrad(fcn, max_fcn);
+        // ROOT returns such a minimum at once, as a valid one, even if an error is not a number.
+        let is_higher = fallback.fval() > min.fval() + TOLERANCE * min.up();
+        if min.has_converged() && (is_higher || !fallback.is_valid()) {
+            return min;
+        }
+        fallback
+    }
 
-        // Fallback path: use the more robust strategy level.
+    /// Run Simplex, then Migrad from its minimum. The result is that of Simplex if one of them fails.
+    fn simplex_then_migrad(&self, fcn: &dyn FCN, max_fcn: usize) -> FunctionMinimum {
+        // Use the more robust strategy level.
         let fallback_strategy = 2_u32;
         let simplex = Self::configure_simplex_from_params(
             MnSimplex::new().with_strategy(fallback_strategy),

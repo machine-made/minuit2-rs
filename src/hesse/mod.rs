@@ -231,6 +231,7 @@ fn build_user_state_with_covariance(
 
     // Set covariance
     user_state.set_covariance(ext_cov.clone());
+    user_state.set_valid(user_state.is_valid() && user_state.has_finite_errors());
 
     // Compute and set global correlation coefficients
     let (gcc, _) = global_correlation_coefficients(&ext_cov.to_matrix());

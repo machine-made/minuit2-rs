@@ -80,6 +80,15 @@ pub(crate) fn force_pos_def(
     (matrix, true)
 }
 
+/// Whether a Hessian has a diagonal entry that is zero or negative.
+///
+/// The point is no minimum then, and [`force_pos_def`] shifts the diagonal. ROOT still reports the
+/// covariance as accurate when the shift is enough, although the shift made up the errors. HESSE
+/// uses this check to report a forced covariance. The numbers stay as in ROOT.
+pub(crate) fn has_no_minimum_along_an_axis(hessian: &DMatrix<f64>) -> bool {
+    hessian.diagonal().iter().any(|&entry| entry <= 0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,11 +167,24 @@ mod tests {
                 [63.312798756570956, 1e-3, 1.5828199689142739e-08],
                 true,
             ),
+            // The smallest eigenvalue is 1e-7 and 1.5e-7. The limit is 1.2e-7: it grows with the
+            // largest eigenvalue, which is 2 here.
+            (
+                [1.0, 0.99999990000000005, 1.0],
+                [1.0019998999000002, 0.99999990000000005, 1.0019998999000002],
+                true,
+            ),
+            (
+                [1.0, 0.99999985000000002, 1.0],
+                [1.0, 0.99999985000000002, 1.0],
+                false,
+            ),
         ] {
             let [a, b, d] = input;
             let matrix = DMatrix::from_row_slice(2, 2, &[a, b, b, d]);
             let (got, flag) = force_pos_def(matrix, &MnMachinePrecision::new());
             assert_eq!(flag, made, "{input:?}");
+            // Both programs do about ten operations on 64-bit numbers, each good to 1.1e-16.
             for (value, root) in [got[(0, 0)], got[(1, 0)], got[(1, 1)]]
                 .into_iter()
                 .zip(expected)
@@ -175,14 +197,37 @@ mod tests {
         }
     }
 
+    /// Values and status from ROOT 6.36.08 `MnPosDef`, on each side of the machine precision.
     #[test]
     fn one_parameter_is_set_to_one_like_root() {
-        for (input, expected, made) in [(-2.0, 1.0, true), (0.0, 1.0, true), (3.0, 3.0, false)] {
+        let eps = MnMachinePrecision::new().eps();
+        for (input, expected, made) in [
+            (-2.0, 1.0, true),
+            (0.0, 1.0, true),
+            (eps.next_down(), 1.0, true),
+            (eps, eps, false),
+            (eps.next_up(), eps.next_up(), false),
+            (3.0, 3.0, false),
+            (1e300, 1e300, false),
+            (f64::INFINITY, f64::INFINITY, false),
+        ] {
             let matrix = DMatrix::from_element(1, 1, input);
             let (got, flag) = force_pos_def(matrix, &MnMachinePrecision::new());
-            assert_eq!(got[(0, 0)], expected);
-            assert_eq!(flag, made);
+            assert_eq!(got[(0, 0)], expected, "{input:e}");
+            assert_eq!(flag, made, "{input:e}");
         }
+    }
+
+    /// Next to an entry of -1e17 the shift rounds to 1e17, so the entry becomes zero.
+    ///
+    /// The result is not a number, as in ROOT, so the fit is invalid. A made-up value would pass
+    /// for a covariance.
+    #[test]
+    fn an_entry_that_the_shift_cancels_is_not_a_number_like_root() {
+        let matrix = DMatrix::from_row_slice(2, 2, &[-1e17, 3.0, 3.0, 2.0]);
+        let (got, made) = force_pos_def(matrix, &MnMachinePrecision::new());
+        assert!(got[(0, 0)].is_nan() && got[(1, 1)].is_nan(), "{got}");
+        assert!(made);
     }
 
     /// A correlation of 0.9999997 is far from singular in double precision.

@@ -249,40 +249,24 @@ impl<'a> MnMinos<'a> {
     #[must_use]
     pub fn find_cross_value(&self, dir: i32, par: usize, maxcalls: usize, toler: f64) -> MnCross {
         let direction = if dir < 0 { -1.0 } else { 1.0 };
-        let nvar = self.minimum.n_variable_params();
-        let default_calls = default_cross_calls(nvar);
         let maxcalls = if maxcalls == 0 {
-            default_calls
+            default_cross_calls(self.minimum.n_variable_params())
         } else {
             maxcalls
         };
-
-        let user_state = self.minimum.user_state();
-        let p = user_state.parameter(par);
-        let err = p.error();
-        let val = p.value();
-        let pdir = direction * err;
-        let pmid = val + pdir;
-        function_cross::find_crossing(
-            self.fcn,
-            self.minimum,
-            par,
-            pmid,
-            pdir,
-            toler,
-            maxcalls,
-            &self.strategy,
-        )
+        self.search(par, direction, maxcalls, toler)
     }
 
     fn find_crossing(&self, par: usize, direction: f64) -> MnCross {
-        let nvar = self.minimum.n_variable_params();
-        let maxcalls = self.max_calls.unwrap_or_else(|| default_cross_calls(nvar));
+        let maxcalls = self
+            .max_calls
+            .unwrap_or_else(|| default_cross_calls(self.minimum.n_variable_params()));
+        self.search(par, direction, maxcalls, self.tolerance)
+    }
 
+    fn search(&self, par: usize, direction: f64, maxcalls: usize, tolerance: f64) -> MnCross {
         let user_state = self.minimum.user_state();
         let p = user_state.parameter(par);
-        let err = p.error();
-        let val = p.value();
 
         // ROOT MnMinos.cxx asserts a valid minimum and a free parameter. A release build of ROOT
         // skips the assertions; Minuit2Minimizer::GetMinosError then refuses the minimum instead.
@@ -290,19 +274,15 @@ impl<'a> MnMinos<'a> {
             return MnCross::invalid(0);
         }
 
-        // The scan direction: parameter error scaled by direction
-        let pdir = direction * err;
-
-        // Starting point: current value + step in direction
-        let pmid = val + pdir;
-
+        // The search starts one parabolic error away from the minimum.
+        let step = direction * p.error();
         function_cross::find_crossing(
             self.fcn,
             self.minimum,
             par,
-            pmid,
-            pdir,
-            self.tolerance,
+            p.value() + step,
+            step,
+            tolerance,
             maxcalls,
             &self.strategy,
         )

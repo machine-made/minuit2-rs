@@ -40,6 +40,22 @@ fn minos_names_an_unknown_and_a_fixed_parameter() {
 }
 
 #[test]
+fn a_constant_is_reported_like_a_fixed_parameter() {
+    let minimum = MnMigrad::new()
+        .add("x", 0.5, 0.1)
+        .add("y", 0.5, 0.1)
+        .add_const("z", 1.0)
+        .minimize(&bowl);
+    let error = MnMinos::new(&bowl, &minimum).try_minos_error(2).err();
+    assert_eq!(error, Some(ParameterError::Fixed { index: 2 }));
+    let text = ParameterError::Fixed { index: 2 }.to_string();
+    assert!(
+        text.contains("add a constant as a variable in a new fit"),
+        "{text}"
+    );
+}
+
+#[test]
 fn contour_checks_both_axes() {
     let minimum = fit();
     let contours = MnContours::new(&bowl, &minimum);
@@ -65,9 +81,12 @@ fn scan_accepts_a_fixed_parameter_only_if_it_exists() {
 
 #[test]
 fn messages_say_what_to_do() {
+    let text = ParameterError::Unknown { index: 4, count: 2 }.to_string();
+    assert!(text.contains("use an index below 2"), "{text}");
+    let text = ParameterError::Unknown { index: 0, count: 0 }.to_string();
+    assert!(text.contains("add one and fit again"), "{text}");
     let text = ParameterError::Fixed { index: 2 }.to_string();
     assert!(text.contains("release it and fit again"), "{text}");
-    assert!(text.contains("constant"), "{text}");
     let text = ParameterError::Repeated { index: 0 }.to_string();
     assert!(text.contains("two different parameters"), "{text}");
 }
@@ -220,8 +239,34 @@ fn a_rejected_first_gradient_counts_the_objective_call() {
 
 #[test]
 fn a_parameter_fixed_after_construction_keeps_its_value() {
+    // Zero tolerance: without limits the values are copied.
     let mut trafo = MnUserTransformation::new(vec![MinuitParameter::new(0, "x", 1.0, 0.1)]);
     assert_eq!(trafo.transform(&[2.0]), [2.0]);
     trafo.parameter_mut(0).fix();
     assert_eq!(trafo.transform(&[2.0]), [1.0]);
+}
+
+#[test]
+fn a_parameter_released_after_construction_takes_its_new_value() {
+    // Zero tolerance: without limits the values are copied.
+    let mut fixed = MinuitParameter::new(0, "x", 1.0, 0.1);
+    fixed.fix();
+    let mut trafo = MnUserTransformation::new(vec![fixed, MinuitParameter::new(1, "y", 3.0, 0.1)]);
+    assert_eq!(trafo.transform(&[4.0]), [1.0, 4.0]);
+
+    trafo.parameter_mut(0).release();
+    assert_eq!(trafo.transform(&[2.0, 4.0]), [2.0, 4.0]);
+    assert_eq!(trafo.variable_parameters(), 2);
+    assert_eq!(
+        (trafo.int_of_ext(0), trafo.int_of_ext(1)),
+        (Some(0), Some(1))
+    );
+    assert_eq!((trafo.ext_of_int(0), trafo.ext_of_int(1)), (0, 1));
+    assert_eq!(trafo.initial_internal_values(), [1.0, 3.0]);
+
+    trafo.parameter_mut(0).fix();
+    assert_eq!(trafo.transform(&[4.0]), [1.0, 4.0]);
+    assert_eq!((trafo.int_of_ext(0), trafo.ext_of_int(0)), (None, 1));
+    trafo.add(MinuitParameter::new(2, "z", 5.0, 0.1));
+    assert_eq!(trafo.transform(&[4.0, 6.0]), [1.0, 4.0, 6.0]);
 }
