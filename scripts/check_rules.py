@@ -9,8 +9,9 @@ import subprocess
 from pathlib import Path
 
 PRINT = re.compile(r"\b(?:print|println|eprint|eprintln|dbg)\s*!\s*[(\[{]")
-# Crate attributes come before the first item, so no brace or semicolon is before them.
-FORBID = re.compile(r"\A[^{;]*#!\s*\[\s*forbid\s*\([^)]*\bunsafe_code\b")
+CRATE_ATTRIBUTE = re.compile(r"\s*#\s*!\s*\[")
+FORBID = re.compile(r"\s*forbid\s*\([^)]*\bunsafe_code\b")
+BRACKET = re.compile(r"[\[\](){}]")
 # A line comment, the start of a block comment, a raw string, a string or a character.
 TEXT = re.compile(
     r"""//[^\n]*|/\*|\b[bc]?r(\#*)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\.[^']*|[^\\'])'""",
@@ -39,6 +40,24 @@ def code_only(source: str) -> str:
             start = edge.end()
     kept.append(source[start:])
     return " ".join(kept)
+
+
+def forbids_unsafe(code: str) -> bool:
+    """Say whether an attribute before the first item of the file forbids unsafe code."""
+    start = 0
+    while attribute := CRATE_ATTRIBUTE.match(code, start):
+        if FORBID.match(code, attribute.end()):
+            return True
+        # Go to the bracket that closes the attribute, which can hold braces and semicolons.
+        depth = 1
+        start = attribute.end()
+        while depth:
+            bracket = BRACKET.search(code, start)
+            if bracket is None:
+                return False
+            depth += 1 if bracket[0] in "[({" else -1
+            start = bracket.end()
+    return False
 
 
 def check(root: Path, unsafe_boundary: str = "") -> list[str]:
@@ -81,7 +100,7 @@ def check(root: Path, unsafe_boundary: str = "") -> list[str]:
             and "fuzz" not in rel.parts
         )
         if is_library and path.name == "lib.rs":
-            if not FORBID.search(code):
+            if not forbids_unsafe(code):
                 problems.append(f"{rel}: core crate must forbid unsafe code")
         if is_library and PRINT.search(code):
             problems.append(f"{rel}: library must not print")
