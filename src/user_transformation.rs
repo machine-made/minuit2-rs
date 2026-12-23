@@ -337,6 +337,15 @@ impl MnUserTransformation {
     /// Panics if the external parameter index is out of range.
     #[must_use]
     pub fn dext2int(&self, ext: usize, internal: f64) -> f64 {
+        let p = &self.parameters[ext];
+        if p.has_limits() {
+            return SinTransform::inverse_at_angle(
+                internal,
+                p.upper_limit(),
+                p.lower_limit(),
+                &self.precision,
+            );
+        }
         let d = self.dint2ext(ext, internal);
         if d.abs() > self.precision.eps2() {
             1.0 / d
@@ -555,6 +564,28 @@ mod tests {
         let mut t = MnUserTransformation::new(params);
         t.set_precision(1.0e-12);
         assert!((t.precision().eps() - 1.0e-12).abs() < 1.0e-24);
+    }
+
+    #[test]
+    fn bounded_covariance_is_independent_of_external_units() {
+        for unit in [1.0, 1e-12] {
+            let mut t = MnUserTransformation::new(vec![
+                MinuitParameter::new(0, "fixed", 42.0, 1.0),
+                MinuitParameter::with_limits(1, "x", 2.0 * unit, 0.1 * unit, 0.0, 4.0 * unit),
+                MinuitParameter::new(2, "y", 1.0, 1.0),
+            ]);
+            t.fix(0);
+            let u = t.initial_internal_values();
+            let cov = DMatrix::from_row_slice(2, 2, &[unit * unit, 0.2 * unit, 0.2 * unit, 4.0]);
+            let int = t.ext2int_covariance(&u, &cov);
+            assert!((int.get(0, 0) - 0.25).abs() < 1e-12);
+            assert!((int.get(1, 0) - 0.1).abs() < 1e-12);
+            assert!((int.get(1, 1) - 4.0).abs() < 1e-12);
+            let inv = SinTransform.dext2int(2.0 * unit, 4.0 * unit, 0.0, t.precision());
+            assert!((inv * unit - 0.5).abs() < 1e-12);
+            assert!(t.dext2int(1, std::f64::consts::PI) < 0.0);
+            assert_eq!(t.dext2int(1, std::f64::consts::FRAC_PI_2), 0.0);
+        }
     }
 
     #[test]

@@ -1,0 +1,253 @@
+//! Crossing search along a line in the plane of two parameters.
+//!
+//! Every trial fixes both parameters and refits all others, so a crossing lies
+//! on the contour of the profiled objective. The search follows the steps of
+//! ROOT `MnFunctionCross` for two parameters, with two differences:
+//!
+//! - Trials and results stay inside the limits of both parameters.
+//! - A start point that is already on the level is returned as it is.
+
+use crate::fcn::FCN;
+use crate::minimum::FunctionMinimum;
+use crate::minos::MnCross;
+use crate::minos::function_cross::{external_values, run_migrad_fixed};
+use crate::minos::search::{CrossingSearch, SearchError, TOLERANCE, Trial};
+use crate::parameter::MinuitParameter;
+use crate::strategy::MnStrategy;
+
+/// MIGRAD tolerance of each refit: half the MINOS default of 0.1.
+const REFIT_TOLERANCE: f64 = 0.05;
+/// Largest step along the line when no parameter limit is closer.
+const MAX_STEP: f64 = 100.0;
+
+/// Point in the plane of the two contour parameters.
+pub(super) type Point = (f64, f64);
+
+/// Reason why a search returned no crossing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CrossingError {
+    /// A refit went below the fitted minimum.
+    NewMinimum,
+    /// The objective call budget is used up.
+    CallLimit,
+    /// A refit failed, or the line does not reach the level.
+    NotFound,
+}
+
+/// Search line, with the steps that keep both parameters inside their limits.
+struct Line {
+    start: Point,
+    direction: Point,
+    /// Lower and upper limits of both parameters, infinite where there is none.
+    limits: [(f64, f64); 2],
+    first_step: f64,
+    last_step: f64,
+}
+
+impl Line {
+    fn new(start: Point, direction: Point, x: &MinuitParameter, y: &MinuitParameter) -> Self {
+        let mut line = Self {
+            start,
+            direction,
+            limits: [x, y].map(limits),
+            first_step: f64::NEG_INFINITY,
+            last_step: MAX_STEP,
+        };
+        for ((lower, upper), start, direction) in [
+            (line.limits[0], start.0, direction.0),
+            (line.limits[1], start.1, direction.1),
+        ] {
+            if direction != 0.0 {
+                let (a, b) = ((lower - start) / direction, (upper - start) / direction);
+                line.first_step = line.first_step.max(a.min(b));
+                line.last_step = line.last_step.min(a.max(b));
+            }
+        }
+        line
+    }
+
+    /// Move a proposed step into the allowed range.
+    fn feasible(&self, step: f64) -> f64 {
+        step.max(self.first_step).min(self.last_step)
+    }
+
+    /// Point at a step. Rounding can put a coordinate past its limit at the last step,
+    /// so both are held at their limits.
+    fn at(&self, step: f64) -> Point {
+        let [x, y] = self.limits;
+        (
+            (self.start.0 + step * self.direction.0).max(x.0).min(x.1),
+            (self.start.1 + step * self.direction.1).max(y.0).min(y.1),
+        )
+    }
+}
+
+fn limits(parameter: &MinuitParameter) -> (f64, f64) {
+    let lower = parameter.has_lower_limit().then(|| parameter.lower_limit());
+    let upper = parameter.has_upper_limit().then(|| parameter.upper_limit());
+    (
+        lower.unwrap_or(f64::NEG_INFINITY),
+        upper.unwrap_or(f64::INFINITY),
+    )
+}
+
+/// Finds contour crossings for one pair of parameters and counts objective calls.
+pub(super) struct CrossingFinder<'a> {
+    fcn: &'a dyn FCN,
+    minimum: &'a FunctionMinimum,
+    x: usize,
+    y: usize,
+    strategy: MnStrategy,
+    max_calls: usize,
+    calls: usize,
+}
+
+impl<'a> CrossingFinder<'a> {
+    /// Use one strategy level below `strategy` for the refits, as MINOS does.
+    pub(super) fn new(
+        fcn: &'a dyn FCN,
+        minimum: &'a FunctionMinimum,
+        (x, y): (usize, usize),
+        strategy: &MnStrategy,
+        max_calls: usize,
+    ) -> Self {
+        Self {
+            fcn,
+            minimum,
+            x,
+            y,
+            strategy: MnStrategy::new(strategy.strategy().saturating_sub(1)),
+            max_calls,
+            calls: 0,
+        }
+    }
+
+    /// Objective calls used by all refits so far.
+    pub(super) fn calls(&self) -> usize {
+        self.calls
+    }
+
+    /// Fix one contour parameter at `value` and return the refitted value of `other`.
+    ///
+    /// The refit starts from the state of a MINOS crossing close to that value.
+    pub(super) fn refit_other(
+        &mut self,
+        near: &MnCross,
+        (fixed, value): (usize, f64),
+        other: usize,
+    ) -> Option<f64> {
+        let start = external_values(near.state());
+        let fit = self.refit(&start, &[(fixed, value)]).ok()?;
+        Some(fit.user_state().parameter(other).value())
+    }
+
+    /// Find the point on the line through `start` where the refitted objective
+    /// rises through the contour level.
+    pub(super) fn crossing(
+        &mut self,
+        start: Point,
+        direction: Point,
+    ) -> Result<Point, CrossingError> {
+        let state = self.minimum.user_state();
+        let line = Line::new(
+            start,
+            direction,
+            state.parameter(self.x),
+            state.parameter(self.y),
+        );
+        let (x, y) = (self.x, self.y);
+        let (fitted, up) = (self.minimum.fval(), self.minimum.up());
+        // Each refit starts from the result of the last one.
+        let mut values = external_values(state);
+        let refit = |step: f64| {
+            let feasible = line.feasible(step);
+            let point = line.at(feasible);
+            let fit = self.refit(&values, &[(x, point.0), (y, point.1)])?;
+            let excess = (fit.fval() - fitted) - up;
+            if step > line.last_step && excess < 0.0 {
+                return Err(CrossingError::NotFound);
+            }
+            values = external_values(fit.user_state());
+            Ok(Trial {
+                step: feasible,
+                excess,
+            })
+        };
+        let step = CrossingSearch::new(refit, up, None)
+            .run()
+            .map_err(|error| match error {
+                SearchError::Refit(error) => error,
+                SearchError::NotFound => CrossingError::NotFound,
+            })?;
+        Ok(line.at(line.feasible(step)))
+    }
+
+    /// Refit from `values`, with each parameter in `fixed` held at its given value.
+    fn refit(
+        &mut self,
+        values: &[f64],
+        fixed: &[(usize, f64)],
+    ) -> Result<FunctionMinimum, CrossingError> {
+        let remaining = self.max_calls.saturating_sub(self.calls);
+        if remaining == 0 {
+            return Err(CrossingError::CallLimit);
+        }
+        let fit = run_migrad_fixed(
+            self.fcn,
+            self.minimum,
+            values,
+            fixed,
+            &self.strategy,
+            REFIT_TOLERANCE,
+            remaining,
+        );
+        self.calls = self.calls.saturating_add(fit.nfcn());
+        let up = self.minimum.up();
+        if fit.fval() < self.minimum.fval() - TOLERANCE * up {
+            return Err(CrossingError::NewMinimum);
+        }
+        if fit.reached_call_limit() {
+            return Err(CrossingError::CallLimit);
+        }
+        if !fit.is_valid() || !fit.fval().is_finite() {
+            return Err(CrossingError::NotFound);
+        }
+        Ok(fit)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_stops_at_the_limits_of_both_parameters() {
+        let x = MinuitParameter::with_limits(0, "x", 0.5, 0.1, 0.0, 1.0);
+        let y = MinuitParameter::with_limits(1, "y", 0.5, 0.1, 0.0, 4.0);
+        let line = Line::new((0.5, 1.0), (-1.0, 2.0), &x, &y);
+        assert_eq!((line.first_step, line.last_step), (-0.5, 0.5));
+        assert_eq!(line.at(line.feasible(7.0)), (0.0, 2.0));
+        assert_eq!(line.at(line.feasible(-7.0)), (1.0, 0.0));
+    }
+
+    #[test]
+    fn rounding_does_not_move_a_point_past_a_limit() {
+        let upper = 0.596_619_611_760_608_1;
+        let (start, direction) = (0.059_602_358_817_243_57, 1.192_047_176_344_871_7);
+        let x = MinuitParameter::new(0, "x", 0.0, 0.1);
+        let y = MinuitParameter::with_limits(1, "y", 0.5, 0.1, -upper, upper);
+        let line = Line::new((0.0, start), (0.0, direction), &x, &y);
+        assert!(start + line.last_step * direction > upper);
+        assert_eq!(line.at(line.last_step), (0.0, upper));
+        let line = Line::new((0.0, -start), (0.0, -direction), &x, &y);
+        assert_eq!(line.at(line.last_step), (0.0, -upper));
+    }
+
+    #[test]
+    fn line_without_limits_is_open_backward() {
+        let free = MinuitParameter::new(0, "x", 0.5, 0.1);
+        let line = Line::new((0.0, 0.0), (1.0, 0.0), &free, &free);
+        assert_eq!(line.first_step, f64::NEG_INFINITY);
+        assert_eq!(line.last_step, MAX_STEP);
+    }
+}
