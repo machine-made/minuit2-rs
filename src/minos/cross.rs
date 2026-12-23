@@ -23,7 +23,7 @@ use crate::user_parameter_state::MnUserParameterState;
 pub struct MnCross {
     /// Crossing parameter multiplier.
     value: f64,
-    /// Parameter state at the crossing.
+    /// Parameter state of the last refit.
     state: MnUserParameterState,
     /// Number of function calls used.
     nfcn: usize,
@@ -128,7 +128,9 @@ impl MnCross {
         self.value
     }
 
-    /// Return the external parameter state at the crossing.
+    /// Return the external parameter state of the last refit, close to the crossing.
+    ///
+    /// As in ROOT, the search can place the crossing between two refits.
     #[must_use]
     pub fn state(&self) -> &MnUserParameterState {
         &self.state

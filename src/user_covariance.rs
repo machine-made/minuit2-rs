@@ -1,3 +1,5 @@
+use nalgebra::DMatrix;
+
 /// User-level covariance matrix stored as upper triangle.
 ///
 /// Stores a symmetric matrix as `n * (n + 1) / 2` entries, by columns of its upper triangle.
@@ -22,7 +24,7 @@ impl MnUserCovariance {
     #[must_use]
     pub fn new(n: usize) -> Self {
         Self {
-            data: vec![0.0; n * (n + 1) / 2],
+            data: vec![0.0; packed_len(n)],
             nrow: n,
         }
     }
@@ -33,7 +35,7 @@ impl MnUserCovariance {
     /// Panics if the data length differs from `n * (n + 1) / 2`.
     #[must_use]
     pub fn from_vec(data: Vec<f64>, n: usize) -> Self {
-        assert_eq!(data.len(), n * (n + 1) / 2, "data size mismatch");
+        assert_eq!(data.len(), packed_len(n), "data size mismatch");
         Self { data, nrow: n }
     }
 
@@ -48,18 +50,29 @@ impl MnUserCovariance {
     /// # Panics
     /// Panics if the computed packed index is outside the stored covariance data.
     #[must_use]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states this panic"
+    )]
     pub fn get(&self, row: usize, col: usize) -> f64 {
-        let (r, c) = if row <= col { (row, col) } else { (col, row) };
-        self.data[r + c * (c + 1) / 2]
+        self.data[packed_index(row, col)]
     }
 
     /// Set element (row, col). Also sets (col, row).
     ///
     /// # Panics
     /// Panics if the computed packed index is outside the stored covariance data.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states this panic"
+    )]
     pub fn set(&mut self, row: usize, col: usize, val: f64) {
-        let (r, c) = if row <= col { (row, col) } else { (col, row) };
-        self.data[r + c * (c + 1) / 2] = val;
+        self.data[packed_index(row, col)] = val;
+    }
+
+    /// The full symmetric matrix.
+    pub(crate) fn to_matrix(&self) -> DMatrix<f64> {
+        DMatrix::from_fn(self.nrow, self.nrow, |row, col| self.get(row, col))
     }
 
     /// Get the raw upper-triangle data.
@@ -85,6 +98,18 @@ impl MnUserCovariance {
     pub fn size(&self) -> usize {
         self.data.len()
     }
+}
+
+/// Number of entries in the packed triangle of an `n` by `n` matrix.
+pub(crate) fn packed_len(n: usize) -> usize {
+    n.saturating_mul(n.saturating_add(1)) / 2
+}
+
+/// Position of a symmetric element in the packed triangle.
+///
+/// An index too large for `usize` gives a position outside any stored triangle.
+pub(crate) fn packed_index(row: usize, col: usize) -> usize {
+    packed_len(row.max(col)).saturating_add(row.min(col))
 }
 
 #[cfg(test)]

@@ -35,14 +35,17 @@ impl SimplexParameters {
     }
 
     fn find_extremes(params: &[(f64, Vec<f64>)]) -> (usize, usize) {
-        let mut jlow = 0;
-        let mut jhigh = 0;
-        for (i, (fval, _)) in params.iter().enumerate() {
-            if *fval < params[jlow].0 {
-                jlow = i;
+        let (mut jlow, mut jhigh) = (0, 0);
+        let Some(&(first, _)) = params.first() else {
+            return (jlow, jhigh);
+        };
+        let (mut low, mut high) = (first, first);
+        for (i, &(fval, _)) in params.iter().enumerate() {
+            if fval < low {
+                (jlow, low) = (i, fval);
             }
-            if *fval > params[jhigh].0 {
-                jhigh = i;
+            if fval > high {
+                (jhigh, high) = (i, fval);
             }
         }
         (jlow, jhigh)
@@ -52,6 +55,10 @@ impl SimplexParameters {
     ///
     /// # Panics
     /// Panics if the vertex index is out of range.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states this panic"
+    )]
     pub fn update(&mut self, index: usize, fval: f64, vec: Vec<f64>) {
         self.params[index] = (fval, vec);
         let (jlow, jhigh) = Self::find_extremes(&self.params);
@@ -94,6 +101,10 @@ impl SimplexParameters {
     /// # Panics
     /// Panics if the simplex contains no vertices.
     #[must_use]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states this panic"
+    )]
     pub fn fval_best(&self) -> f64 {
         self.params[self.jlow].0
     }
@@ -103,6 +114,10 @@ impl SimplexParameters {
     /// # Panics
     /// Panics if the simplex contains no vertices.
     #[must_use]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states this panic"
+    )]
     pub fn fval_worst(&self) -> f64 {
         self.params[self.jhigh].0
     }
@@ -112,6 +127,10 @@ impl SimplexParameters {
     /// # Panics
     /// Panics if the simplex contains no vertices.
     #[must_use]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states this panic"
+    )]
     pub fn best(&self) -> &[f64] {
         &self.params[self.jlow].1
     }
@@ -119,11 +138,11 @@ impl SimplexParameters {
     /// Compatibility helper for the current direction-like span in simplex space.
     #[must_use]
     pub fn dirin(&self) -> Vec<f64> {
-        if self.params.is_empty() {
+        let (Some((_, best)), Some((_, worst))) =
+            (self.params.get(self.jlow), self.params.get(self.jhigh))
+        else {
             return Vec::new();
-        }
-        let best = &self.params[self.jlow].1;
-        let worst = &self.params[self.jhigh].1;
+        };
         best.iter().zip(worst).map(|(b, w)| w - b).collect()
     }
 
@@ -152,6 +171,10 @@ impl SimplexParameters {
     ///
     /// With fewer than two vertices, returns one, which is outside the vertex range.
     #[must_use]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states this panic"
+    )]
     pub fn jsecond_high(&self) -> usize {
         let mut jsec = usize::from(self.jhigh == 0);
         for (i, (fval, _)) in self.params.iter().enumerate() {
@@ -188,5 +211,26 @@ mod tests {
         sp.update(2, 0.5, vec![4.0]); // vertex 2 is now best
         assert_eq!(sp.jlow(), 2);
         assert!((sp.fval_best() - 0.5).abs() < 1e-15);
+    }
+
+    #[test]
+    fn equal_values_keep_the_first_vertex() {
+        let values = [2.0, 1.0, 3.0, 1.0, 3.0];
+        let sp = SimplexParameters::new(values.map(|f| (f, vec![f])).to_vec());
+        assert_eq!((sp.jlow(), sp.jhigh()), (1, 2));
+    }
+
+    #[test]
+    fn dirin_points_from_the_best_to_the_worst_vertex() {
+        let sp = SimplexParameters::new(vec![
+            (3.0, vec![9.0, 9.0]),
+            (1.0, vec![0.5, 4.0]),
+            (5.0, vec![3.0, 2.0]),
+        ]);
+        assert_eq!(sp.dirin(), vec![2.5, -2.0]);
+        assert_eq!(
+            SimplexParameters::new(Vec::new()).dirin(),
+            Vec::<f64>::new()
+        );
     }
 }

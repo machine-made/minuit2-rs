@@ -36,6 +36,10 @@ impl SimplexBuilder {
         clippy::too_many_lines,
         reason = "keeps the simplex steps and stopping branches together in reference order"
     )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the simplex has `n + 1` vertices of length `n`, and it tracks valid positions"
+    )]
     pub fn minimum(
         fcn: &MnFcn,
         seed: &MinimumSeed,
@@ -59,7 +63,7 @@ impl SimplexBuilder {
         let expanded_weight = 1.0 + REFLECTION * EXPANSION;
 
         // Build initial simplex: N+1 vertices
-        let mut vertices: Vec<(f64, Vec<f64>)> = Vec::with_capacity(n + 1);
+        let mut vertices: Vec<(f64, Vec<f64>)> = Vec::with_capacity(n.saturating_add(1));
         vertices.push((seed.fval(), start.as_slice().to_vec()));
 
         let mut trial_vertex = start.as_slice().to_vec();
@@ -229,8 +233,8 @@ impl SimplexBuilder {
             if i == excluded {
                 continue;
             }
-            for j in 0..n {
-                centroid[j] += weight * vertex[j];
+            for (sum, x) in centroid.iter_mut().zip(vertex) {
+                *sum += weight * x;
             }
         }
         centroid

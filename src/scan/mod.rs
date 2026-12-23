@@ -8,6 +8,7 @@ pub mod minimizer;
 pub mod seed;
 
 use crate::application::default_max_fcn;
+use crate::error::{ParameterError, check_known};
 use crate::fcn::FCN;
 use crate::minimum::FunctionMinimum;
 use crate::mn_fcn::MnFcn;
@@ -231,6 +232,10 @@ impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
         clippy::cast_precision_loss,
         reason = "the count is far below 2^53, so the conversion is exact"
     )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the scan methods read this parameter first and document the panic"
+    )]
     fn scan_points(
         &self,
         par: usize,
@@ -252,6 +257,10 @@ impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
     }
 
     #[cfg(feature = "parallel")]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the scan methods read this parameter first and document the panic"
+    )]
     fn scan_point(&self, par: usize, x: f64, values: &[f64]) -> (f64, f64) {
         let mut pars = values.to_vec();
         pars[par] = x;
@@ -383,6 +392,32 @@ impl<'a, F: FCN + ?Sized> MnScan<'a, F> {
     #[must_use]
     pub fn scan(&self, par: usize, nsteps: usize, low: f64, high: f64) -> Vec<(f64, f64)> {
         self.scan_serial(par, nsteps, low, high)
+    }
+
+    /// Scan one parameter, or say that it does not exist. A fixed parameter can be scanned.
+    /// # Examples
+    ///
+    /// ```
+    /// use minuit2::{MnMigrad, MnScan};
+    /// let f = |p: &[f64]| p[0] * p[0];
+    /// let minimum = MnMigrad::new().add("x", 1.0, 0.1).minimize(&f);
+    /// let scan = MnScan::new(&f, &minimum);
+    /// assert_eq!(scan.try_scan(0, 10, -1.0, 1.0)?.len(), 11);
+    /// assert!(scan.try_scan(1, 10, -1.0, 1.0).is_err());
+    /// # Ok::<(), minuit2::ParameterError>(())
+    /// ```
+    ///
+    /// # Errors
+    /// Returns an error if the parameter does not exist.
+    pub fn try_scan(
+        &self,
+        par: usize,
+        nsteps: usize,
+        low: f64,
+        high: f64,
+    ) -> Result<Vec<(f64, f64)>, ParameterError> {
+        check_known(self.minimum, par)?;
+        Ok(self.scan(par, nsteps, low, high))
     }
 
     /// Serial scan implementation.

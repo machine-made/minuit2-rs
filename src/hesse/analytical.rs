@@ -6,11 +6,16 @@ use crate::fcn::FCN;
 use crate::minimum::error::MinimumError;
 use crate::minimum::state::MinimumState;
 use crate::precision::MnMachinePrecision;
+use crate::user_covariance::{packed_index, packed_len};
 use crate::user_transformation::MnUserTransformation;
 
 use super::calculator::HesseResult;
 
 /// Follow ROOT MnHesse.cxx:100-168 without evaluating the function.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the packed length is checked, and every other index is below `n`"
+)]
 pub(super) fn calculate(
     fcn: &dyn FCN,
     state: &MinimumState,
@@ -23,7 +28,7 @@ pub(super) fn calculate(
 
     // An empty or malformed Hessian follows ROOT's failed-Hessian return.
     if supplied.is_empty()
-        || supplied.len() != n_ext * (n_ext + 1) / 2
+        || supplied.len() != packed_len(n_ext)
         || !supplied.iter().all(|entry| entry.is_finite())
     {
         return hesse_failed(state);
@@ -42,8 +47,7 @@ pub(super) fn calculate(
         for j in i..n {
             let ext_j = trafo.ext_of_int(j);
             let jac_j = trafo.dint2ext(ext_j, state.parameters().vec()[j]);
-            let (row, col) = (ext_i.min(ext_j), ext_i.max(ext_j));
-            let jacobian_term = jac_i * supplied[col * (col + 1) / 2 + row] * jac_j;
+            let jacobian_term = jac_i * supplied[packed_index(ext_i, ext_j)] * jac_j;
             let value = if i == j {
                 let gradient = if let Some(external) = external_gradient {
                     external[ext_i]
@@ -206,6 +210,10 @@ fn invert(matrix: DMatrix<f64>) -> Option<DMatrix<f64>> {
 }
 
 /// Apply ROOT MnPosDef.cxx:35-102 to the supplied Hessian.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every index is below `n`, the dimension of the matrix"
+)]
 fn make_pos_def(mut matrix: DMatrix<f64>, precision: &MnMachinePrecision) -> (DMatrix<f64>, bool) {
     let n = matrix.nrows();
     if n == 0 {

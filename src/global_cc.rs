@@ -24,8 +24,8 @@ pub fn global_correlation_coefficients(cov: &DMatrix<f64>) -> (Vec<f64>, bool) {
     let mut gcc = Vec::with_capacity(n);
     let mut valid = true;
 
-    for i in 0..n {
-        let denom = inv[(i, i)] * cov[(i, i)];
+    for (inverse, variance) in inv.diagonal().iter().zip(cov.diagonal().iter()) {
+        let denom = inverse * variance;
         if denom < 1.0 {
             // Rounding: correlation should be 0 if denom < 1
             gcc.push(0.0);

@@ -77,7 +77,7 @@ pub fn find_crossing(
             mgr_tlr,
             remaining,
         );
-        nfcn_total += minimum.nfcn();
+        nfcn_total = nfcn_total.saturating_add(minimum.nfcn());
         let score = minimum.fval();
         if minimum.reached_call_limit() {
             return Err(Box::new(MnCross::call_limit_with_state(
@@ -129,12 +129,16 @@ fn correlated_start(minimum: &FunctionMinimum, par: usize, direction: f64) -> Ve
         return values;
     };
     let covariance = state.error().matrix();
+    // The sign follows ROOT on purpose: an upper limit can reverse the internal coordinate,
+    // and the hidden parameters then start on the opposite side. The refits recover.
     let shift = direction.signum() * (2.0 * minimum.up() / covariance[(scanned, scanned)]).sqrt();
     for (int, &fitted) in state.parameters().vec().iter().enumerate() {
         let ext = trafo.ext_of_int(int);
         let moved = trafo.int2ext(ext, fitted + shift * covariance[(int, scanned)]);
         if int != scanned && moved.is_finite() {
-            values[ext] = moved;
+            if let Some(value) = values.get_mut(ext) {
+                *value = moved;
+            }
         }
     }
     values
@@ -245,4 +249,33 @@ fn add_parameter_to_builder(mut builder: MnMigrad, p: &MinuitParameter, val: f64
         builder = builder.add(p.name(), val, err.max(1e-10));
     }
     builder
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On `x^2 + xy + y^2` the best `y` for a given `x` is `-x / 2`, and the objective rises
+    /// by one at `x = sqrt(4 / 3)`.
+    #[test]
+    fn hidden_parameters_start_at_the_edge_of_the_error_ellipse() {
+        let f = |p: &[f64]| p[0] * p[0] + p[0] * p[1] + p[1] * p[1];
+        let minimum = MnMigrad::new()
+            .add("x", 1.0, 0.1)
+            .add("y", -1.0, 0.1)
+            .minimize(&f);
+        assert!(minimum.is_valid());
+        let fitted = minimum.params();
+        let edge = (4.0_f64 / 3.0).sqrt();
+        for direction in [1.0, -1.0] {
+            let start = correlated_start(&minimum, 0, direction);
+            assert_eq!(start[0], fitted[0], "the caller sets the scanned value");
+            let shift = start[1] - fitted[1];
+            // Migrad builds its covariance from updates, so it is not exact.
+            assert!(
+                (shift + 0.5 * direction * edge).abs() < 0.02,
+                "direction {direction}: y moves by {shift}"
+            );
+        }
+    }
 }

@@ -9,6 +9,7 @@ mod crossing;
 pub use contours_error::ContoursError;
 
 use self::crossing::{CrossingError, CrossingFinder, Point};
+use crate::error::{ParameterError, check_free};
 use crate::fcn::FCN;
 use crate::minimum::FunctionMinimum;
 use crate::minos::MnMinos;
@@ -96,7 +97,10 @@ impl<'a> MnContours<'a> {
     pub fn contour(&self, par_x: usize, par_y: usize, npoints: usize) -> ContoursError {
         let (x_minos, y_minos) = self.minos_errors(par_x, par_y);
         let npoints = npoints.max(4);
-        let budget = 100 * (npoints + 5) * (self.minimum.n_variable_params() + 1);
+        let budget = npoints
+            .saturating_add(5)
+            .saturating_mul(100)
+            .saturating_mul(self.minimum.n_variable_params().saturating_add(1));
         let mut finder = CrossingFinder::new(
             self.fcn,
             self.minimum,
@@ -110,10 +114,44 @@ impl<'a> MnContours<'a> {
             par_x,
             par_y,
             points,
-            nfcn: x_minos.nfcn() + y_minos.nfcn() + finder.calls(),
+            nfcn: x_minos
+                .nfcn()
+                .saturating_add(y_minos.nfcn())
+                .saturating_add(finder.calls()),
             x_minos,
             y_minos,
         }
+    }
+
+    /// Compute the contour, or the reason why there is none to compute.
+    ///
+    /// The search itself can still fail. The result then has fewer points than requested.
+    /// # Examples
+    ///
+    /// ```
+    /// use minuit2::{MnContours, MnMigrad, ParameterError};
+    /// let f = |p: &[f64]| p[0] * p[0] + p[1] * p[1];
+    /// let minimum = MnMigrad::new().add("x", 0.1, 0.1).add("y", 0.1, 0.1).minimize(&f);
+    /// let contours = MnContours::new(&f, &minimum);
+    /// assert_eq!(contours.try_contour(0, 1, 8)?.points.len(), 8);
+    /// assert_eq!(contours.try_contour(1, 1, 8).unwrap_err(), ParameterError::Repeated { index: 1 });
+    /// # Ok::<(), ParameterError>(())
+    /// ```
+    ///
+    /// # Errors
+    /// Returns an error if a parameter does not exist or is fixed, or if both are the same.
+    pub fn try_contour(
+        &self,
+        par_x: usize,
+        par_y: usize,
+        npoints: usize,
+    ) -> Result<ContoursError, ParameterError> {
+        check_free(self.minimum, par_x)?;
+        check_free(self.minimum, par_y)?;
+        if par_x == par_y {
+            return Err(ParameterError::Repeated { index: par_x });
+        }
+        Ok(self.contour(par_x, par_y, npoints))
     }
 
     fn minos_errors(&self, par_x: usize, par_y: usize) -> (MinosError, MinosError) {
@@ -149,14 +187,14 @@ fn trace(
         1.0 / (y_minos.upper_error() - y_minos.lower_error()),
     );
 
-    let mut points = Vec::with_capacity(npoints);
-    points.extend(extremes);
+    // The caller's `npoints` has no upper bound, so the list grows with the points found.
+    let mut points = extremes.to_vec();
     while points.len() < npoints {
         let Some((index, from, to)) = widest_gap(&points, scale) else {
             break;
         };
         match point_between(finder, from, to, scale) {
-            Ok(point) => points.insert(index + 1, point),
+            Ok(point) => points.insert(index.saturating_add(1), point),
             Err(CrossingError::NewMinimum) => return Vec::new(),
             Err(CrossingError::CallLimit | CrossingError::NotFound) => break,
         }
@@ -180,10 +218,10 @@ fn extremes(
     y_minos: &MinosError,
 ) -> Option<[Point; 4]> {
     let (x, y) = (x_minos.parameter(), y_minos.parameter());
-    let left = x_minos.min() + x_minos.lower_error();
-    let right = x_minos.min() + x_minos.upper_error();
-    let bottom = y_minos.min() + y_minos.lower_error();
-    let top = y_minos.min() + y_minos.upper_error();
+    let left = finder.inside(x, x_minos.min() + x_minos.lower_error());
+    let right = finder.inside(x, x_minos.min() + x_minos.upper_error());
+    let bottom = finder.inside(y, y_minos.min() + y_minos.lower_error());
+    let top = finder.inside(y, y_minos.min() + y_minos.upper_error());
     Some([
         (left, finder.refit_other(x_minos.lower(), (x, left), y)?),
         (finder.refit_other(y_minos.lower(), (y, bottom), x)?, bottom),

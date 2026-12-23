@@ -127,6 +127,14 @@ impl<'a> CrossingFinder<'a> {
         self.calls
     }
 
+    /// Hold a value of parameter `index` at its limits.
+    ///
+    /// The sum of a fitted value and a MINOS error can round past a limit.
+    pub(super) fn inside(&self, index: usize, value: f64) -> f64 {
+        let (lower, upper) = limits(self.minimum.user_state().parameter(index));
+        value.max(lower).min(upper)
+    }
+
     /// Fix one contour parameter at `value` and return the refitted value of `other`.
     ///
     /// The refit starts from the state of a MINOS crossing close to that value.

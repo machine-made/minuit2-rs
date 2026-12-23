@@ -200,7 +200,7 @@ impl<E, F: FnMut(f64) -> Result<Trial, E>> CrossingSearch<F> {
         if self.trials >= MAX_TRIALS {
             return Err(SearchError::NotFound);
         }
-        self.trials += 1;
+        self.trials = self.trials.saturating_add(1);
         (self.refit)(step).map_err(SearchError::Refit)
     }
 }
@@ -231,6 +231,7 @@ fn rising_root(parabola: &MnParabola) -> Option<(f64, f64)> {
 mod tests {
     use super::*;
 
+    /// The tests use small integers, for which every step is exact.
     fn root_of(a: f64, b: f64, c: f64) -> Option<(f64, f64)> {
         rising_root(&MnParabola::new(a, b, c))
     }
@@ -285,7 +286,11 @@ mod tests {
         ];
         for (index, (profile, expected)) in profiles.into_iter().enumerate() {
             let step = search(profile, None).expect("the profile crosses the level");
-            assert!((step - expected).abs() < 0.01, "profile {index}: {step}");
+            // The search accepts a step within `TOLERANCE` of its last trial.
+            assert!(
+                (step - expected).abs() < TOLERANCE,
+                "profile {index}: {step}"
+            );
         }
     }
 
@@ -293,7 +298,8 @@ mod tests {
     fn known_minimum_rescues_a_steep_profile() {
         let quartic = |s: f64| 1e6 * (s + 1.0).powi(4);
         let step = search(quartic, Some(-1.0)).expect("the bracket holds the crossing");
-        assert!((quartic(step) - 1.0).abs() < 1e-3);
+        // The bracket ends at a tenth of `TOLERANCE` in the level.
+        assert!((quartic(step) - 1.0).abs() < 0.1 * TOLERANCE);
     }
 
     #[test]

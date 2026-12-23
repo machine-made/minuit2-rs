@@ -18,6 +18,10 @@ use nalgebra::DMatrix;
     reason = "the names follow the matrix notation of the reference"
 )]
 #[must_use]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the matrix is checked to be square, and every index is below its dimension"
+)]
 pub fn make_pos_def(mat: &DMatrix<f64>, prec: &MnMachinePrecision) -> (DMatrix<f64>, bool) {
     let n = mat.nrows();
     assert_eq!(n, mat.ncols(), "matrix must be square");
