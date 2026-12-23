@@ -3,6 +3,12 @@
 ## Unreleased
 
 - Fixed `MnHesse` and Migrad change a Hessian that is not positive definite as ROOT does. Their limit was 17 times higher than in ROOT, so a fit with a correlation beyond about 0.999998 got errors that were far too small, for example 15.8 instead of 707, and was still valid. Fits with a smaller correlation are not affected. A covariance that ROOT accepts is no longer marked as forced
+- Fixed Migrad stops where ROOT stops and reports why. In 12,000 random fits against ROOT 6.36.08, the validity or the reason differed in 2,392 and now differs in 379. A fit at its call limit keeps its errors and no longer counts as above the EDM limit. A tolerance near zero stops at the machine accuracy. A fit whose EDM is not a number is never valid. Call counts and last digits change
+- Fixed The line search of Migrad takes ROOT's steps after a trial that does not improve, and fits its parabola as ROOT does. The first step of a parameter with one limit is held to half a unit, as with two limits
+- Fixed Simplex takes ROOT's branches, stops at the machine accuracy for a tolerance near zero, and accepts a fit that converges on its last call. In the same random fits, 2,560 of 12,000 ended elsewhere or with another status, and now 149 do
+- Fixed MINOS and `MnContours` start each refit from the errors and the covariance of the last one, as ROOT does. MINOS takes the same number of calls as ROOT in most fits. `MnContours` finds the four ends of a flat valley where it returned no points
+- Fixed `MnScanMinimizer` reports the steps of the parameters as errors and no covariance, as ROOT does. Every error was the square root of twice the error definition
+- Fixed A fit without free parameters is valid and takes one call
 - Added `ParameterError`, with `MnMinos::try_minos_error`, `MnContours::try_contour` and `MnScan::try_scan`. They name an unknown, fixed or repeated parameter instead of a panic or an invalid result
 - Fixed An analytical gradient that does not cover every free parameter gives an invalid fit, at the start and in a later iteration. It caused a panic
 - Fixed `MnContours` accepts any number of requested points. A very large number overflowed its call budget
