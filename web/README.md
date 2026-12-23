@@ -70,21 +70,22 @@ Install the wasm tools as described in `minuit2-wasm/README.md`.
 
 | Artifact | Measured | Budget |
 | --- | ---: | ---: |
-| wasm | 186,856 B | 250,000 B |
-| JS | 128,183 B | 150,000 B |
-| CSS | 6,557 B | 150,000 B |
-| JS + CSS + worker | 136,918 B | 150,000 B |
-| First load (html+js+css+wasm+worker) | 324,255 B | 600,000 B |
-| Largest dataset (transit) | 4,319 B | 200,000 B |
+| wasm | 198,524 B | 250,000 B |
+| JS | 130,078 B | 150,000 B |
+| CSS | 6,679 B | 150,000 B |
+| JS + CSS + worker | 138,942 B | 150,000 B |
+| First load (html+js+css+wasm+worker) | 337,947 B | 600,000 B |
+| Largest dataset (transit) | 4,607 B | 200,000 B |
 
 ## Browser == native
 
 `scripts/parity.ts` fits all five cases in headless Chromium and compares
-with the native reference JSONs. Supernova and radial velocity are
+with the native reference JSONs. Blazar and radial velocity are
 bit-identical in the checked fit values and HESSE errors. The largest
-relative value difference is `7.07e-10` (blazar); the largest fresh-seed
-HESSE error difference is `9.46e-6` (transit). Transit uses `2476/2476`
-evaluations and rotation uses `2074/2072` (browser/native).
+relative value difference is `2.95e-9` (rotation); the largest fresh-seed
+HESSE error difference is `8.57e-6` (supernova). The number of evaluations
+differs a little in three cases (browser/native): transit `1576/1586`,
+rotation `1269/1271` and supernova `1547/1551`.
 
 ## Deviations from the plan file
 

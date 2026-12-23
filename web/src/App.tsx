@@ -78,6 +78,17 @@ function buildDenseXs(
   );
 }
 
+/** The panels below the summary, in the order in which they appear. */
+const Panel = {
+  Fit: 0,
+  Trace: 1,
+  Parameters: 2,
+  Contour: 3,
+  Profile: 4,
+  Correlation: 5,
+  Count: 6,
+} as const;
+
 export function App() {
   const workerRef = useRef<Worker | null>(null);
   const pendingRef = useRef<
@@ -127,8 +138,8 @@ export function App() {
     [number, number][] | null
   >(null);
   const [rvPhaseFolded, setRvPhaseFolded] = useState(true);
-  // 0: no charts, 1: fit and parameters, 2: also the row below them.
-  const [chartStage, setChartStage] = useState(0);
+  // Number of panels on the page, in the order of `Panel`.
+  const [panelCount, setPanelCount] = useState(0);
 
   const meta = caseMeta(caseId);
 
@@ -266,19 +277,14 @@ export function App() {
     void runFit(initialCase, null, null, 2);
   }, [runFit]);
 
-  // Mount the charts in two later tasks. Each render then stays under 50 ms.
+  // Mount one panel per task. All of them in one task block the first load for over 50 ms.
   const fittedCase = result?.case ?? null;
+  useEffect(() => setPanelCount(0), [fittedCase]);
   useEffect(() => {
-    if (fittedCase === null) {
-      setChartStage(0);
-      return;
-    }
-    let timer = window.setTimeout(() => {
-      setChartStage(1);
-      timer = window.setTimeout(() => setChartStage(2), 0);
-    }, 0);
+    if (fittedCase === null || panelCount === Panel.Count) return;
+    const timer = window.setTimeout(() => setPanelCount(panelCount + 1), 0);
     return () => window.clearTimeout(timer);
-  }, [fittedCase]);
+  }, [fittedCase, panelCount]);
 
   useEffect(() => {
     if (!parityMode) return;
@@ -608,7 +614,7 @@ export function App() {
 
   const fullPlotReady =
     result !== null &&
-    chartStage === 2 &&
+    panelCount === Panel.Count &&
     profile !== null &&
     (result.case === "rotation" || curvePoints !== null);
 
@@ -758,7 +764,7 @@ export function App() {
             )}
           </section>
 
-          {result !== null && chartStage > 0 ? (
+          {result !== null && panelCount > Panel.Fit ? (
             <div ref={bodyRef} key={result.case} className="space-y-5">
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
                 <div className="flex flex-col gap-5 lg:col-span-7">
@@ -772,35 +778,39 @@ export function App() {
                       onToggleRvPhase={setRvPhaseFolded}
                     />
                   </section>
-                  <section className="panel">
-                    <TraceChart
-                      result={result}
-                      progress={progress}
-                      onReplay={() => setReplayNonce((n) => n + 1)}
-                    />
-                  </section>
+                  {panelCount > Panel.Trace ? (
+                    <section className="panel">
+                      <TraceChart
+                        result={result}
+                        progress={progress}
+                        onReplay={() => setReplayNonce((n) => n + 1)}
+                      />
+                    </section>
+                  ) : null}
                 </div>
 
                 <div className="lg:col-span-5">
-                  <ParameterDeck
-                    result={result}
-                    meta={meta}
-                    controls={currentControls}
-                    frameValues={frameValues}
-                    strategy={strategy}
-                    selectedParam={selectedParam}
-                    fitting={status === "fitting"}
-                    onSelectParam={setSelectedParam}
-                    onUpdateStart={updateStart}
-                    onCommitStart={commitStart}
-                    onToggleFixed={updateFixed}
-                    onRefit={refitWith}
-                    onReset={resetControls}
-                  />
+                  {panelCount > Panel.Parameters ? (
+                    <ParameterDeck
+                      result={result}
+                      meta={meta}
+                      controls={currentControls}
+                      frameValues={frameValues}
+                      strategy={strategy}
+                      selectedParam={selectedParam}
+                      fitting={status === "fitting"}
+                      onSelectParam={setSelectedParam}
+                      onUpdateStart={updateStart}
+                      onCommitStart={commitStart}
+                      onToggleFixed={updateFixed}
+                      onRefit={refitWith}
+                      onReset={resetControls}
+                    />
+                  ) : null}
                 </div>
               </div>
 
-              {chartStage === 2 ? (
+              {panelCount > Panel.Contour ? (
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
                   <section className="panel">
                     <h3 className="text-base font-semibold text-slate-50">
@@ -819,33 +829,37 @@ export function App() {
                     />
                   </section>
 
-                  <section className="panel">
-                    <h3 className="text-base font-semibold text-slate-50">
-                      1D Δχ² Likelihood Profile
-                    </h3>
-                    <p className="mb-3 text-xs text-slate-400">
-                      Profiled scan (other parameters re-minimized) vs HESSE
-                      parabola and fixed slice.
-                    </p>
-                    <ProfileChart
-                      result={result}
-                      profile={profile}
-                      selectedParam={selectedParam}
-                      loading={profileLoading}
-                      onSelectParam={setSelectedParam}
-                    />
-                  </section>
+                  {panelCount > Panel.Profile ? (
+                    <section className="panel">
+                      <h3 className="text-base font-semibold text-slate-50">
+                        1D Δχ² Likelihood Profile
+                      </h3>
+                      <p className="mb-3 text-xs text-slate-400">
+                        Profiled scan (other parameters re-minimized) vs HESSE
+                        parabola and fixed slice.
+                      </p>
+                      <ProfileChart
+                        result={result}
+                        profile={profile}
+                        selectedParam={selectedParam}
+                        loading={profileLoading}
+                        onSelectParam={setSelectedParam}
+                      />
+                    </section>
+                  ) : null}
 
-                  <section className="panel">
-                    <h3 className="text-base font-semibold text-slate-50">
-                      HESSE Correlation Matrix
-                    </h3>
-                    <p className="mb-3 text-xs text-slate-400">
-                      Linear parameter correlation ρ(i, j) from the inverse
-                      Hessian.
-                    </p>
-                    <CorrelationMatrix result={result} />
-                  </section>
+                  {panelCount > Panel.Correlation ? (
+                    <section className="panel">
+                      <h3 className="text-base font-semibold text-slate-50">
+                        HESSE Correlation Matrix
+                      </h3>
+                      <p className="mb-3 text-xs text-slate-400">
+                        Linear parameter correlation ρ(i, j) from the inverse
+                        Hessian.
+                      </p>
+                      <CorrelationMatrix result={result} />
+                    </section>
+                  ) : null}
                 </div>
               ) : null}
             </div>
