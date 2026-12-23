@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! `MnContours`: 2D confidence contours.
 //!
 //! Computes points tracing a contour where `F(x, y) = Fmin + Up` in the
@@ -15,6 +16,7 @@ use crate::minimum::FunctionMinimum;
 use crate::minos::MnMinos;
 use crate::minos::minos_error::MinosError;
 use crate::strategy::MnStrategy;
+use std::fmt;
 
 /// Compute 2D confidence contours.
 /// # Examples
@@ -30,6 +32,15 @@ pub struct MnContours<'a> {
     fcn: &'a dyn FCN,
     minimum: &'a FunctionMinimum,
     strategy: MnStrategy,
+}
+
+impl fmt::Debug for MnContours<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MnContours")
+            .field("minimum", &self.minimum)
+            .field("strategy", &self.strategy)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a> MnContours<'a> {

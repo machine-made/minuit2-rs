@@ -1,2 +1,19 @@
 # Matrix arithmetic of nalgebra is floating point. It panics only on unequal dimensions.
 arithmetic-side-effects-allowed = ["nalgebra::Matrix"]
+
+# These methods round differently, or let the compiler reorder, so results could change between builds.
+# Error-free arithmetic that needs `mul_add` uses `#[expect(clippy::disallowed_methods, reason = "...")]`.
+disallowed-methods = [
+  { path = "f64::mul_add", reason = "fused multiply-add rounds once and changes the last bits" },
+  { path = "f64::algebraic_add", reason = "the compiler may reorder it, so results can differ between builds" },
+  { path = "f64::algebraic_sub", reason = "the compiler may reorder it, so results can differ between builds" },
+  { path = "f64::algebraic_mul", reason = "the compiler may reorder it, so results can differ between builds" },
+  { path = "f64::algebraic_div", reason = "the compiler may reorder it, so results can differ between builds" },
+  { path = "f64::algebraic_rem", reason = "the compiler may reorder it, so results can differ between builds" },
+  { path = "f32::mul_add", reason = "fused multiply-add rounds once and changes the last bits" },
+  { path = "f32::algebraic_add", reason = "the compiler may reorder it, so results can differ between builds" },
+  { path = "f32::algebraic_sub", reason = "the compiler may reorder it, so results can differ between builds" },
+  { path = "f32::algebraic_mul", reason = "the compiler may reorder it, so results can differ between builds" },
+  { path = "f32::algebraic_div", reason = "the compiler may reorder it, so results can differ between builds" },
+  { path = "f32::algebraic_rem", reason = "the compiler may reorder it, so results can differ between builds" },
+]

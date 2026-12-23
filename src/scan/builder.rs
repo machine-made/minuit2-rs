@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Brute-force `SCAn` minimum builder.
 //!
 //! Port of ROOT Minuit2 v6-36-08 `math/minuit2/src/ScanBuilder.cxx`.
@@ -26,6 +27,7 @@ use crate::mn_fcn::MnFcn;
 /// assert!(!states.is_empty());
 /// assert!(states.last().unwrap().fval() < seed.fval());
 /// ```
+#[derive(Debug)]
 pub struct ScanBuilder;
 
 impl ScanBuilder {

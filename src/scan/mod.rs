@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! `MnScan` / `MnParameterScan`: 1D parameter scan.
 //!
 //! Evaluates the function along one parameter direction, keeping others at
@@ -16,6 +17,7 @@ use crate::strategy::MnStrategy;
 use crate::user_parameters::MnUserParameters;
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
+use std::fmt;
 
 /// Builder for ROOT Minuit2's brute-force `SCAn` minimizer.
 ///
@@ -32,6 +34,7 @@ use rayon::prelude::*;
 /// let minimum = MnScanMinimizer::new().add("x", 0.0, 0.1).minimize(&f);
 /// assert!(minimum.fval().abs() < 1e-3);
 /// ```
+#[derive(Debug)]
 pub struct MnScanMinimizer {
     params: MnUserParameters,
     strategy: MnStrategy,
@@ -123,6 +126,15 @@ pub struct MnParameterScan<'a, F: FCN + ?Sized> {
     fcn: &'a F,
     params: MnUserParameters,
     fval: f64,
+}
+
+impl<F: FCN + ?Sized> fmt::Debug for MnParameterScan<'_, F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MnParameterScan")
+            .field("params", &self.params)
+            .field("fval", &self.fval)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
@@ -363,6 +375,14 @@ impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
 pub struct MnScan<'a, F: FCN + ?Sized> {
     fcn: &'a F,
     minimum: &'a FunctionMinimum,
+}
+
+impl<F: FCN + ?Sized> fmt::Debug for MnScan<'_, F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MnScan")
+            .field("minimum", &self.minimum)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a, F: FCN + ?Sized> MnScan<'a, F> {

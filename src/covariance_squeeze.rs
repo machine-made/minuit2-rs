@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Remove a parameter from a covariance/Hessian matrix.
 //!
 //! Three covariance squeeze operations:

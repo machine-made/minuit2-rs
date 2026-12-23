@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Covariance from the Hessian supplied by the function.
 
 use nalgebra::DMatrix;

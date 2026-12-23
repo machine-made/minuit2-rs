@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Fuzz target for MinuitParameter parsing and validation.
 //!
 //! This fuzzer exercises parameter creation, bounds setting, and state transitions

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! A result with an error that is not a finite number is never valid.
 use minuit2::{FCN, FunctionMinimum, MnContours, MnHesse, MnMigrad, MnMinimize, MnMinos};
 

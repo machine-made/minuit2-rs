@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! External / internal parameter mapping.
 //!
 //! Manages the index mapping between user (external) parameter indices and

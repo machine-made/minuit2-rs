@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Models, input and results of the random fits. `tools/random_fits_cpp/main.cpp` does the same
 //! with ROOT, and has the same models with the same order of operations.
 
@@ -282,13 +283,13 @@ fn describe(minimum: &FunctionMinimum, calls: usize) -> Value {
 }
 
 /// Parameter indices of a case.
-pub fn list(value: &Value) -> Vec<usize> {
+pub(super) fn list(value: &Value) -> Vec<usize> {
     let indices = value.as_array().into_iter().flatten();
     indices.map(index).collect()
 }
 
 /// Run one case and describe every result.
-pub fn run(case: &Value) -> Value {
+pub(super) fn run(case: &Value) -> Value {
     let strategy = index(&case["strategy"]);
     let constants = case["constants"].as_array().into_iter().flatten();
     let model = Model {

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Simplex vertex storage with best/worst tracking.
 //!
 //! Stores `N + 1` vertices, each as a parameter vector plus function value,

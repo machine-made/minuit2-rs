@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Python bindings for fits, parameter views, uncertainty estimates, and objective grids.
 //!
 //! In Python, create `Minuit` from a callable, then call `migrad()` and inspect `valid`.

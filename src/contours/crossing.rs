@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Crossing search along a line in the plane of two parameters.
 //!
 //! Every trial fixes both parameters and refits all others, so a crossing lies

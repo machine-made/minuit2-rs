@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Variable-metric (Migrad) iteration loop with DFP update.
 //!
 //! Main quasi-Newton iteration: compute step, line search, update gradient,
@@ -37,6 +38,7 @@ use crate::strategy::MnStrategy;
 /// assert!(!states.is_empty());
 /// assert!((states.last().unwrap().parameters().vec()[0] - 1.0).abs() < 1e-3);
 /// ```
+#[derive(Debug)]
 pub struct VariableMetricBuilder;
 
 /// How a search ended, as ROOT's `FunctionMinimum::Status`.

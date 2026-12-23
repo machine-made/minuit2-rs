@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Parabolic line search along a step direction.
 //!
 //! Performs one-dimensional parabolic interpolation to choose a step length

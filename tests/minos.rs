@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Tests asymmetric MINOS errors and crossing status flags.
 use std::cell::Cell;
 

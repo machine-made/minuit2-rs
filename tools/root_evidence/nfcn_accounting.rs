@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 // Rust counterpart of nfcn_accounting.cpp; reuses the runner's objectives.
 // From the repository root, build the library, then this file. Cargo keeps the
 // dependency libraries in target/debug/build/<crate>/<hash>/out, so the loop in

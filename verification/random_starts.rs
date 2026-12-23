@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Print the results of 480 fits from random starts, with every float as its raw bits.
 //!
 //! `scripts/compare_random_starts.py` builds this program against two revisions and compares

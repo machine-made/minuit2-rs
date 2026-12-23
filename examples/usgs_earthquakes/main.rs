@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! USGS earthquake catalog: Gutenberg-Richter fit.
 //!
 //! Data source:
@@ -5,6 +6,7 @@
 //!
 //! Run:
 //!   `cargo run --example usgs_earthquakes`
+#![expect(clippy::print_stdout, reason = "the example prints its results")]
 
 use std::fs::{File, create_dir_all};
 use std::io::{BufRead, BufReader, Write};

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added Every public type implements `Debug`
+- Changed Lints also deny fused and reordered arithmetic, and output from the library. Fit results are unchanged
+
 ## 0.7.2
 
 - Fixed `MnHesse` and Migrad change a Hessian that is not positive definite as ROOT does. Their limit was 17 times higher than in ROOT. A fit with a correlation beyond about 0.999998 got errors that were far too small, for example 15.8 instead of 707. The fit was still valid. Fits with a smaller correlation are not affected. A covariance that ROOT accepts is no longer marked as forced

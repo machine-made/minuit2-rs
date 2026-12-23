@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! State of the minimization at a particular iteration.
 //!
 //! Combines parameters, error matrix, and gradient at one point in the

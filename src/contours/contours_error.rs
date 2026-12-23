@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! `ContoursError`: result type for 2D contour computation.
 //!
 //! Contains the contour points and the MINOS errors for both axes.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 use super::{
     ParameterTransform, one_sided_internal, one_sided_transition_distance, small_one_sided_distance,
 };
@@ -16,6 +17,7 @@ use crate::precision::MnMachinePrecision;
 /// let internal = t.ext2int(2.0, 4.0, 0.0, &MnMachinePrecision::new());
 /// assert!((t.int2ext(internal, 4.0, 0.0) - 2.0).abs() < 1e-12);
 /// ```
+#[derive(Debug)]
 pub struct SqrtUpTransform;
 
 impl SqrtUpTransform {
@@ -29,6 +31,10 @@ impl SqrtUpTransform {
 }
 
 impl ParameterTransform for SqrtUpTransform {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "mul_add gives the exact rounding errors of the square and of the root"
+    )]
     fn int2ext(&self, value: f64, upper: f64, _lower: f64) -> f64 {
         if let Some(distance) = small_one_sided_distance(value) {
             return upper - distance;

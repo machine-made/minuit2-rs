@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Tests Hessian errors, covariance scaling, and fixed parameter handling.
 use minuit2::hesse::calculator::calculate;
 use minuit2::migrad::seed::MigradSeedGenerator;

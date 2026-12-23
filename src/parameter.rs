@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 /// A single minimization parameter with name, value, error, and optional bounds.
 ///
 /// Parameters can be free, fixed, or constant.

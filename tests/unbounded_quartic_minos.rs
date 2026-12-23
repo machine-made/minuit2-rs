@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Regression for an unbounded MINOS search that starts beyond the target level.
 
 use std::cell::Cell;

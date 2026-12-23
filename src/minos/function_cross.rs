@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! `MnFunctionCross`: crossing-point finder.
 //!
 //! Finds the point where the function value equals `fmin + Up`.

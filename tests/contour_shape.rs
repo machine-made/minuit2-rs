@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Contours of correlated and curved objectives: level, area and enclosure.
 
 use std::cell::Cell;

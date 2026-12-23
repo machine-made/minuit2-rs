@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! High-level parameter collection with name-based lookup.
 //!
 //! Delegates index mapping and transforms to `MnUserTransformation`. Provides

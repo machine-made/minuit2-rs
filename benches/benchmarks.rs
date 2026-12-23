@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Benchmarks minimizers, uncertainty calculations, and supporting numerical routines.
 #![expect(
     missing_docs,
