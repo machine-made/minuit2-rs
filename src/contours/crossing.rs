@@ -2,14 +2,16 @@
 //!
 //! Every trial fixes both parameters and refits all others, so a crossing lies
 //! on the contour of the profiled objective. The search follows the steps of
-//! ROOT `MnFunctionCross` for two parameters, with two differences:
+//! ROOT `MnFunctionCross` for two parameters, with three differences:
 //!
 //! - Trials and results stay inside the limits of both parameters.
 //! - A start point that is already on the level is returned as it is.
+//! - The result is checked against the level. ROOT returns points that can be off it.
 
 use crate::fcn::FCN;
 use crate::minimum::FunctionMinimum;
-use crate::minos::function_cross::{RefitStart, run_migrad_fixed};
+use crate::minos::MnCross;
+use crate::minos::function_cross::{self, RefitStart, external_values};
 use crate::minos::search::{CrossingSearch, SearchError, TOLERANCE, Trial};
 use crate::parameter::MinuitParameter;
 use crate::strategy::MnStrategy;
@@ -18,6 +20,8 @@ use crate::strategy::MnStrategy;
 const REFIT_TOLERANCE: f64 = 0.05;
 /// MIGRAD tolerance of the refits at the ends of both MINOS intervals.
 const END_TOLERANCE: f64 = 0.1;
+/// Largest distance of a point of the contour from the level, in units of the error definition.
+const LEVEL_TOLERANCE: f64 = 0.02;
 /// Largest step along the line when no parameter limit is closer.
 const MAX_STEP: f64 = 100.0;
 
@@ -138,15 +142,31 @@ impl<'a> CrossingFinder<'a> {
 
     /// Fix one contour parameter at `value` and return the refitted value of `other`.
     ///
-    /// The refit starts from the fitted minimum, as in ROOT.
+    /// The refit starts from the fitted minimum, as in ROOT. If it ends off the level, on
+    /// another branch of a curved valley, the next one starts from the MINOS crossing `near`.
+    /// There is no result if both end off the level.
     pub(super) fn refit_other(
         &mut self,
+        near: &MnCross,
         (fixed, value): (usize, f64),
         other: usize,
     ) -> Option<f64> {
-        let start = RefitStart::new(self.minimum);
-        let fit = self.refit(&start, &[(fixed, value)], END_TOLERANCE).ok()?;
-        Some(fit.user_state().parameter(other).value())
+        let from_minimum = RefitStart::new(self.minimum);
+        let from_crossing = from_minimum
+            .clone()
+            .without_covariance()
+            .with_values(external_values(near.state()));
+        let level = self.minimum.fval() + self.minimum.up();
+        for start in [from_minimum, from_crossing] {
+            match self.refit(&start, &[(fixed, value)], END_TOLERANCE) {
+                Ok(fit) if (fit.fval() - level).abs() <= LEVEL_TOLERANCE * self.minimum.up() => {
+                    return Some(fit.user_state().parameter(other).value());
+                }
+                Ok(_) | Err(CrossingError::NotFound) => {}
+                Err(CrossingError::NewMinimum | CrossingError::CallLimit) => return None,
+            }
+        }
+        None
     }
 
     /// Find the point on the line through `start` where the refitted objective
@@ -167,11 +187,21 @@ impl<'a> CrossingFinder<'a> {
         let (fitted, up) = (self.minimum.fval(), self.minimum.up());
         // Each refit starts from the result of the last one.
         let mut from = RefitStart::new(self.minimum);
-        let refit = |step: f64| {
+        let mut best = Trial {
+            step: 0.0,
+            excess: f64::INFINITY,
+        };
+        let mut trial = |step: f64| {
             let feasible = line.feasible(step);
             let point = line.at(feasible);
             let fit = self.refit(&from, &[(x, point.0), (y, point.1)], REFIT_TOLERANCE)?;
             let excess = (fit.fval() - fitted) - up;
+            if excess.abs() < best.excess.abs() {
+                best = Trial {
+                    step: feasible,
+                    excess,
+                };
+            }
             if step > line.last_step && excess < 0.0 {
                 return Err(CrossingError::NotFound);
             }
@@ -181,13 +211,21 @@ impl<'a> CrossingFinder<'a> {
                 excess,
             })
         };
-        let step = CrossingSearch::new(refit, up, None)
-            .run()
-            .map_err(|error| match error {
-                SearchError::Refit(error) => error,
-                SearchError::NotFound => CrossingError::NotFound,
-            })?;
-        Ok(line.at(line.feasible(step)))
+        let step =
+            CrossingSearch::new(&mut trial, up, None)
+                .run()
+                .map_err(|error| match error {
+                    SearchError::Refit(error) => error,
+                    SearchError::NotFound => CrossingError::NotFound,
+                })?;
+        // The search returns an interpolated step. Where the profile is strongly curved, that step
+        // can be off the level, but the last trials of the search are close to it.
+        let is_on_level = |trial: Trial| trial.excess.abs() <= LEVEL_TOLERANCE * up;
+        match trial(step) {
+            Ok(last) if is_on_level(last) => Ok(line.at(last.step)),
+            _ if is_on_level(best) => Ok(line.at(best.step)),
+            _ => Err(CrossingError::NotFound),
+        }
     }
 
     /// Refit from `start`, with each parameter in `fixed` held at its given value.
@@ -201,8 +239,16 @@ impl<'a> CrossingFinder<'a> {
         if remaining == 0 {
             return Err(CrossingError::CallLimit);
         }
-        let fit = run_migrad_fixed(self.fcn, start, fixed, &self.strategy, tolerance, remaining);
-        self.calls = self.calls.saturating_add(fit.nfcn());
+        let (fit, calls) = function_cross::refit(
+            self.fcn,
+            self.minimum,
+            start,
+            fixed,
+            &self.strategy,
+            tolerance,
+            remaining,
+        );
+        self.calls = self.calls.saturating_add(calls);
         let up = self.minimum.up();
         if fit.fval() < self.minimum.fval() - TOLERANCE * up {
             return Err(CrossingError::NewMinimum);

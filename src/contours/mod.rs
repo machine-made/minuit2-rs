@@ -223,10 +223,10 @@ fn extremes(
     let bottom = finder.inside(y, y_minos.min() + y_minos.lower_error());
     let top = finder.inside(y, y_minos.min() + y_minos.upper_error());
     Some([
-        (left, finder.refit_other((x, left), y)?),
-        (finder.refit_other((y, bottom), x)?, bottom),
-        (right, finder.refit_other((x, right), y)?),
-        (finder.refit_other((y, top), x)?, top),
+        (left, finder.refit_other(x_minos.lower(), (x, left), y)?),
+        (finder.refit_other(y_minos.lower(), (y, bottom), x)?, bottom),
+        (right, finder.refit_other(x_minos.upper(), (x, right), y)?),
+        (finder.refit_other(y_minos.upper(), (y, top), x)?, top),
     ])
 }
 
