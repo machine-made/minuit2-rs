@@ -14,7 +14,7 @@ use crate::minimum::error::{ErrorMatrixStatus, MinimumError};
 use crate::minimum::gradient::FunctionGradient;
 use crate::minimum::state::MinimumState;
 use crate::mn_fcn::MnFcn;
-use crate::posdef::make_pos_def;
+use crate::posdef::force_pos_def;
 use crate::strategy::MnStrategy;
 use crate::user_transformation::MnUserTransformation;
 
@@ -293,18 +293,20 @@ pub fn calculate(
     }
 
     // --- Step 4: Make positive-definite ---
-    let (hessian_pd, was_modified) = make_pos_def(&hessian, trafo.precision());
+    let (hessian_pd, made_pos_def) = force_pos_def(hessian, trafo.precision());
 
     // --- Step 5: Invert Hessian → covariance ---
     let (error, invert_failed) = if let Some(cov) = hessian_pd.clone().try_inverse() {
-        let mut err = MinimumError::new(cov, 0.0);
-        if was_modified {
+        // ROOT gives a matrix that was made positive definite the change estimate 1
+        // (MinimumError.h, MnHesse.cxx:403-407).
+        let mut err = MinimumError::new(cov, if made_pos_def { 1.0 } else { 0.0 });
+        if made_pos_def {
             err.set_made_pos_def(true);
         }
         if hesse_failed {
             err.set_hesse_failed(true);
         }
-        if !hesse_failed && !was_modified {
+        if !hesse_failed && !made_pos_def {
             err.set_status(ErrorMatrixStatus::Accurate);
         }
         (err, false)
@@ -343,6 +345,6 @@ pub fn calculate(
         state: new_state,
         hesse_failed,
         invert_failed,
-        made_pos_def: was_modified,
+        made_pos_def,
     }
 }

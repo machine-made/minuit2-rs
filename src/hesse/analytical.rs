@@ -5,7 +5,7 @@ use nalgebra::DMatrix;
 use crate::fcn::FCN;
 use crate::minimum::error::MinimumError;
 use crate::minimum::state::MinimumState;
-use crate::precision::MnMachinePrecision;
+use crate::posdef::force_pos_def;
 use crate::user_covariance::{packed_index, packed_len};
 use crate::user_transformation::MnUserTransformation;
 
@@ -96,7 +96,7 @@ pub(super) fn calculate(
     gradient.set_g2(g2.clone());
     gradient.reset_steps(n);
     gradient.set_valid(true);
-    let (positive, made_pos_def) = make_pos_def(hessian, trafo.precision());
+    let (positive, made_pos_def) = force_pos_def(hessian, trafo.precision());
 
     // ROOT MnHesse.cxx:138-148 keeps the old EDM if inversion fails.
     // The 2 x 2 inverse of nalgebra gives -0.0 for a zero off-diagonal entry.
@@ -207,56 +207,6 @@ fn invert(matrix: DMatrix<f64>) -> Option<DMatrix<f64>> {
         .filter(|inverse| inverse.iter().all(|entry| entry.is_finite()))
         .or_else(|| matrix.try_inverse())
         .filter(|inverse| inverse.iter().all(|entry| entry.is_finite()))
-}
-
-/// Apply ROOT MnPosDef.cxx:35-102 to the supplied Hessian.
-#[expect(
-    clippy::indexing_slicing,
-    reason = "every index is below `n`, the dimension of the matrix"
-)]
-fn make_pos_def(mut matrix: DMatrix<f64>, precision: &MnMachinePrecision) -> (DMatrix<f64>, bool) {
-    let n = matrix.nrows();
-    if n == 0 {
-        return (matrix, false);
-    }
-    if n == 1 {
-        if matrix[(0, 0)] < precision.eps() {
-            matrix[(0, 0)] = 1.0;
-            return (matrix, true);
-        }
-        if matrix[(0, 0)] > precision.eps() {
-            return (matrix, false);
-        }
-    }
-
-    let epspdf = precision.eps2().max(1e-12);
-    let minimum_diagonal = matrix.diagonal().min();
-    let shift = if minimum_diagonal <= 0.0 {
-        0.5 + epspdf - minimum_diagonal
-    } else {
-        0.0
-    };
-    for i in 0..n {
-        matrix[(i, i)] += shift;
-        if matrix[(i, i)] < 0.0 {
-            matrix[(i, i)] = 1.0;
-        }
-    }
-    let scale = matrix.diagonal().map(|value| 1.0 / value.sqrt());
-    let normalized = DMatrix::from_fn(n, n, |i, j| matrix[(i, j)] * scale[i] * scale[j]);
-    let eigenvalues = normalized.symmetric_eigen().eigenvalues;
-    let pmin = eigenvalues.min();
-    let pmax = eigenvalues.max().abs().max(1.0);
-    if pmin > epspdf * pmax {
-        // ROOT preserves the normal status when the initial diagonal shift suffices.
-        return (matrix, false);
-    }
-
-    let addition = 0.001 * pmax - pmin;
-    for i in 0..n {
-        matrix[(i, i)] *= 1.0 + addition;
-    }
-    (matrix, true)
 }
 
 #[cfg(test)]

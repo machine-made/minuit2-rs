@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed `MnHesse` and Migrad change a Hessian that is not positive definite as ROOT does. Their limit was 17 times higher than in ROOT, so a fit with a correlation beyond about 0.999998 got errors that were far too small, for example 15.8 instead of 707, and was still valid. Fits with a smaller correlation are not affected. A covariance that ROOT accepts is no longer marked as forced
 - Added `ParameterError`, with `MnMinos::try_minos_error`, `MnContours::try_contour` and `MnScan::try_scan`. They name an unknown, fixed or repeated parameter instead of a panic or an invalid result
 - Fixed An analytical gradient that does not cover every free parameter gives an invalid fit, at the start and in a later iteration. It caused a panic
 - Fixed `MnContours` accepts any number of requested points. A very large number overflowed its call budget

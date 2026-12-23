@@ -217,3 +217,29 @@ fn hesse_flat_parameter_returns_failed_state_without_covariance() {
         "failed Hesse state must not expose covariance"
     );
 }
+
+/// Two parameters whose sum is almost free, with a correlation down to -0.9999999.
+///
+/// ROOT 6.36.08 gives the errors below, and so does the exact inverse.
+#[test]
+fn hesse_errors_of_strongly_correlated_parameters_match_root() {
+    for (d, root_error) in [(1e-6, 707.107), (5e-7, 1000.0), (2e-7, 1581.14)] {
+        let f = move |p: &[f64]| {
+            let (sum, difference) = (p[0] + p[1], p[0] - p[1]);
+            0.5 * d * sum * sum + 0.5 * (2.0 - d) * difference * difference
+        };
+        let fit = MnMigrad::new()
+            .add("x", 0.3, 0.1)
+            .add("y", 0.2, 0.1)
+            .minimize(&f);
+        let result = MnHesse::new().calculate(&f, &fit);
+        assert!(result.is_valid());
+        assert!(!result.has_made_pos_def_covar());
+        for error in result.user_state().errors() {
+            assert!(
+                (error / root_error - 1.0).abs() < 1e-3,
+                "d = {d}: {error} against ROOT {root_error}"
+            );
+        }
+    }
+}
