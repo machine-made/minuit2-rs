@@ -531,7 +531,7 @@ Run the full example: `cargo run --example gaussian_fit`
 
 ## Python Bindings
 
-Enabled with the `python` feature flag. Built with [PyO3](https://pyo3.rs/) (v0.29) and [maturin](https://www.maturin.rs/).
+Enabled with the `python` feature flag. Built with [PyO3](https://pyo3.rs/) (v0.30) and [maturin](https://www.maturin.rs/).
 
 The binding targets a measured `iminuit.Minuit`-compatible subset. The current
 claim is bounded by `python/compat/diff_iminuit.py` plus the Python runtime
@@ -947,7 +947,7 @@ dependency-free, memory-safe, easy-to-embed pure-Rust library.
 | **MnScan** | Done | 1D parameter scans (serial + parallel with `rayon`) |
 | **MnContours** | Done | 2D confidence contours at f_min + UP |
 | **Analytical Gradients** | Done | `FCNGradient` trait for user-provided derivatives |
-| **Python Bindings** | Done | PyO3 v0.28 with a measured `iminuit.Minuit`-compatible subset |
+| **Python Bindings** | Done | PyO3 bindings with a measured `iminuit.Minuit`-compatible subset |
 | **Global Correlations** | Done | Global correlation coefficients from covariance |
 | **Covariance Squeeze** | Done | Remove parameter from covariance matrix |
 

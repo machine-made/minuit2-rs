@@ -10,6 +10,7 @@
 - Fixed `MnHesse` returns ROOT's errors for parameters with limits. It used the slope of the limit transform alone, so errors were wrong near a limit and close to zero at one. MINOS starts from these errors, so its call counts can change for such parameters. The covariance is unchanged
 - Fixed Converting a covariance to internal coordinates no longer drops the variance and correlations of a two-sided parameter just because its units are small
 - Fixed MINOS profiling evaluates feasible coordinates and returns valid displacements for intervals capped by a parameter limit. Exhausted refits retain their call-limit flag. `MnContours` returns no points if any MINOS side is capped. By Christoph Deil (@cdeil), #59
+- Changed The optional `python` feature uses PyO3 0.30 and Rust `numpy` 0.30. Downstream crates using PyO3 0.29 in the same Cargo graph need to upgrade to 0.30 to enable this feature
 
 ## 0.7.1
 
