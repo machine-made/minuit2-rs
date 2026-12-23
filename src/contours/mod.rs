@@ -1,12 +1,14 @@
 //! `MnContours`: 2D confidence contours.
 //!
 //! Computes points tracing a contour where `F(x, y) = Fmin + Up` in the
-//! `(par_x, par_y)` plane.
+//! `(par_x, par_y)` plane, with every other parameter refitted.
 
 pub mod contours_error;
+mod crossing;
 
 pub use contours_error::ContoursError;
 
+use self::crossing::{CrossingError, CrossingFinder, Point};
 use crate::fcn::FCN;
 use crate::minimum::FunctionMinimum;
 use crate::minos::MnMinos;
@@ -48,10 +50,15 @@ impl<'a> MnContours<'a> {
 
     /// Compute contour points for parameters `par_x` and `par_y`.
     ///
-    /// Requests at least four points, beginning with the MINOS cardinal points.
+    /// Every other parameter is refitted at each point. The points follow the
+    /// contour counterclockwise, from the largest `par_x` value. Requests for
+    /// fewer than four points return the four MINOS extremes.
+    ///
     /// Returns an empty vector if any MINOS side is invalid or capped at a
-    /// parameter limit, or if a refinement midpoint is more than `1e-15` below
-    /// the fitted minimum. A capped interval can end below the contour level.
+    /// parameter limit, or if a refit falls below the fitted minimum by more
+    /// than 1 percent of the error definition. A capped interval can end below
+    /// the contour level. Returns fewer points than requested if the search
+    /// finds no further crossing or uses up its calls, as ROOT does.
     /// # Examples
     ///
     /// ```
@@ -65,150 +72,13 @@ impl<'a> MnContours<'a> {
     /// # Panics
     /// Panics if either external parameter index is out of range.
     #[must_use]
-    #[expect(
-        clippy::manual_midpoint,
-        reason = "keeps the operation order of the ROOT reference"
-    )]
-    #[expect(
-        clippy::no_effect_underscore_binding,
-        reason = "retains the reference call budget calculation"
-    )]
     pub fn points(&self, par_x: usize, par_y: usize, npoints: usize) -> Vec<(f64, f64)> {
-        let npoints = npoints.max(4);
-        let nvar = self.minimum.n_variable_params();
-        let _maxcalls = 100 * (npoints + 5) * (nvar + 1);
-
-        let up = self.minimum.up();
-        let user_state = self.minimum.user_state();
-
-        let (x_minos, y_minos) = self.minos_errors(par_x, par_y);
-
-        if [&x_minos, &y_minos]
-            .into_iter()
-            .any(|error| !error.is_valid() || error.at_lower_limit() || error.at_upper_limit())
-        {
-            return Vec::new();
-        }
-
-        // 4 cardinal points from MINOS
-        let x_val = user_state.parameter(par_x).value();
-        let y_val = user_state.parameter(par_y).value();
-
-        // x_upper: fix x at upper, find y
-        // x_lower: fix x at lower, find y
-        // y_upper: fix y at upper, find x
-        // y_lower: fix y at lower, find x
-        let x_up = x_val + x_minos.upper_error();
-        let x_lo = x_val + x_minos.lower_error(); // lower_error is negative
-        let y_up = y_val + y_minos.upper_error();
-        let y_lo = y_val + y_minos.lower_error();
-
-        // The 4 cardinal points (approximate — on the contour boundary)
-        let mut pts = vec![
-            (x_up, y_val), // right
-            (x_val, y_up), // top
-            (x_lo, y_val), // left
-            (x_val, y_lo), // bottom
-        ];
-
-        if npoints <= 4 {
-            return pts;
-        }
-
-        // Scale factors for distance computation
-        let horizontal_scale = if (x_up - x_lo).abs() > 1e-15 {
-            1.0 / (x_up - x_lo)
-        } else {
-            1.0
-        };
-        let vertical_scale = if (y_up - y_lo).abs() > 1e-15 {
-            1.0 / (y_up - y_lo)
-        } else {
-            1.0
-        };
-
-        // Add more points by bisecting largest gaps
-        let remaining = npoints - 4;
-        for _ in 0..remaining {
-            if pts.len() < 2 {
-                break;
-            }
-
-            // Find largest gap (in scaled distance)
-            let mut max_dist = 0.0_f64;
-            let mut max_idx = 0;
-            for i in 0..pts.len() {
-                let j = (i + 1) % pts.len();
-                let dx = (pts[j].0 - pts[i].0) * horizontal_scale;
-                let dy = (pts[j].1 - pts[i].1) * vertical_scale;
-                let dist = (dx * dx + dy * dy).sqrt();
-                if dist > max_dist {
-                    max_dist = dist;
-                    max_idx = i;
-                }
-            }
-
-            let j = (max_idx + 1) % pts.len();
-            let mid_x = 0.5 * (pts[max_idx].0 + pts[j].0);
-            let mid_y = 0.5 * (pts[max_idx].1 + pts[j].1);
-
-            // Perpendicular direction from center
-            let dx = pts[j].0 - pts[max_idx].0;
-            let dy = pts[j].1 - pts[max_idx].1;
-            // Normal to the gap segment, pointing outward from minimum
-            let nx = -dy * horizontal_scale;
-            let ny = dx * vertical_scale;
-            let norm = (nx * nx + ny * ny).sqrt();
-            if norm < 1e-15 {
-                continue;
-            }
-
-            // Try to find a contour point near the midpoint.
-            // Use MnFunctionCross along the perpendicular from the minimum.
-            // For simplicity, we do a scan along the perpendicular direction
-            // from the center (x_val, y_val) through the midpoint.
-            let dir_x = mid_x - x_val;
-            let dir_y = mid_y - y_val;
-
-            // Evaluate function at midpoint to see if we're close to contour
-            let nparams = user_state.len();
-            let mut pars: Vec<f64> = (0..nparams)
-                .map(|i| user_state.parameter(i).value())
-                .collect();
-            pars[par_x] = mid_x;
-            pars[par_y] = mid_y;
-            let increment = self.fcn.value(&pars) - self.minimum.fval();
-            // Keep the existing near-zero floor for the objective increment.
-            let objective_floor = 1e-15;
-            if increment < -objective_floor {
-                return Vec::new();
-            }
-
-            // Scale the midpoint's objective increment to Up.
-            let ratio = if increment > objective_floor {
-                (up / increment).sqrt()
-            } else {
-                1.0
-            };
-
-            let new_x = x_val + dir_x * ratio;
-            let new_y = y_val + dir_y * ratio;
-
-            // Check it's a reasonable point
-            let seg_dist =
-                ((new_x - pts[max_idx].0).powi(2) + (new_y - pts[max_idx].1).powi(2)).sqrt();
-            if seg_dist < 1e-10 {
-                continue;
-            }
-
-            // Insert after max_idx
-            pts.insert(max_idx + 1, (new_x, new_y));
-        }
-
-        pts
+        self.contour(par_x, par_y, npoints).points
     }
 
     /// Compute full contour with MINOS errors for both axes.
+    ///
+    /// The points are those of [`Self::points`].
     /// # Examples
     ///
     /// ```
@@ -225,16 +95,24 @@ impl<'a> MnContours<'a> {
     #[must_use]
     pub fn contour(&self, par_x: usize, par_y: usize, npoints: usize) -> ContoursError {
         let (x_minos, y_minos) = self.minos_errors(par_x, par_y);
-
-        let pts = self.points(par_x, par_y, npoints);
+        let npoints = npoints.max(4);
+        let budget = 100 * (npoints + 5) * (self.minimum.n_variable_params() + 1);
+        let mut finder = CrossingFinder::new(
+            self.fcn,
+            self.minimum,
+            (par_x, par_y),
+            &self.strategy,
+            budget,
+        );
+        let points = trace(&mut finder, &x_minos, &y_minos, npoints);
 
         ContoursError {
             par_x,
             par_y,
-            points: pts,
+            points,
+            nfcn: x_minos.nfcn() + y_minos.nfcn() + finder.calls(),
             x_minos,
             y_minos,
-            nfcn: 0,
         }
     }
 
@@ -243,4 +121,117 @@ impl<'a> MnContours<'a> {
 
         (minos.minos_error(par_x), minos.minos_error(par_y))
     }
+}
+
+/// Trace the contour from the four MINOS extremes.
+///
+/// As in ROOT `MnContours`, each further point starts between the two
+/// neighbours with the largest distance and searches at right angles to the
+/// line that joins them. A search along rays from the minimum would fail on a
+/// curved contour: a ray can meet the same side twice and miss the other.
+fn trace(
+    finder: &mut CrossingFinder,
+    x_minos: &MinosError,
+    y_minos: &MinosError,
+    npoints: usize,
+) -> Vec<Point> {
+    if [x_minos, y_minos]
+        .into_iter()
+        .any(|error| !error.is_valid() || error.at_lower_limit() || error.at_upper_limit())
+    {
+        return Vec::new();
+    }
+    let Some(extremes) = extremes(finder, x_minos, y_minos) else {
+        return Vec::new();
+    };
+    let scale = (
+        1.0 / (x_minos.upper_error() - x_minos.lower_error()),
+        1.0 / (y_minos.upper_error() - y_minos.lower_error()),
+    );
+
+    let mut points = Vec::with_capacity(npoints);
+    points.extend(extremes);
+    while points.len() < npoints {
+        let Some((index, from, to)) = widest_gap(&points, scale) else {
+            break;
+        };
+        match point_between(finder, from, to, scale) {
+            Ok(point) => points.insert(index + 1, point),
+            Err(CrossingError::NewMinimum) => return Vec::new(),
+            Err(CrossingError::CallLimit | CrossingError::NotFound) => break,
+        }
+    }
+
+    // The search starts at the lowest x, as in ROOT. The result starts at the highest.
+    let [_, _, right, _] = extremes;
+    if let Some(start) = points.iter().position(|&point| point == right) {
+        points.rotate_left(start);
+    }
+    points
+}
+
+/// The left, bottom, right and top ends of the contour.
+///
+/// The other parameter is refitted at each end. Its value at the minimum lies on
+/// the contour only if the two parameters are not correlated.
+fn extremes(
+    finder: &mut CrossingFinder,
+    x_minos: &MinosError,
+    y_minos: &MinosError,
+) -> Option<[Point; 4]> {
+    let (par_x, par_y) = (x_minos.parameter(), y_minos.parameter());
+    let left = x_minos.min() + x_minos.lower_error();
+    let right = x_minos.min() + x_minos.upper_error();
+    let bottom = y_minos.min() + y_minos.lower_error();
+    let top = y_minos.min() + y_minos.upper_error();
+    Some([
+        (left, finder.refit_other(par_x, left, par_y)?),
+        (finder.refit_other(par_y, bottom, par_x)?, bottom),
+        (right, finder.refit_other(par_x, right, par_y)?),
+        (finder.refit_other(par_y, top, par_x)?, top),
+    ])
+}
+
+/// Neighbouring points with the largest scaled distance, and the index of the first.
+///
+/// The gap between the last and the first point wins a tie, then the first gap.
+fn widest_gap(points: &[Point], scale: (f64, f64)) -> Option<(usize, Point, Point)> {
+    let last = points.len().checked_sub(1)?;
+    let closing = (last, *points.last()?, *points.first()?);
+    let distance = |from: Point, to: Point| {
+        ((from.0 - to.0) * scale.0).powi(2) + ((from.1 - to.1) * scale.1).powi(2)
+    };
+    let mut widest = closing;
+    for (index, (&from, &to)) in points.iter().zip(points.iter().skip(1)).enumerate() {
+        if distance(from, to) > distance(widest.1, widest.2) {
+            widest = (index, from, to);
+        }
+    }
+    Some(widest)
+}
+
+/// Search outward at right angles to the line between two neighbours.
+///
+/// The search starts halfway. If that fails, it starts closer to one of the two.
+fn point_between(
+    finder: &mut CrossingFinder,
+    from: Point,
+    to: Point,
+    scale: (f64, f64),
+) -> Result<Point, CrossingError> {
+    let normal = (to.1 - from.1, from.0 - to.0);
+    let length = (normal.0 * scale.0).abs().max((normal.1 * scale.1).abs());
+    let direction = (normal.0 / length, normal.1 / length);
+    let mut result = Err(CrossingError::NotFound);
+    for weight in [0.5, 0.75, 0.25] {
+        let start = (
+            weight * from.0 + (1.0 - weight) * to.0,
+            weight * from.1 + (1.0 - weight) * to.1,
+        );
+        result = finder.crossing(start, direction);
+        if !matches!(result, Err(CrossingError::NotFound)) {
+            break;
+        }
+    }
+    result
 }
