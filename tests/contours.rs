@@ -356,10 +356,10 @@ fn contour_points_are_profiled_over_other_parameters() {
     // profiled level at (x, y) is 5 + x^2 + y^2. Points computed with the
     // third parameter held at its minimum value instead would satisfy
     // 2*x^2 + y^2 = 1. That old level deviates from x^2 + y^2 = 1 by at
-    // most 0.5 (at the cardinal points on the x axis). The tolerance
-    // 0.01 is fiftyfold below that worst case. The measured worst
-    // deviation is 6.7e-16, because each crossing on a quadratic is exact
-    // up to rounding.
+    // most 0.5 (at the cardinal points on the x axis). The
+    // measured worst deviation is 6.7e-16, because each crossing on a
+    // quadratic is exact up to rounding. The tolerance 1e-6 leaves room for
+    // the rounding of other machines and is far below 0.5.
     let f = |p: &[f64]| 5.0 + p[0] * p[0] + p[1] * p[1] + (p[2] - p[0]).powi(2);
     let result = MnMigrad::new()
         .add("x", 2.0, 0.1)
@@ -374,7 +374,7 @@ fn contour_points_are_profiled_over_other_parameters() {
         let profile_delta = x * x + y * y;
         assert!(
             matches!(
-                (profile_delta - 1.0).abs().partial_cmp(&0.01),
+                (profile_delta - 1.0).abs().partial_cmp(&1e-6),
                 Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
             ),
             "point ({x}, {y}) has profiled delta {profile_delta}, expected about 1"
@@ -389,8 +389,8 @@ fn contour_points_at_level_when_minimum_value_is_not_zero() {
     // point far outside the level. Tests with fmin near zero cannot see it.
     // The measured worst deviation is 1.8e-15, one rounding step at a value
     // near 11, because each crossing on a quadratic is exact up to rounding.
-    // The tolerance is 1 percent of the level, as in the two tests beside
-    // this one.
+    // The tolerance of 1e-6 of the level leaves room for the rounding of
+    // other machines.
     let offset_quadratic = |p: &[f64]| 10.0 + 2.0 * p[0] * p[0] + 8.0 * p[1] * p[1];
 
     let result = MnMigrad::new()
@@ -406,7 +406,7 @@ fn contour_points_at_level_when_minimum_value_is_not_zero() {
         let f = offset_quadratic(&[*x, *y]);
         assert!(
             matches!(
-                (f - target).abs().partial_cmp(&(0.01 * hesse_result.up())),
+                (f - target).abs().partial_cmp(&(1e-6 * hesse_result.up())),
                 Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
             ),
             "point ({x}, {y}) has f={f}, expected {target}"
