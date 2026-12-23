@@ -5,14 +5,16 @@
 //!
 //! The 200 fits come from 200,000 random ones. The choice covers the rules of the minimizers, the
 //! line search, MINOS and the contours: breaking a rule changes the result of at least one fit,
-//! and of four if the random fits had as many. All 200 are stable: noise of 4e-16 in the objective
-//! changes no call count, and no number by more than a tenth of its tolerance.
+//! and of four if the random fits had as many. Noise of 4e-16 in the objective
+//! changes a call count, or a number by more than a tenth of its tolerance, in 3 of 1,000 runs.
+//!
+//! Fits 200 and 201 are chosen by hand. They have three parameters and a Hessian from the user.
 
 mod run;
 
 use serde_json::{Map, Value};
 
-/// Each tolerance is at least ten times the change that noise of 4e-16 in the objective causes, in
+/// Each tolerance is about ten times the change that noise of 4e-16 in the objective causes, in
 /// ROOT and here. Another compiler or processor can add noise of that size.
 mod tolerance {
     /// Objective, in units of the error definition.
@@ -27,6 +29,11 @@ mod tolerance {
     /// Relative change of the covariance in the last iteration.
     pub const CHANGE: f64 = 1e-5;
 }
+
+/// Different noise that each fit gets.
+const NOISE_SEEDS: u64 = 10;
+/// Part of each tolerance that noise can use up.
+const NOISE_SHARE: f64 = 0.1;
 
 fn number(value: &Value) -> f64 {
     value
@@ -51,6 +58,8 @@ struct Check {
     up: f64,
     /// Errors of the fit: the unit for values, MINOS errors and contour points.
     units: Vec<f64>,
+    /// Part of each tolerance that a difference can take.
+    share: f64,
     differences: Vec<String>,
 }
 
@@ -67,7 +76,7 @@ impl Check {
     }
 
     fn near(&mut self, name: &str, got: &Value, expected: &Value, scale: f64, tolerance: f64) {
-        let holds = is_close(got, expected, scale, tolerance);
+        let holds = is_close(got, expected, scale, self.share * tolerance);
         self.that(holds, name, got, expected);
     }
 
@@ -81,7 +90,7 @@ impl Check {
         tolerance: f64,
     ) {
         let (a, b) = (got.as_array().unwrap(), expected.as_array().unwrap());
-        let close = |((a, b), &scale)| is_close(a, b, scale, tolerance);
+        let close = |((a, b), &scale)| is_close(a, b, scale, self.share * tolerance);
         let holds = a.len() == b.len() && a.iter().zip(b).zip(scales).all(close);
         self.that(holds, name, got, expected);
     }
@@ -145,37 +154,45 @@ fn units(fit: &Value) -> Vec<f64> {
         .collect()
 }
 
-/// ROOT's results, with ours in place of the parts that differ on purpose.
+/// ROOT's results, with ours in place of the parts or fields that differ on purpose. The name of a
+/// field follows the name of its part, as in `fit.forced`.
 fn expected(case: &Value) -> Map<String, Value> {
     let mut parts = case["root"].as_object().unwrap().clone();
     for (part, result) in case["ours"].as_object().into_iter().flatten() {
         assert!(case["why"][part].is_string(), "{part} has no reason");
-        parts.insert(part.clone(), result.clone());
+        match part.split_once('.') {
+            Some((part, field)) => parts[part][field] = result.clone(),
+            None => parts[part] = result.clone(),
+        }
     }
     parts
 }
 
-fn differences(case: &Value, got: &Value) -> Vec<String> {
-    let expected = expected(case);
+fn differences(
+    case: &Value,
+    got: &Value,
+    expected: &Map<String, Value>,
+    share: f64,
+) -> Vec<String> {
     let mut check = Check {
         up: number(&case["up"]),
         units: units(&expected["fit"]),
+        share,
         differences: Vec::new(),
     };
     let keys = |parts: &Map<String, Value>| parts.keys().cloned().collect::<Value>();
     let names = keys(got.as_object().unwrap());
-    check.same("results", &names, &keys(&expected));
-    for (part, expected) in &expected {
+    check.same("results", &names, &keys(expected));
+    for (part, expected) in expected {
         let got = &got[part];
         match part.as_str() {
-            _ if got.is_null() => {}
+            _ if got.is_null() || expected.is_null() => check.same(part, got, expected),
             "minos" => {
-                let sides = got.as_array().unwrap().iter();
-                for ((parameter, got), expected) in run::list(&case["minos"])
-                    .into_iter()
-                    .zip(sides)
-                    .zip(expected.as_array().unwrap())
-                {
+                let parameters = run::list(&case["minos"]);
+                let (got, expected) = (got.as_array().unwrap(), expected.as_array().unwrap());
+                let counts = [got.len(), expected.len()];
+                assert_eq!(counts, [parameters.len(); 2], "fit {}", case["id"]);
+                for ((parameter, got), expected) in parameters.into_iter().zip(got).zip(expected) {
                     check.minos(parameter, got, expected);
                 }
             }
@@ -189,32 +206,63 @@ fn differences(case: &Value, got: &Value) -> Vec<String> {
     check.differences
 }
 
+fn cases() -> Vec<Value> {
+    let mut cases: Value = serde_json::from_str(include_str!("cases.json")).unwrap();
+    serde_json::from_value(cases["cases"].take()).unwrap()
+}
+
+/// One line for each difference, below the name of the run. Runs without a difference are left out.
+fn report(differences: impl IntoIterator<Item = (String, Vec<String>)>) -> Vec<String> {
+    differences
+        .into_iter()
+        .filter(|(_, differences)| !differences.is_empty())
+        .map(|(name, differences)| format!("{name}:\n  {}", differences.join("\n  ")))
+        .collect()
+}
+
 #[test]
 fn random_fits_match_root() {
-    let cases: Value = serde_json::from_str(include_str!("cases.json")).unwrap();
-    let cases = cases["cases"].as_array().unwrap();
-    let results: Vec<Value> = cases.iter().map(run::run).collect();
+    let cases = cases();
+    let results: Vec<Value> = cases.iter().map(|case| run::run(case, None)).collect();
     // For scripts/refresh_random_fits.py.
     if let Ok(path) = std::env::var("RANDOM_FITS_RESULTS") {
         std::fs::write(path, Value::from(results.clone()).to_string()).unwrap();
     }
-
-    let mut report = Vec::new();
-    for (case, got) in cases.iter().zip(&results) {
-        let differences = differences(case, got);
-        if !differences.is_empty() {
-            report.push(format!(
-                "fit {}:\n  {}",
-                case["id"],
-                differences.join("\n  ")
-            ));
-        }
-    }
+    let report = report(cases.iter().zip(&results).map(|(case, got)| {
+        let name = format!("fit {}", case["id"]);
+        (name, differences(case, got, &expected(case), 1.0))
+    }));
     assert!(
         report.is_empty(),
         "{} of {} fits differ\n{}",
         report.len(),
         cases.len(),
+        report.join("\n")
+    );
+}
+
+/// Another compiler or processor can round differently. The noise stands for that.
+///
+/// A search that ends close to one of its limits can take one more step with noise. With 1,000
+/// seeds, 663 of 202,000 runs differ, and 17 of the 202 fits have such a run.
+#[test]
+fn noise_in_the_last_digits_rarely_changes_a_result() {
+    let cases = cases();
+    let runs = cases.iter().flat_map(|case| {
+        let clean = run::run(case, None);
+        (0..NOISE_SEEDS).map(move |seed| {
+            let got = run::run(case, Some(seed));
+            let name = format!("fit {} with noise {seed}", case["id"]);
+            let clean = clean.as_object().unwrap();
+            (name, differences(case, &got, clean, NOISE_SHARE))
+        })
+    });
+    let report = report(runs);
+    // One percent of the 2,020 runs.
+    assert!(
+        report.len() <= 20,
+        "{} runs differ\n{}",
+        report.len(),
         report.join("\n")
     );
 }

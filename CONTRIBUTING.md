@@ -38,7 +38,7 @@ A change that must keep every result needs a bit-for-bit comparison with its par
 python3 -I scripts/compare_random_starts.py PARENT HEAD
 ```
 
-`tests/random_fits` compares 200 random fits with ROOT in the normal test run.
+`tests/random_fits` compares 202 fits with ROOT in the normal test run.
 `python3 -I scripts/refresh_random_fits.py RUNNER` writes ROOT's results again.
 A result that differs from ROOT on purpose needs a reason in `why`.
 

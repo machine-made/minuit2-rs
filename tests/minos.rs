@@ -227,3 +227,38 @@ fn an_invalid_fit_has_no_minos_errors_and_no_contour() {
     let minimum = fit(1000);
     assert!(MnMinos::new(&rosenbrock, &minimum).minos(0).is_valid());
 }
+
+/// The refit ends on a kink, where Migrad does not converge. ROOT refuses such a crossing too.
+#[test]
+fn minos_refuses_a_refit_that_does_not_converge() {
+    let objective = |p: &[f64]| {
+        let away = (p[0].abs() - 0.3).max(0.0);
+        p[0] * p[0] + p[1] * p[1] + 5.0 * away * (p[1] - 0.3).abs()
+    };
+    let minimum = MnMigrad::new()
+        .add("x", 0.1, 0.1)
+        .add("y", 0.1, 0.1)
+        .minimize(&objective);
+    assert!(minimum.is_valid());
+    let error = MnMinos::new(&objective, &minimum).minos(0);
+    assert!(!error.lower_valid() && !error.upper_valid(), "{error:?}");
+}
+
+/// A refit without free parameters is one call and always converges, so only its value can fail.
+#[test]
+fn minos_stops_where_the_objective_is_not_finite() {
+    for undefined in [f64::NAN, f64::INFINITY] {
+        let objective = |p: &[f64]| {
+            if p[0].abs() > 0.9 {
+                undefined
+            } else {
+                p[0] * p[0]
+            }
+        };
+        let minimum = MnMigrad::new().add("x", 0.1, 0.1).minimize(&objective);
+        assert!(minimum.is_valid());
+        let error = MnMinos::new(&objective, &minimum).minos(0);
+        assert!(!error.lower_valid() && !error.upper_valid(), "{error:?}");
+        assert_eq!(error.nfcn(), 2, "one call for each side: {error:?}");
+    }
+}
