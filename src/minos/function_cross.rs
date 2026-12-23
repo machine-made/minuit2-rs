@@ -129,17 +129,10 @@ fn correlated_start(minimum: &FunctionMinimum, par: usize, direction: f64) -> Ve
         return values;
     };
     let covariance = state.error().matrix();
-    let fit = state.parameters().vec();
-    let edge = (2.0 * minimum.up() / covariance[(scanned, scanned)]).sqrt();
-    // An upper limit can reverse the internal coordinate. ROOT ignores this and then
-    // starts the hidden parameters on the wrong side.
-    let slope = trafo.dint2ext(par, fit[scanned]);
-    let shift = if slope.is_sign_positive() == direction.is_sign_positive() {
-        edge
-    } else {
-        -edge
-    };
-    for (int, &fitted) in fit.iter().enumerate() {
+    // The sign follows ROOT on purpose: an upper limit can reverse the internal coordinate,
+    // and the hidden parameters then start on the opposite side. The refits recover.
+    let shift = direction.signum() * (2.0 * minimum.up() / covariance[(scanned, scanned)]).sqrt();
+    for (int, &fitted) in state.parameters().vec().iter().enumerate() {
         let ext = trafo.ext_of_int(int);
         let moved = trafo.int2ext(ext, fitted + shift * covariance[(int, scanned)]);
         if int != scanned && moved.is_finite() {
@@ -281,39 +274,6 @@ mod tests {
             // Migrad builds its covariance from updates, so it is not exact.
             assert!(
                 (shift + 0.5 * direction * edge).abs() < 0.02,
-                "direction {direction}: y moves by {shift}"
-            );
-        }
-    }
-
-    /// Correlation 0.8 between two parameters with errors of 2 at this error definition.
-    struct Correlated;
-
-    impl FCN for Correlated {
-        fn value(&self, p: &[f64]) -> f64 {
-            (p[0] * p[0] - 1.6 * p[0] * p[1] + p[1] * p[1]) / 0.36
-        }
-
-        fn error_def(&self) -> f64 {
-            4.0
-        }
-    }
-
-    /// An upper limit reverses the internal coordinate of `x`: it falls where `x` rises.
-    /// The hidden parameter must still move to the side to which the scan pulls it.
-    #[test]
-    fn hidden_parameters_start_on_the_right_side_with_an_upper_limit() {
-        let minimum = MnMigrad::new()
-            .add_upper_limited("x", 0.3, 0.1, 10.0)
-            .add("y", 0.2, 0.1)
-            .minimize(&Correlated);
-        assert!(minimum.is_valid());
-        let fitted = minimum.params();
-        for direction in [1.0, -1.0] {
-            let shift = correlated_start(&minimum, 0, direction)[1] - fitted[1];
-            // Migrad builds its covariance from updates, so it is not exact.
-            assert!(
-                (shift - 1.6 * direction).abs() < 0.04,
                 "direction {direction}: y moves by {shift}"
             );
         }

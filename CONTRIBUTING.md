@@ -31,6 +31,13 @@ python3 -I scripts/compare_ref_vs_rust.py --workloads verification/workloads/roo
 
 Build the reference runner with `scripts/build_root_reference_runner.sh` before running that comparison.
 Review every changed field, including function call counts.
+
+A change that must keep every result needs a bit-for-bit comparison with its parent commit:
+
+```sh
+python3 -I scripts/compare_random_starts.py PARENT HEAD
+```
+
 Keep the committed workload results unchanged when checking lint or documentation edits.
 The criterion benchmarks no longer run on GitHub Actions. Run on a quiet benchmark machine:
 `bash scripts/bench_x3.sh origin/main HEAD`
