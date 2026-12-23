@@ -7,6 +7,7 @@
 // Environment: WASM_BINDGEN and WASM_OPT point at the tools (see the
 // minuit2-wasm README for how to install them); without WASM_OPT the
 // wasm is bundled unoptimized. CARGO_TARGET_DIR is honoured.
+// Cargo uses 2 jobs unless CARGO_BUILD_JOBS says otherwise.
 
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, rm } from "node:fs/promises";
@@ -34,7 +35,6 @@ function run(command: string[]): void {
     env: {
       ...process.env,
       CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS ?? "2",
-      RAYON_NUM_THREADS: process.env.RAYON_NUM_THREADS ?? "2",
     },
     stdout: "inherit",
     stderr: "inherit",
@@ -66,7 +66,8 @@ run([
   wasmPath,
 ]);
 
-const wasmOpt = process.env.WASM_OPT;
+// `run` works in the repository root, so a relative path is resolved first.
+const wasmOpt = process.env.WASM_OPT && resolve(process.env.WASM_OPT);
 if (wasmOpt && !existsSync(wasmOpt)) {
   throw new Error(`WASM_OPT does not exist: ${wasmOpt}`);
 }

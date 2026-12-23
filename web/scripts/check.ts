@@ -57,6 +57,12 @@ export function allowlistProblems(
   return problems;
 }
 
+/** The tables that the engine holds. The transit model has a second one. */
+export const datasetFiles = [
+  ...caseIds.map((caseId) => `astro/${caseId}/data.csv`),
+  "astro/transit/samples.csv",
+];
+
 export function parseSha256Sums(text: string): Map<string, string> {
   const pins = new Map<string, string>();
   for (const line of text.split("\n")) {
@@ -147,7 +153,9 @@ function depMap(value: unknown): Record<string, string> | undefined {
   }
   const deps: Record<string, string> = {};
   for (const [key, item] of Object.entries(value)) {
-    if (typeof item !== "string") return undefined;
+    if (typeof item !== "string") {
+      throw new Error(`package.json: the version of ${key} is not a string`);
+    }
     deps[key] = item;
   }
   return deps;
@@ -248,8 +256,8 @@ async function main(): Promise<number> {
     join(repoRoot, "examples", "data", "SHA256SUMS"),
   ).text();
   const pins = parseSha256Sums(sumsText);
-  for (const caseId of caseIds) {
-    const rel = `astro/${caseId}/data.csv`;
+  for (const rel of datasetFiles) {
+    const caseId = rel.slice("astro/".length);
     const path = join(repoRoot, "examples", "data", rel);
     const size = await gzBytes(path);
     const digest = size < 0 ? null : await fileSha256(path);

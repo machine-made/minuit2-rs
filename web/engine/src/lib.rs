@@ -44,8 +44,9 @@ pub fn case_names() -> String {
 /// (`chi2`, `parameters` with `hesse_fresh` and MINOS errors,
 /// `contour`, counts) plus `trace` (sampled `[chi2, params...]` per
 /// evaluation), `model` (fitted value per data point), `data`
-/// (`[x, y, sigma, extra0, extra1]` per point), `specs` and
-/// `covariance` (full-size matrix, `null` for fixed parameters).
+/// (`[x, y, sigma, extra0, extra1]` per point), `specs`,
+/// `covariance` (full-size matrix, `null` for fixed parameters) and
+/// `errors` (HESSE error per parameter, `null` for fixed parameters).
 ///
 /// # Errors
 ///
@@ -91,6 +92,7 @@ pub fn fit_case(
         object.insert("model".to_string(), json!(result.model));
         object.insert("data".to_string(), json!(result.data));
         object.insert("covariance".to_string(), json!(result.covariance));
+        object.insert("errors".to_string(), json!(result.errors));
         object.insert("specs".to_string(), json!(specs));
     }
     serde_json::to_string(&value).map_err(|error| JsValue::from_str(&error.to_string()))
@@ -103,7 +105,9 @@ fn parse_case(name: &str) -> Result<Case, JsValue> {
         "rotation" => Ok(Case::Rotation),
         "supernova" => Ok(Case::Supernova),
         "radial_velocity" => Ok(Case::RadialVelocity),
-        other => Err(JsValue::from_str(&format!("unknown case {other}"))),
+        other => Err(JsValue::from_str(&format!(
+            "unknown case {other}; use blazar, transit, rotation, supernova or radial_velocity"
+        ))),
     }
 }
 
@@ -172,7 +176,8 @@ pub fn contour_pair(
 /// # Errors
 ///
 /// Returns a JavaScript error if the case name is unknown or `values` has
-/// the wrong length.
+/// the wrong length, for the rotation curve, and for transit phases beyond
+/// a quarter of an orbit.
 #[wasm_bindgen]
 pub fn model_curve(
     name: &str,

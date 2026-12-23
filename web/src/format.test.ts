@@ -39,6 +39,7 @@ test("compareWithNative detects exact bit-identity and drift", () => {
   const exact: FitResult = {
     ...ref,
     trace: [],
+    errors: [],
     model: [],
     data: [],
     covariance: null,
@@ -69,6 +70,12 @@ test("compareWithNative detects exact bit-identity and drift", () => {
   const dropped = compareWithNative(droppedError);
   expect(dropped?.bitIdentical).toBe(false);
   expect(dropped?.withinTolerance).toBe(false);
+  const short = compareWithNative({
+    ...exact,
+    parameters: exact.parameters.slice(1),
+  });
+  expect(short?.bitIdentical).toBe(false);
+  expect(short?.withinTolerance).toBe(false);
   expect(ulpDiff(1.0, 1.0)).toBe(0n);
 });
 

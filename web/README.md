@@ -47,7 +47,8 @@ Cases: 3C 454.3 gamma-ray spectrum (`blazar`), WASP-18 b transit
 
 ## Build
 
-Needs Bun 1.4.5, the `wasm32-unknown-unknown` Rust target, and the
+The browser checks need Python 3 and Chromium. Set `CHROMIUM` if it is not on the `PATH`.
+The build needs Bun 1.4.5, the `wasm32-unknown-unknown` Rust target, and the
 wasm tools (`wasm-bindgen-cli` 0.2.108 and `binaryen` `wasm-opt`).
 
 ```sh
@@ -70,12 +71,12 @@ Install the wasm tools as described in `minuit2-wasm/README.md`.
 
 | Artifact | Measured | Budget |
 | --- | ---: | ---: |
-| wasm | 198,524 B | 250,000 B |
-| JS | 130,078 B | 150,000 B |
-| CSS | 6,679 B | 150,000 B |
-| JS + CSS + worker | 138,942 B | 150,000 B |
-| First load (html+js+css+wasm+worker) | 337,947 B | 600,000 B |
-| Largest dataset (transit) | 4,607 B | 200,000 B |
+| wasm | 199,066 B | 250,000 B |
+| JS | 130,524 B | 150,000 B |
+| CSS | 6,734 B | 150,000 B |
+| JS + CSS + worker | 139,443 B | 150,000 B |
+| First load (html+js+css+wasm+worker) | 338,990 B | 600,000 B |
+| Largest dataset (transit samples) | 50,302 B | 200,000 B |
 
 ## Browser == native
 

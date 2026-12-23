@@ -175,7 +175,10 @@ async function capture(): Promise<void> {
           let ready = false;
           const deadline = Date.now() + 120_000;
           while (Date.now() < deadline) {
-            const value = await page.evaluate(caseReadySource(caseId));
+            const value = await page
+              .evaluate(caseReadySource(caseId))
+              // The old document may go away during the call. Ask again.
+              .catch(() => false);
             if (value === true) {
               ready = true;
               break;

@@ -71,12 +71,14 @@ let contour = MnContours::new(&fcn, &hesse).points(0, 1, 8);`,
     logY: false,
     formula: "F(φ) = baseline − blocked_light(separation(b, a/R★, φ), R_p/R★)",
     rustSnippet: `let minimum = MnMigrad::new()
-    .add_limited("radius_ratio", 0.1, 0.005, 0.01, 0.2)
-    .add_limited("impact_parameter", 0.3, 0.05, 0.0, 1.0)
-    .add_limited("a_over_r", 3.5, 0.2, 1.0, 8.0)
+    .add_limited("radius_ratio", 0.097, 0.005, 0.01, 0.2)
+    .add_limited("impact_parameter", 0.33, 0.05, 0.0, 1.0)
+    .add_limited("a_over_r", 3.55, 0.2, 1.0, 8.0)
     .add("baseline", 0.0, 0.0001)
     .with_strategy(2)
+    .tolerance(1e-8)
     .minimize(&fcn);
+let hesse = MnHesse::new().calculate(&fcn, &minimum);
 let minos_b = MnMinos::new(&fcn, &hesse).minos(1);`,
     sourceLabel:
       "TESS WASP-18 b product via MAST (NASA mission data: CC0 absent a restrictive notice)",
@@ -109,7 +111,9 @@ let minos_b = MnMinos::new(&fcn, &hesse).minos(1);`,
     .add_lower_limited("halo_density_1e7", 1.0, 0.1, 0.01)
     .add_lower_limited("halo_scale_kpc", 4.0, 0.3, 0.1)
     .with_strategy(2)
+    .tolerance(1e-8)
     .minimize(&fcn);
+let hesse = MnHesse::new().calculate(&fcn, &minimum);
 let contour = MnContours::new(&fcn, &hesse).points(0, 2, 8);`,
     sourceLabel: "SPARC mass models, Lelli et al. 2016 (CC BY 4.0)",
     sourceUrl: "https://zenodo.org/records/16284118",
@@ -139,7 +143,9 @@ let contour = MnContours::new(&fcn, &hesse).points(0, 2, 8);`,
     .add_limited("w", -1.0, 0.05, -2.0, -0.2)
     .add("absolute_magnitude", -19.3, 0.02)
     .with_strategy(2)
+    .tolerance(1e-8)
     .minimize(&fcn);
+let hesse = MnHesse::new().calculate(&fcn, &minimum);
 let contour = MnContours::new(&fcn, &hesse).points(0, 1, 8);`,
     sourceLabel: "Pantheon+ (CC BY 4.0) · diagonal errors only (v1)",
     sourceUrl: "https://zenodo.org/records/16365279",
@@ -169,7 +175,11 @@ let contour = MnContours::new(&fcn, &hesse).points(0, 1, 8);`,
     .add_lower_limited("amplitude_m_s", 55.0, 2.0, 0.0)
     .add_const("eccentricity", 0.0)
     .add_const("omega_rad", 0.0)
+    .add("mean_anomaly_rad", 0.0, 0.1)
+    .add("zero_point_m_s", 0.0, 2.0)
+    .add("hires_offset_m_s", 0.0, 2.0)
     .with_strategy(2)
+    .tolerance(1e-8)
     .minimize(&fcn);`,
     sourceLabel: "Morgan et al. 2026, Table 1 (CC BY 4.0)",
     sourceUrl: "https://doi.org/10.3847/1538-3881/ae6cfa",

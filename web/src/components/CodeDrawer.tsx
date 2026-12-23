@@ -107,8 +107,9 @@ export function CodeDrawer({ meta }: CodeDrawerProps) {
               >
                 {meta.sourceLabel}
               </a>
-              . Strategy 0 runs plain MIGRAD; strategy 1 rebuilds HESSE at the
-              start; strategy 2 (native default) adds HESSE and extra effort.
+              . Strategy 0 makes the fewest calls. Strategy 1 computes gradients
+              more exactly. Strategy 2 (native default) also runs HESSE before
+              MIGRAD.
             </div>
           </div>
         </DialogPrimitive.Content>

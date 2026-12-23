@@ -6,13 +6,3 @@ version: 1
 reviews:
   enabled: true
   incremental_commits: true
-  # Phase 2 dashboard UI passed a separate design review. Ignore presentation
-  # layers here so Rust and WASM engine changes stay under the line budget.
-  ignore:
-    files:
-      - "web/src/App.tsx"
-      - "web/src/components/**"
-      - "web/src/styles.css"
-      - "web/scripts/a11y.ts"
-      - "web/scripts/cdp.ts"
-      - "web/scripts/shots.ts"

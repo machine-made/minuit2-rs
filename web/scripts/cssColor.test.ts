@@ -5,8 +5,10 @@ function near(actual: ReturnType<typeof parseCssColor>, expected: number[]) {
   expect(actual).not.toBeNull();
   if (!actual) return;
   for (let i = 0; i < 3; i += 1) {
+    // Chromium may round a channel to the other byte.
     expect(Math.abs(actual[i] - expected[i])).toBeLessThanOrEqual(1);
   }
+  // Alpha is copied from the text, so only its decimal form can differ.
   expect(actual[3]).toBeCloseTo(expected[3], 5);
 }
 

@@ -21,8 +21,9 @@ from __future__ import annotations
 import csv
 import json
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from iminuit import Minuit
 
@@ -297,6 +298,28 @@ def make_fit(
     return fit
 
 
+def compare_errors(
+    parameters: Sequence[Mapping[str, Any]], errors: Mapping[str, float], fixed: Mapping[str, bool]
+) -> tuple[float, str]:
+    """Return the largest relative difference of the fresh HESSE errors and its parameter.
+
+    A free parameter without a finite error in the reference, and a fixed one
+    with an error, give infinity, so the check fails.
+    """
+    worst = (0.0, "")
+    for parameter in parameters:
+        name, expected = parameter["name"], parameter["hesse_fresh"]
+        if fixed[name]:
+            difference = 0.0 if expected is None else math.inf
+        elif expected is None or not math.isfinite(expected) or not math.isfinite(errors[name]):
+            difference = math.inf
+        else:
+            difference = abs(errors[name] - expected) / max(abs(expected), 1e-12)
+        if difference > worst[0]:
+            worst = (difference, name)
+    return worst
+
+
 def main() -> None:
     successes = 0
     for name, (model, starts, limits, steps) in CASES.items():
@@ -328,18 +351,15 @@ def main() -> None:
 
         max_value = 0.0
         worst_value = ""
-        max_error = 0.0
-        worst_error = ""
+        max_error, worst_error = compare_errors(
+            reference["parameters"], fresh.errors.to_dict(), fresh.fixed.to_dict()
+        )
         for parameter in reference["parameters"]:
             key = parameter["name"]
             value = parameter["value"]
             rel = abs(fit.values[key] - value) / max(abs(value), 1e-12)
             if math.isnan(rel) or rel > max_value:
                 max_value, worst_value = rel, key
-            if parameter["hesse_fresh"] is not None:
-                rel = abs(fresh.errors[key] - parameter["hesse_fresh"]) / max(abs(parameter["hesse_fresh"]), 1e-12)
-                if math.isnan(rel) or rel > max_error:
-                    max_error, worst_error = rel, key
         # Contour points must lie on the profiled level: fixing both axes
         # at a point and minimising the rest must give the reference chi2
         # plus the errordef level of 1, and every point must sit inside

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { animate } from "motion/mini";
 import { CASES, caseMeta } from "./cases.ts";
-import { hesseError } from "./chartUtils.ts";
+import { hesseSigma } from "./chartUtils.ts";
 import {
   contourPointCount,
   profileRange,
@@ -57,7 +57,12 @@ function buildDenseXs(
       );
     }
     const xs = result.data.map((r) => r[0] ?? 0);
-    return radialVelocityTimeXs(xs, period);
+    return radialVelocityTimeXs(
+      xs,
+      period,
+      result.parameters[2]?.value,
+      result.parameters[4]?.value,
+    );
   }
   const xs = result.data
     .map((r) => r[0] ?? 0)
@@ -95,6 +100,7 @@ export function App() {
     Map<
       number,
       {
+        worker: Worker;
         resolve: (reply: WorkerReply) => void;
         reject: (error: Error) => void;
       }
@@ -113,6 +119,11 @@ export function App() {
   const [status, setStatus] = useState<
     "loading" | "fitting" | "ready" | "error"
   >("loading");
+  /** Settings of the shown fit. */
+  const [fittedWith, setFittedWith] = useState<{
+    controls: Controls | undefined;
+    strategy: number;
+  }>({ controls: undefined, strategy: 2 });
   const [errorText, setErrorText] = useState("");
   const [lastMs, setLastMs] = useState<number | null>(null);
   const [strategy, setStrategy] = useState(2);
@@ -143,6 +154,16 @@ export function App() {
 
   const meta = caseMeta(caseId);
 
+  /** Stop a worker and reject the requests that it can no longer answer. */
+  const stopWorker = useCallback((worker: Worker | null, reason: string) => {
+    worker?.terminate();
+    for (const [id, pending] of pendingRef.current) {
+      if (pending.worker !== worker) continue;
+      pendingRef.current.delete(id);
+      pending.reject(new Error(reason));
+    }
+  }, []);
+
   const startWorker = useCallback(() => {
     const worker = new Worker("/worker.js", { type: "module" });
     worker.onmessage = (event: MessageEvent<WorkerReply>) => {
@@ -156,18 +177,21 @@ export function App() {
         pending.reject(new Error(reply.error ?? "worker request failed"));
       }
     };
+    worker.onerror = (event) =>
+      stopWorker(worker, event.message || "worker error");
     return worker;
-  }, []);
+  }, [stopWorker]);
 
   useEffect(() => {
     const worker = startWorker();
     workerRef.current = worker;
-    worker.onerror = (event) => {
+    worker.addEventListener("error", (event) => {
+      workerRef.current = null;
       setStatus("error");
       setErrorText(event.message || "worker error");
-    };
-    return () => worker.terminate();
-  }, [startWorker]);
+    });
+    return () => stopWorker(worker, "worker stopped");
+  }, [startWorker, stopWorker]);
 
   const callWorker = useCallback(
     (
@@ -181,7 +205,7 @@ export function App() {
         }
         const id = nextIdRef.current;
         nextIdRef.current += 1;
-        pendingRef.current.set(id, { resolve, reject });
+        pendingRef.current.set(id, { worker, resolve, reject });
         worker.postMessage({ id, ...payload });
       });
     },
@@ -198,7 +222,7 @@ export function App() {
       const token = ++fitTokenRef.current;
       fitPendingRef.current = true;
       setStatus("fitting");
-      contourWorkerRef.current?.terminate();
+      stopWorker(contourWorkerRef.current, "a new fit started");
       setContourLoading(false);
       setProfile(null);
       setProfileLoading(false);
@@ -218,6 +242,13 @@ export function App() {
         if (!fitted) throw new Error("missing fit result");
 
         setResult(fitted);
+        setFittedWith({
+          controls: {
+            starts: fitted.specs.map((spec) => spec.start),
+            fixed: fitted.specs.map((spec) => spec.fixed),
+          },
+          strategy: fitStrategy,
+        });
         setLastMs(reply.ms ?? 0);
         setStatus("ready");
         setErrorText("");
@@ -268,7 +299,7 @@ export function App() {
         return null;
       }
     },
-    [callWorker],
+    [callWorker, stopWorker],
   );
 
   // Initial load or parity mode
@@ -353,11 +384,11 @@ export function App() {
   // Dense smooth curve evaluation in Rust/WASM
   useEffect(() => {
     if (result === null) return;
+    // The old samples do not fit the new fit or axis.
+    setCurvePoints(null);
+    setHiresCurvePoints(null);
     const xs = buildDenseXs(result.case, result, rvPhaseFolded);
-    if (!xs) {
-      setCurvePoints(null);
-      return;
-    }
+    if (!xs) return;
     let cancelled = false;
     const values = result.parameters.map((p) => p.value);
     const pairs = (ys: number[] | undefined): [number, number][] =>
@@ -377,9 +408,7 @@ export function App() {
         if (!cancelled) setCurvePoints(null);
       });
     const wantHires = result.case === "radial_velocity" && !rvPhaseFolded;
-    if (!wantHires) {
-      setHiresCurvePoints(null);
-    } else {
+    if (wantHires) {
       void callWorker({
         type: "curve",
         caseId: result.case,
@@ -412,7 +441,7 @@ export function App() {
       return;
     }
     const sigma =
-      hesseError(result, selectedParam) ??
+      hesseSigma(result, selectedParam) ??
       Math.max(spec.step * 2, Math.abs(param.value) * 0.05, 1e-4);
     const [lo, hi] = profileRange(param.value, sigma, spec.lower, spec.upper);
     if (!(hi > lo)) return;
@@ -490,9 +519,9 @@ export function App() {
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
-      contourWorkerRef.current?.terminate();
+      stopWorker(contourWorkerRef.current, "the contour changed");
     };
-  }, [result, contourAxes, strategy, startWorker, callWorker]);
+  }, [result, contourAxes, strategy, startWorker, stopWorker, callWorker]);
 
   const handleSelectContourAxes = useCallback(
     (axisX: number, axisY: number) => setContourAxes([axisX, axisY]),
@@ -504,10 +533,10 @@ export function App() {
     if (!result) return true;
     return isDefaultFit(
       defaultControlsRef.current[result.case],
-      currentControls,
-      strategy,
+      fittedWith.controls,
+      fittedWith.strategy,
     );
-  }, [result, currentControls, strategy]);
+  }, [result, fittedWith]);
 
   const frameValues = useMemo(() => {
     if (result === null || progress >= 1 || result.trace.length === 0)
@@ -591,14 +620,13 @@ export function App() {
     }));
   }
 
-  function commitStart() {
+  // The value comes with the call: the state may not hold it yet.
+  function commitStart(index: number, value: number) {
     if (!currentControls) return;
-    void runFit(
-      caseId,
-      currentControls.starts,
-      currentControls.fixed,
-      strategy,
-    );
+    const starts = [...currentControls.starts];
+    starts[index] = value;
+    updateStart(index, value);
+    void runFit(caseId, starts, currentControls.fixed, strategy);
   }
 
   function updateFixed(index: number, value: boolean) {

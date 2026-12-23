@@ -1,7 +1,7 @@
 import { useId } from "react";
 import {
   formatAxisTick,
-  hesseError,
+  hesseSigma,
   makeScale,
   paddedDomain,
 } from "../chartUtils.ts";
@@ -49,7 +49,7 @@ export function ProfileChart({
       : paddedDomain([param?.value ?? 0], false);
 
   const best = param?.value ?? 0;
-  const sigma = hesseError(result, selectedParam);
+  const sigma = hesseSigma(result, selectedParam);
   const profileValues = points.flatMap((point) =>
     point.profile !== null && Number.isFinite(point.profile)
       ? [point.profile]

@@ -1,7 +1,7 @@
 import * as SliderPrimitive from "@radix-ui/react-slider";
 import * as SwitchPrimitive from "@radix-ui/react-switch";
 import type { CaseMeta } from "../cases.ts";
-import { hesseError, sliderRange } from "../chartUtils.ts";
+import { sliderRange } from "../chartUtils.ts";
 import { sig, sigSigned } from "../format.ts";
 import type { FitResult, Spec } from "../types.ts";
 
@@ -20,7 +20,7 @@ interface ParameterDeckProps {
   fitting: boolean;
   onSelectParam: (index: number) => void;
   onUpdateStart: (index: number, value: number) => void;
-  onCommitStart: () => void;
+  onCommitStart: (index: number, value: number) => void;
   onToggleFixed: (index: number, fixed: boolean) => void;
   onRefit: (strategy: number) => void;
   onReset: () => void;
@@ -157,7 +157,7 @@ export function ParameterDeck({
                 <div className="min-w-0">
                   <div className="text-[11px] text-slate-400">HESSE ±</div>
                   <div className="text-slate-200 whitespace-nowrap">
-                    {isFixed ? "fixed" : sig(hesseError(result, index), 4)}
+                    {isFixed ? "fixed" : sig(result.errors[index] ?? null, 4)}
                   </div>
                 </div>
                 <div className="col-span-2 min-w-0 sm:col-span-1">
@@ -187,7 +187,10 @@ export function ParameterDeck({
                     const next = values[0];
                     if (next !== undefined) onUpdateStart(index, next);
                   }}
-                  onValueCommit={() => onCommitStart()}
+                  onValueCommit={(values) => {
+                    const next = values[0];
+                    if (next !== undefined) onCommitStart(index, next);
+                  }}
                 >
                   <SliderPrimitive.Track className="slider-track">
                     <SliderPrimitive.Range className="slider-range" />

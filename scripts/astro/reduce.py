@@ -160,7 +160,7 @@ def radial_velocity(data: bytes) -> None:
         pdf.write_bytes(data)
         text = subprocess.run(
             ["pdftotext", "-layout", str(pdf), "-"],
-            check=True, capture_output=True, text=True,
+            check=True, capture_output=True, encoding="utf-8",
         ).stdout
     pattern = re.compile(r"\s*(24[56]\d{4}\.\d+)\s+([−-]?\d+\.\d+)\s+(\d+\.\d+)\s+(APF|HIRES)\b")
     rows = []
@@ -178,6 +178,16 @@ def radial_velocity(data: bytes) -> None:
     write("radial_velocity", ("bjd_minus_2450000", "velocity_m_s", "sigma_m_s", "hires_flag"), rows)
 
 
+def check_pins() -> None:
+    """Raise an error if a rebuilt table differs from its entry in SHA256SUMS."""
+    for line in (ROOT.parent / "SHA256SUMS").read_text().splitlines():
+        expected, name = line.split(maxsplit=1)
+        if name.startswith("astro/"):
+            actual = hashlib.sha256((ROOT.parent / name).read_bytes()).hexdigest()
+            if actual != expected:
+                raise ValueError(f"{name}: sha256 {actual}, expected {expected}. Check the change, then update SHA256SUMS")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input-dir", type=Path, help="Use already downloaded source files")
@@ -187,6 +197,7 @@ def main() -> None:
     rotation(get("Rotmod_LTG.zip", directory))
     supernova(get("Pantheon_SH0ES.dat", directory))
     radial_velocity(get("morgan2026.pdf", directory))
+    check_pins()
 
 
 if __name__ == "__main__":

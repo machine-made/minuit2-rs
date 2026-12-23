@@ -1,4 +1,5 @@
 import { scaleLinear, scaleLog } from "d3-scale";
+import { sig } from "./format.ts";
 import type { FitResult, Spec } from "./types.ts";
 
 export function makeScale(log: boolean, domain: number[], range: number[]) {
@@ -7,12 +8,13 @@ export function makeScale(log: boolean, domain: number[], range: number[]) {
 }
 
 /**
- * HESSE error of one parameter at the fit result, from the same covariance as
- * the ellipse and the correlations. `hesse_fresh` is only for the comparison
+ * Width of the HESSE parabola of one parameter, from the same covariance as
+ * the ellipse and the correlations. Near a limit it differs from the HESSE
+ * error that the fit reports, `errors`. `hesse_fresh` is only for the comparison
  * with iminuit: it starts from the first fit steps, which can be far wider
  * than the errors.
  */
-export function hesseError(
+export function hesseSigma(
   result: Pick<FitResult, "covariance">,
   index: number,
 ): number | null {
@@ -71,7 +73,5 @@ export function formatAxisTick(value: number, domain: number[]): string {
     const extraDigits = Math.min(4, Math.ceil(Math.log10(ref / span)));
     return String(parseFloat(value.toPrecision(3 + extraDigits)));
   }
-  const mag = Math.abs(value);
-  if (mag < 1e-3 || mag >= 1e5) return value.toExponential(2);
-  return String(parseFloat(value.toPrecision(3)));
+  return sig(value, 3);
 }

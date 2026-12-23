@@ -6,11 +6,10 @@
 // and fresh-seed HESSE error against the native reference JSON in
 // examples/data/astro/<case>/reference.json.
 //
-// A parameter agrees when its value matches to 1e-6 relative, or to
-// within 1% of its HESSE error (bounded-parameter transforms use the
-// platform sin/cos/asin, which may differ in the last bit between native
-// and wasm). HESSE errors must match to 5e-3 relative, chi2 to 1e-6
-// relative or 0.01 absolute. The table prints the measured maxima and
+// A parameter agrees when its value matches to 1e-8 relative, its HESSE
+// error to 1e-4 relative, and the chi2 of the case to 1e-9 relative. They
+// may differ at all because the sin, cos and asin of the platform can
+// differ in the last bit between native and wasm. The table prints the measured maxima and
 // the largest ULP difference. The run fails when a case, a value, or a
 // numeric HESSE error is missing. PARITY_REPORT_ONLY=1 prints without
 // failing, for measuring a new platform.
@@ -87,6 +86,7 @@ export function readParityEntries(value: unknown): ParityEntry[] | null {
     if (typeof item.chi2 === "number") entry.chi2 = item.chi2;
     if (typeof item.nfcn_total === "number") entry.nfcn_total = item.nfcn_total;
     if (typeof item.error === "string") entry.error = item.error;
+    else if (item.error !== undefined) return null;
     if ("values" in item) {
       const values = readNumberList(item.values);
       if (!values) return null;
@@ -301,9 +301,12 @@ async function main(): Promise<number> {
       let text = "";
       const deadline = Date.now() + 180_000;
       while (Date.now() < deadline) {
-        const value = await page.evaluate(
-          "document.getElementById('parity-result')?.textContent ?? ''",
-        );
+        const value = await page
+          .evaluate(
+            "document.getElementById('parity-result')?.textContent ?? ''",
+          )
+          // The first document may not be there yet. Ask again.
+          .catch(() => "");
         if (typeof value === "string" && value.length > 0) {
           text = value;
           break;

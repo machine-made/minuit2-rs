@@ -35,6 +35,7 @@ export interface FitResult {
   model: number[];
   data: number[][];
   covariance: (number | null)[][] | null;
+  errors: (number | null)[];
   specs: Spec[];
 }
 

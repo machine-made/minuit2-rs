@@ -4,6 +4,7 @@
 import { join, resolve } from "node:path";
 import { openPage } from "./cdp.ts";
 import { cssColorFns } from "./cssColor.ts";
+import { caseReadySource, waitUntilListening } from "./shots.ts";
 
 const webDir = resolve(import.meta.dir, "..");
 const distDir = join(webDir, "dist");
@@ -18,8 +19,9 @@ const caseIds = [
 ];
 
 function isAllowedRequest(url: string, origin: string): boolean {
+  const parsed = new URL(url);
   return (
-    url.startsWith(origin) || url.startsWith("data:") || url.startsWith("blob:")
+    parsed.origin === origin || ["data:", "blob:"].includes(parsed.protocol)
   );
 }
 
@@ -47,6 +49,8 @@ const monitorScript = `(() => {
       }
     });
     observer.observe({ type: "longtask", buffered: true });
+  } else {
+    window.__a11yErrors.push("this browser cannot measure long tasks");
   }
 })()`;
 
@@ -253,10 +257,13 @@ function readErrInfo(value: unknown): ErrInfo | null {
 async function waitFitReady(
   page: { evaluate(expression: string): Promise<unknown> },
   label: string,
+  readyExpr = fitReadyExpr,
 ): Promise<boolean> {
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
-    if ((await page.evaluate(fitReadyExpr)) === true) return true;
+    // The old document may go away during the call. Ask again.
+    const ready = await page.evaluate(readyExpr).catch(() => false);
+    if (ready === true) return true;
     await Bun.sleep(200);
   }
   failures += 1;
@@ -265,7 +272,7 @@ async function waitFitReady(
 }
 
 try {
-  await Bun.sleep(700);
+  await waitUntilListening(port, server);
   const page = await openPage("about:blank", port + 1000);
   try {
     const origin = `http://127.0.0.1:${port}`;
@@ -372,7 +379,11 @@ try {
         const url = `http://127.0.0.1:${port}/?case=${caseId}&anim=0`;
         await page.send("Page.navigate", { url });
 
-        const ready = await waitFitReady(page, `${caseId} (${vp.label})`);
+        const ready = await waitFitReady(
+          page,
+          `${caseId} (${vp.label})`,
+          caseReadySource(caseId),
+        );
         if (!ready) continue;
 
         const audit = (await page.evaluate(contrastAuditScript)) as {
@@ -389,7 +400,7 @@ try {
         };
         const errInfo = readErrInfo(
           await page.evaluate(
-            "(() => { const resources = performance.getEntriesByType('resource'); return { errors: window.__a11yErrors, csp: window.__cspViolations, resourceCount: resources.length, originOnly: resources.length > 0 && resources.every((entry) => entry.name.startsWith(location.origin)), longTasks: window.__longTasks, workerMs: (document.querySelector('.fit-meta')?.textContent?.match(/([\\d.]+)\\s*ms/) ?? [])[1] ?? '?' }; })()",
+            "(() => { const resources = performance.getEntriesByType('resource'); return { errors: window.__a11yErrors, csp: window.__cspViolations, resourceCount: resources.length, originOnly: resources.length > 0 && resources.every((entry) => new URL(entry.name).origin === location.origin), longTasks: window.__longTasks, workerMs: (document.querySelector('.fit-meta')?.textContent?.match(/([\\d.]+)\\s*ms/) ?? [])[1] ?? '?' }; })()",
           ),
         );
 

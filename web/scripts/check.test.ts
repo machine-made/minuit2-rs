@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import {
   accountFirstLoad,
   allowlistProblems,
-  caseIds,
+  datasetFiles,
   datasetProblem,
   fileSha256,
   parseSha256Sums,
@@ -89,9 +89,9 @@ test("vendored astro tables match SHA256SUMS", async () => {
     join(repoRoot, "examples", "data", "SHA256SUMS"),
   ).text();
   const pins = parseSha256Sums(text);
-  for (const caseId of caseIds) {
-    const rel = `astro/${caseId}/data.csv`;
+  expect(datasetFiles).toHaveLength(6);
+  for (const rel of datasetFiles) {
     const digest = await fileSha256(join(repoRoot, "examples", "data", rel));
-    expect(datasetProblem(caseId, 100, digest, pins.get(rel))).toBeNull();
+    expect(datasetProblem(rel, 100, digest, pins.get(rel))).toBeNull();
   }
 });

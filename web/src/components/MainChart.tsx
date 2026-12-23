@@ -140,7 +140,8 @@ export function MainChart({
           )
           .filter((pair) => Number.isFinite(pair[1]))
           .sort((a, b) => a[0] - b[0])
-      : points
+      : // The velocities lie many orbits apart, so a line between them is wrong.
+        (isRv ? [] : points)
           .map((p) => [p.x, p.model] as [number, number])
           .filter((pair) => Number.isFinite(pair[1]))
           .sort((a, b) => a[0] - b[0]);
@@ -220,7 +221,7 @@ export function MainChart({
               </span>
               <span className="inline-flex items-center gap-1.5 text-amber-300">
                 <span className="h-0.5 w-3.5 border-t border-dashed border-amber-400" />
-                <span>Y★·Disk</span>
+                <span>√Y★·Disk</span>
               </span>
               <span className="inline-flex items-center gap-1.5 text-indigo-300">
                 <span className="h-0.5 w-3.5 border-t border-dashed border-indigo-400" />
@@ -555,7 +556,22 @@ export function MainChart({
         </text>
       </svg>
 
-      <div className="mt-1.5 min-h-[20px] font-mono text-xs text-slate-300 tabular-nums">
+      <input
+        type="range"
+        className="mt-1 h-6 w-full accent-sky-400"
+        min={0}
+        max={points.length - 1}
+        value={hoverIndex ?? 0}
+        aria-label="Data point to inspect"
+        aria-valuetext={
+          activePoint
+            ? `point ${activePoint.index + 1}, residual ${sigSigned(activePoint.residualSigma, 3)} sigma`
+            : "no point selected"
+        }
+        onFocus={() => setHoverIndex((index) => index ?? 0)}
+        onChange={(event) => setHoverIndex(Number(event.target.value))}
+      />
+      <div className="min-h-[20px] font-mono text-xs text-slate-300 tabular-nums">
         {activePoint ? (
           <span>
             point #{activePoint.index + 1}: x={sig(activePoint.x, 4)} · y=
@@ -565,8 +581,8 @@ export function MainChart({
           </span>
         ) : (
           <span className="text-slate-400">
-            Hover a data point to inspect its fitted model value and normalized
-            residual.
+            Hover a data point or move the slider to inspect its fitted model
+            value and normalized residual.
           </span>
         )}
       </div>

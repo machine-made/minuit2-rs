@@ -2,8 +2,7 @@
 export const TRANSIT_CURVE_POINTS = 640;
 
 /**
- * Points of a contour. The drawn line then stays within about one pixel of
- * the exact one, or two at a sharp tip. A refit costs far more for the
+ * Points of a contour, enough for a line without visible corners. A refit costs far more for the
  * transit and the supernovae.
  */
 export function contourPointCount(caseId: string): number {
@@ -28,13 +27,28 @@ export function profileRange(
   ];
 }
 
-/** Sample a time-series orbit densely enough to resolve every cycle. */
-export function radialVelocityTimeXs(xs: number[], period: number): number[] {
+/**
+ * Times with 32 points on every orbit. Equal steps in the eccentric anomaly
+ * put more points where an eccentric orbit moves fast.
+ */
+export function radialVelocityTimeXs(
+  xs: number[],
+  period: number,
+  eccentricity = 0,
+  meanAnomaly = 0,
+): number[] {
   const minX = Math.min(...xs);
   const maxX = Math.max(...xs);
-  const count = Math.max(2, Math.ceil(((maxX - minX) / period) * 32) + 1);
-  return Array.from(
-    { length: count },
-    (_, idx) => minX + (idx / (count - 1)) * (maxX - minX),
-  );
+  const e = Math.max(-0.95, Math.min(0.95, eccentricity));
+  const perRadian = period / (2 * Math.PI);
+  const step = (2 * Math.PI) / 32;
+  const times = [minX];
+  // The two anomalies differ by less than one radian.
+  const end = maxX / perRadian + meanAnomaly + 1;
+  for (let E = minX / perRadian + meanAnomaly - 1; E <= end; E += step) {
+    const time = (E - e * Math.sin(E) - meanAnomaly) * perRadian;
+    if (time > minX && time < maxX) times.push(time);
+  }
+  times.push(maxX);
+  return times;
 }

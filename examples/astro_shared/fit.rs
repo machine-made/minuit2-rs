@@ -196,6 +196,9 @@ pub struct FitResult {
     pub model: Vec<f64>,
     pub data: Vec<[f64; 5]>,
     pub covariance: Option<Vec<Vec<Option<f64>>>>,
+    /// HESSE error of each parameter at the minimum, `None` for a fixed one.
+    /// Near a limit it differs from the square root of the covariance.
+    pub errors: Vec<Option<f64>>,
     pub specs: Vec<SpecOut>,
 }
 
@@ -212,9 +215,7 @@ pub fn compute(
     record_trace: bool,
 ) -> Result<FitResult, String> {
     let spec_list = specs(case);
-    if let Some(values) = starts
-        && values.len() != spec_list.len()
-    {
+    if let Some(values) = starts.filter(|values| values.len() != spec_list.len()) {
         return Err(format!(
             "{}: start vector length is {}, expected {}",
             case.name(),
@@ -222,9 +223,7 @@ pub fn compute(
             spec_list.len()
         ));
     }
-    if let Some(flags) = fixed
-        && flags.len() != spec_list.len()
-    {
+    if let Some(flags) = fixed.filter(|flags| flags.len() != spec_list.len()) {
         return Err(format!(
             "{}: fixed-flag length is {}, expected {}",
             case.name(),
@@ -255,10 +254,12 @@ pub fn compute(
     // more than the 1e-6 relative that the iminuit check allows. A second pass
     // gives the rotation curve its last digits.
     let first = builder(case, &starts_used, &fixed_used, strategy).minimize(&fcn);
+    let mut first_calls = 0;
     let minimum = if matches!(case, Case::Rotation) && first.is_valid() {
         let values: Vec<f64> = (0..spec_list.len())
             .map(|index| first.user_state().parameter(index).value())
             .collect();
+        first_calls = first.nfcn();
         builder(case, &values, &fixed_used, strategy).minimize(&fcn)
     } else {
         first
@@ -281,6 +282,9 @@ pub fn compute(
         ));
     }
     let state = hesse.user_state();
+    let errors = (0..state.len())
+        .map(|index| (!fixed_used[index]).then(|| state.parameter(index).error()))
+        .collect();
     let values: Vec<f64> = (0..state.len())
         .map(|index| state.parameter(index).value())
         .collect();
@@ -314,7 +318,7 @@ pub fn compute(
         "chi2": hesse.fval(),
         "edm": hesse.edm(),
         "valid": hesse.is_valid(),
-        "nfcn_migrad_hesse": hesse.nfcn(),
+        "nfcn_migrad_hesse": first_calls + hesse.nfcn(),
         "nfcn_total": fcn.calls.get(),
         "parameters": parameters,
         "contour_axes": [contour_axes.0, contour_axes.1],
@@ -369,6 +373,7 @@ pub fn compute(
         model,
         data,
         covariance,
+        errors,
         specs,
     })
 }
@@ -608,6 +613,16 @@ pub fn eval_curve(
             values.len()
         ));
     }
+    if matches!(case, Case::Rotation) {
+        return Err(
+            "rotation: the gas and disk speeds exist only at the table radii; use the model values of the fit"
+                .to_string(),
+        );
+    }
+    // The model does not hide the planet behind the star, half an orbit away.
+    if matches!(case, Case::Transit) && xs.iter().any(|x| x.is_nan() || x.abs() > 0.25) {
+        return Err("transit: the model holds for phases from -0.25 to 0.25".to_string());
+    }
     Ok(xs
         .iter()
         .map(|&x| {
@@ -667,7 +682,29 @@ mod tests {
         let values = [4.23, 55.0, 0.0, 0.0, 0.0, 1.0, -7.9];
         let apf = eval_curve(Case::RadialVelocity, &values, &[1_000.0], 0.0).unwrap();
         let hires = eval_curve(Case::RadialVelocity, &values, &[1_000.0], 1.0).unwrap();
+        // Rounding of a sum of terms up to 55 m/s is below 1e-13.
         assert!((hires[0] - apf[0] - values[6]).abs() < 1e-12);
+    }
+
+    #[test]
+    fn curves_outside_the_model_are_refused() {
+        let transit = [0.097, 0.33, 3.55, 0.0];
+        assert!(eval_curve(Case::Transit, &transit, &[0.09], 0.0).is_ok());
+        assert!(eval_curve(Case::Transit, &transit, &[0.5], 0.0).is_err());
+        assert!(eval_curve(Case::Rotation, &[0.5, 1.0, 4.0], &[1.0], 0.0).is_err());
+    }
+
+    // The fit error is not the root of the covariance near a limit. ROOT and
+    // iminuit report the fit error.
+    #[test]
+    fn errors_are_those_of_the_fit() {
+        let fit = compute(Case::Supernova, None, None, 2, false).unwrap();
+        let error = fit.errors[0].unwrap();
+        let root = fit.covariance.unwrap()[0][0].unwrap().sqrt();
+        // The two differ by 1.6 percent here, and the bounds allow 0.3 percent around it.
+        assert!((1.013..1.019).contains(&(root / error)), "{root} {error}");
+        let fixed = compute(Case::RadialVelocity, None, None, 2, false).unwrap();
+        assert!(fixed.errors[2].is_none());
     }
 
     // Independent value: central second differences of chi-square at the
@@ -676,6 +713,7 @@ mod tests {
     fn covariance_gives_the_51_peg_period_error() {
         let fit = compute(Case::RadialVelocity, None, None, 2, false).unwrap();
         let variance = fit.covariance.unwrap()[0][0].unwrap();
+        // The differences are good to about 1 percent. The old wrong error was 21 percent off.
         assert!((variance.sqrt() / 5.672e-5 - 1.0).abs() < 0.01);
     }
 
@@ -722,6 +760,7 @@ mod tests {
             let (a, b) = (drawn[index - 1], drawn[index]);
             let shown = a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0);
             if exact < 9.0 {
+                // `refine_profile` aims at gaps below 0.05. Its estimate is rough, so allow twice that.
                 assert!((shown - exact).abs() < 0.1, "{x}: {shown} {exact}");
             }
         }

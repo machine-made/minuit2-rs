@@ -42,9 +42,13 @@ function shortParam(name: string): string {
 }
 
 export function CorrelationMatrix({ result }: { result: FitResult }) {
-  const [hovered, setHovered] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<[number, number] | null>(null);
   const names = result.parameters.map((param) => param.name);
   const compact = names.length > 4;
+  const labelOf = (i: number, j: number) => {
+    const value = correlation(result, i, j);
+    return `${names[i]} vs ${names[j]}: ${value === null ? "fixed" : value.toFixed(4)}`;
+  };
 
   return (
     <div>
@@ -89,16 +93,15 @@ export function CorrelationMatrix({ result }: { result: FitResult }) {
                       : value >= 0
                         ? `rgba(14, 116, 144, ${(0.14 + magnitude * 0.52).toFixed(3)})`
                         : `rgba(190, 18, 60, ${(0.14 + magnitude * 0.52).toFixed(3)})`;
-                  const label = `${name} vs ${other}: ${value === null ? "fixed" : value.toFixed(4)}`;
                   return (
                     <td
                       key={other}
                       style={{ backgroundColor: background }}
-                      title={label}
+                      title={labelOf(i, j)}
                       tabIndex={0}
-                      onMouseEnter={() => setHovered(label)}
+                      onMouseEnter={() => setHovered([i, j])}
                       onMouseLeave={() => setHovered(null)}
-                      onFocus={() => setHovered(label)}
+                      onFocus={() => setHovered([i, j])}
                       onBlur={() => setHovered(null)}
                       className={`rounded border border-slate-800/80 text-center text-slate-50 ${
                         compact ? "px-1 py-1" : "min-w-[38px] px-1.5 py-1.5"
@@ -114,7 +117,9 @@ export function CorrelationMatrix({ result }: { result: FitResult }) {
         </table>
       </div>
       <div className="mt-2 min-h-[18px] font-mono text-xs text-slate-300">
-        {hovered ?? (
+        {hovered ? (
+          labelOf(...hovered)
+        ) : (
           <span className="text-slate-400">
             Hover or focus a cell to inspect exact HESSE correlation ρ(i, j).
           </span>
