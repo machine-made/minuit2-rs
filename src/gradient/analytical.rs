@@ -149,7 +149,7 @@ impl AnalyticalGradientCalculator {
             let mut gstepi = gsmin.max(0.1 * dirin);
 
             // For limited parameters, cap step at 0.5
-            if p.has_limits() && gstepi > 0.5 {
+            if (p.has_lower_limit() || p.has_upper_limit()) && gstepi > 0.5 {
                 gstepi = 0.5;
             }
 

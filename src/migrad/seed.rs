@@ -45,6 +45,20 @@ impl MigradSeedGenerator {
         trafo: &MnUserTransformation,
         strategy: &MnStrategy,
     ) -> MinimumSeed {
+        Self::generate_from(fcn, trafo, strategy, None)
+    }
+
+    /// Generate a seed with numerical gradients, from a known inverse Hessian if there is one.
+    ///
+    /// The matrix covers the free parameters in internal coordinates. As in ROOT
+    /// (MnSeedGenerator.cxx:78-128), it replaces the diagonal estimate, and no
+    /// repair and no Hesse run follow.
+    pub(crate) fn generate_from(
+        fcn: &MnFcn,
+        trafo: &MnUserTransformation,
+        strategy: &MnStrategy,
+        known: Option<&DMatrix<f64>>,
+    ) -> MinimumSeed {
         let eps = trafo.precision().eps();
 
         // 1. Get initial internal parameter values
@@ -62,6 +76,25 @@ impl MigradSeedGenerator {
         // 4. Compute numerical gradient (2-point central differences)
         let numerical_calc = Numerical2PGradientCalculator::new(*strategy);
         let gradient = numerical_calc.compute(fcn, &params, trafo, &heuristic_grad);
+
+        let n = gradient.grad().len();
+        if let Some(known) = known.filter(|matrix| matrix.shape() == (n, n)) {
+            let mut matrix = known.clone();
+            #[expect(clippy::indexing_slicing, reason = "the matrix has a row for every g2")]
+            for (i, &g2) in gradient.g2().iter().enumerate() {
+                if matrix[(i, i)] <= eps {
+                    matrix[(i, i)] = if g2 > eps { 1.0 / g2 } else { 1.0 };
+                }
+            }
+            let mut error = MinimumError::new(matrix, 0.0);
+            let grad = gradient.grad();
+            let edm = 0.5 * grad.dot(&(error.matrix() * grad));
+            if edm < 0.0 {
+                error.set_invert_failed(true);
+            }
+            let state = MinimumState::new(params, error, gradient, edm, fcn.num_of_calls());
+            return MinimumSeed::new(state, trafo.clone());
+        }
 
         // ROOT NegativeG2LineSearch is a seed-only repair: when a diagonal
         // second derivative is non-positive, line-search along that coordinate
