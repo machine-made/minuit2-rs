@@ -107,6 +107,7 @@ fn an_overflow_from_the_error_definition_is_not_valid() {
     assert!(fit.is_valid());
     fit.set_error_def(1e308);
     assert!(!fit.is_valid());
+    assert!(!MnHesse::new().calculate_errors(&parabola, &fit).is_valid());
 }
 
 /// Migrad reaches the minimum at zero, but the error of `x` is not a number.
@@ -175,6 +176,31 @@ fn minimize_prefers_a_valid_fallback_that_is_as_low() {
     assert!(combined.is_valid() && has_finite_errors(&combined));
     let higher = combined.fval() - migrad.fval();
     assert!(higher > 5e-4 && higher < 1.0, "{higher}");
+}
+
+/// HESSE replaces an error that is not a number. The fit and its user state are then valid.
+#[test]
+fn hesse_repairs_a_fit_with_an_error_that_is_not_a_number() {
+    let slope = 0.5;
+    let cone = |p: &[f64]| slope * (p[0].abs() + p[1].abs());
+    let fit = MnMigrad::new()
+        .with_strategy(0)
+        .add("x", 1.3, 0.5)
+        .add("y", 0.0, 0.75)
+        .minimize(&cone);
+    assert!(fit.user_state().errors()[0].is_nan());
+    assert!(!fit.is_valid() && !fit.user_state().is_valid());
+
+    // The same minimum with a second derivative of 2, so each error is 1.
+    let bowl = |p: &[f64]| p[0] * p[0] + p[1] * p[1];
+    let result = MnHesse::new().calculate(&bowl, &fit);
+    assert!(result.is_valid() && result.user_state().is_valid());
+    let state = MnHesse::new().calculate_errors(&bowl, &fit);
+    assert!(state.is_valid());
+    for error in state.errors() {
+        // Finite steps give the second derivative to about 1e-7.
+        assert!((error - 1.0).abs() < 1e-6, "{error}");
+    }
 }
 
 /// The error of a parameter that takes no part in the fit does not count.

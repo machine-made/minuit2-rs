@@ -472,7 +472,7 @@ mod tests {
             true
         }
 
-        /// Packed upper triangle: h00, h01, h11.
+        /// Lower triangle, row by row: h00, h10, h11.
         fn hessian(&self, p: &[f64]) -> Vec<f64> {
             vec![12.0 * p[0] * p[0] - 4.0, 0.0, 8.0]
         }

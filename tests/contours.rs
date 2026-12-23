@@ -57,7 +57,9 @@ fn contour_quadratic_ellipse() {
 
 /// The contour and its points take the same calls, with one MINOS run for each axis.
 ///
-/// ROOT 6.36.08 takes the same 40 calls in total and 20 in MINOS.
+/// For this circle with four points, ROOT 6.36.08 takes the same calls: 40 for a fit that starts at
+/// the minimum, and 128 for a fit that starts next to it. MINOS takes half of them. A contour with
+/// more points often takes more calls than in ROOT.
 #[test]
 fn contour_computes_the_minos_errors_once() {
     let calls = std::cell::Cell::new(0);
@@ -65,20 +67,23 @@ fn contour_computes_the_minos_errors_once() {
         calls.set(calls.get() + 1);
         p[0] * p[0] + p[1] * p[1]
     };
-    let fit = MnMigrad::new()
-        .add("x", 0.0, 0.1)
-        .add("y", 0.0, 0.1)
-        .minimize(&circle);
-    let contours = MnContours::new(&circle, &fit);
+    for (start, expected) in [(0.0, 40), (0.1, 128)] {
+        let fit = MnMigrad::new()
+            .add("x", start, 0.1)
+            .add("y", start, 0.1)
+            .minimize(&circle);
+        let contours = MnContours::new(&circle, &fit);
 
-    calls.set(0);
-    let contour = contours.contour(0, 1, 4);
-    assert_eq!(calls.get(), 40);
-    assert_eq!(contour.x_minos.nfcn() + contour.y_minos.nfcn(), 20);
+        calls.set(0);
+        let contour = contours.contour(0, 1, 4);
+        assert_eq!(calls.get(), expected);
+        let minos = contour.x_minos.nfcn() + contour.y_minos.nfcn();
+        assert_eq!(minos, expected / 2);
 
-    calls.set(0);
-    assert_eq!(contours.points(0, 1, 4), contour.points);
-    assert_eq!(calls.get(), 40);
+        calls.set(0);
+        assert_eq!(contours.points(0, 1, 4), contour.points);
+        assert_eq!(calls.get(), expected);
+    }
 }
 
 /// Correlated 2D quadratic: contour should be tilted ellipse.

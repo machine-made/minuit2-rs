@@ -67,6 +67,8 @@ class Rules(unittest.TestCase):
         for code in (
             "#![forbid(unsafe_code)]",
             "//! Text; {more}\n#![no_std]\n#![forbid(unused_imports, unsafe_code)]",
+            '#![doc = concat! { "a", "b" }]\n#![forbid(unsafe_code)]',
+            "#![doc = stringify!(let a = [1; 2]; fn f() {})]\n# ! [ forbid ( unsafe_code ) ]",
         ):
             with self.subTest(code):
                 self.assertEqual(problems(code, "src/lib.rs"), [])
@@ -75,6 +77,11 @@ class Rules(unittest.TestCase):
             "// #![forbid(unsafe_code)]",
             'const X: &str = "#![forbid(unsafe_code)]";',
             "pub mod child { #![forbid(unsafe_code, unused_imports)] }",
+            "#![no_std]\npub mod child { #![forbid(unsafe_code)] }",
+            "#![doc = stringify!(#![forbid(unsafe_code)])]",
+            "#![cfg_attr(test, forbid(unsafe_code))]",
+            "#![deny(unsafe_code)]",
+            "#![doc = concat!{",
         ):
             with self.subTest(code):
                 self.assertEqual(
