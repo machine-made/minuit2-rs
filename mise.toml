@@ -7,6 +7,7 @@ description = "Run the gate: source rules, formatting, clippy, tests, docs, depe
 env = { PYO3_USE_ABI3_FORWARD_COMPATIBILITY = "1", RUSTDOCFLAGS = "-D warnings" }
 run = [
   "python3 scripts/check_rules.py .",
+  "python3 -m unittest discover -s scripts -p test_check_rules.py",
   "cargo fmt --all -- --check",
   "cargo clippy --all-targets --all-features -- -D warnings",
   "cargo clippy -p minuit2-wasm --all-targets -- -D warnings",

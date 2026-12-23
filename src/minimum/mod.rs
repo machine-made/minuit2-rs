@@ -140,13 +140,13 @@ impl FunctionMinimum {
         state.set_fval(last.fval());
         state.set_edm(last.edm());
         state.set_nfcn(last.nfcn());
-        state.set_valid(valid);
 
         if let Some(ext_cov) = ext_cov_opt.take() {
             state.set_covariance(ext_cov.clone());
             let (gcc, _) = global_correlation_coefficients(&ext_cov.to_matrix());
             state.set_global_cc(gcc);
         }
+        state.set_valid(valid && state.has_finite_errors());
         state
     }
 
@@ -217,9 +217,18 @@ impl FunctionMinimum {
         self.up
     }
 
-    /// Whether the minimization converged properly.
+    /// Whether the minimization converged properly, with finite errors, covariance and EDM.
+    ///
+    /// ROOT also accepts a fit with an error that is not a number.
     #[must_use]
     pub fn is_valid(&self) -> bool {
+        self.has_converged() && self.edm().is_finite() && self.user_state.has_finite_errors()
+    }
+
+    /// Whether the minimization converged, as ROOT's `IsValid`.
+    ///
+    /// This is enough for a refit of MINOS or of a contour, which uses only the function value.
+    pub(crate) fn has_converged(&self) -> bool {
         let state = self.state();
         // A result without a matrix, as from Simplex, can still be valid (ROOT MinimumState.h:67-75).
         let matrix_is_usable =

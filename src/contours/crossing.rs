@@ -346,7 +346,7 @@ impl<'a> CrossingFinder<'a> {
         if fit.reached_call_limit() {
             return Err(CrossingError::CallLimit);
         }
-        if !fit.is_valid() || !fit.fval().is_finite() {
+        if !fit.has_converged() || !fit.fval().is_finite() {
             return Err(CrossingError::NotFound);
         }
         Ok(fit)

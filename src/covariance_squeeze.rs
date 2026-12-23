@@ -159,6 +159,7 @@ mod tests {
         cov.set(2, 2, 5.0);
         let squeezed = squeeze_user_covariance(&cov, 1);
         assert_eq!(squeezed.nrow(), 2);
+        // Zero tolerance: the entries are copied.
         assert_eq!((squeezed.get(0, 0), squeezed.get(1, 1)), (2.0, 5.0));
         assert_eq!(squeezed.get(0, 1), 0.0);
     }

@@ -8,11 +8,37 @@ import re
 import subprocess
 from pathlib import Path
 
-PRINT = re.compile(r"\b(?:print|println|eprint|eprintln|dbg)!\s*\(")
+PRINT = re.compile(r"\b(?:print|println|eprint|eprintln|dbg)\s*!\s*[(\[{]")
+# Crate attributes come before the first item, so no brace or semicolon is before them.
+FORBID = re.compile(r"\A[^{;]*#!\s*\[\s*forbid\s*\([^)]*\bunsafe_code\b")
+# A line comment, the start of a block comment, a raw string, a string or a character.
+TEXT = re.compile(
+    r"""//[^\n]*|/\*|\b[bc]?r(\#*)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\.[^']*|[^\\'])'""",
+    re.S,
+)
+BLOCK_EDGE = re.compile(r"/\*|\*/")
 UNSAFE = re.compile(r"\bunsafe\b")
 PROLIFERATION = re.compile(
     r"(?:^|[._-])(?:old|backup|copy|final|new|v[2-9])(?:[._-]|$)", re.I
 )
+
+
+def code_only(source: str) -> str:
+    """Return the source with a space in place of each comment, string and character."""
+    kept: list[str] = []
+    start = 0
+    while found := TEXT.search(source, start):
+        kept.append(source[start : found.start()])
+        start = found.end()
+        depth = int(found[0] == "/*")
+        while depth:
+            edge = BLOCK_EDGE.search(source, start)
+            if edge is None:
+                return " ".join(kept)
+            depth += 1 if edge[0] == "/*" else -1
+            start = edge.end()
+    kept.append(source[start:])
+    return " ".join(kept)
 
 
 def check(root: Path, unsafe_boundary: str = "") -> list[str]:
@@ -20,7 +46,7 @@ def check(root: Path, unsafe_boundary: str = "") -> list[str]:
     problems: list[str] = []
     tracked = (
         subprocess.run(
-            ["git", "ls-files", "-z", "--", "*.rs"],
+            ["git", "ls-files", "-z", "-co", "--exclude-standard", "--", "*.rs"],
             cwd=root,
             capture_output=True,
             check=False,
@@ -40,19 +66,22 @@ def check(root: Path, unsafe_boundary: str = "") -> list[str]:
             for part in rel.parts
         ):
             continue
+        if not path.exists():  # deleted, but still in the index
+            continue
         if PROLIFERATION.search(path.stem):
             problems.append(f"{rel}: file proliferation name")
-        source = path.read_text(encoding="utf-8")
-        code = re.sub(r'(?s)/\*.*?\*/|(?m://[^\n]*)|"(?:\\.|[^"\\])*"', "", source)
+        code = code_only(path.read_text(encoding="utf-8"))
         is_library = (
             "src" in rel.parts
             and "bin" not in rel.parts
+            # The workspace folder for tools. A tool can have a library too.
+            and (rel.parts[0] != "bins" or path.name == "lib.rs")
             and path.name != "main.rs"
             and "examples" not in rel.parts
             and "fuzz" not in rel.parts
         )
         if is_library and path.name == "lib.rs":
-            if "#![forbid(unsafe_code)]" not in source:
+            if not FORBID.search(code):
                 problems.append(f"{rel}: core crate must forbid unsafe code")
         if is_library and PRINT.search(code):
             problems.append(f"{rel}: library must not print")

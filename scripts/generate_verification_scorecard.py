@@ -323,10 +323,15 @@ def main() -> int:
     lines.append("")
     lines.append("## Claim Gates")
     lines.append("")
+    lines.append(
+        "The contour points have their own comparison, with `verification/workloads/root_contours.json`. "
+        "This scorecard does not include its result."
+    )
+    lines.append("")
     lines.append("| Claim | Gate | Status |")
     lines.append("|---|---|---|")
     lines.append(
-        "| Numerical parity on covered workloads | `diff fail == 0` | "
+        "| Numerical parity on the differential workloads, without contour points | `diff fail == 0` | "
         f"**{yes_no(differential_gate)}** |"
     )
     lines.append(
@@ -370,6 +375,10 @@ def main() -> int:
     lines.append("```bash")
     lines.append("scripts/build_root_reference_runner.sh v6-36-08")
     lines.append("python3 scripts/compare_ref_vs_rust.py")
+    lines.append(
+        "python3 scripts/compare_ref_vs_rust.py --workloads verification/workloads/root_contours.json "
+        '--report-dir "$PWD/target/verification/contours"'
+    )
     lines.append("python3 scripts/generate_traceability_matrix.py")
     lines.append("python3 scripts/check_traceability_gate.py --mode non-regression")
     lines.append("python3 scripts/generate_executed_surface_mapping.py")

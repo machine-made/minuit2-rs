@@ -120,6 +120,9 @@ fn minos_fixed_parameter() {
     // Parameter 1 (y) is const → Minos should return invalid
     let cross = minos.lower(1);
     assert!(!cross.is_valid(), "Minos on const param should be invalid");
+    let cross = minos.find_cross_value(-1, 1, 0, 0.1);
+    assert!(!cross.is_valid());
+    assert_eq!(cross.nfcn(), 0);
 
     // Regression: min() must not panic even when Minos crossings are invalid.
     let me = minos.minos_error(1);
@@ -131,6 +134,39 @@ fn minos_fixed_parameter() {
         me.min().is_finite(),
         "min() should still return a finite original parameter value"
     );
+}
+
+/// A constant is always fixed, but a fixed parameter need not be a constant. MINOS refuses both
+/// without a call.
+#[test]
+fn minos_refuses_every_parameter_that_is_not_free() {
+    let calls = Cell::new(0);
+    let f = |p: &[f64]| {
+        calls.set(calls.get() + 1);
+        p.iter().map(|x| x * x).sum()
+    };
+    let minimum = MnMigrad::new()
+        .add("free", 5.0, 1.0)
+        .add("fixed", 0.0, 1.0)
+        .add_const("constant", 0.0)
+        .fix(1)
+        .minimize(&f);
+    assert!(minimum.is_valid());
+    calls.set(0);
+
+    let minos = MnMinos::new(&f, &minimum);
+    for parameter in [1, 2] {
+        for crossing in [
+            minos.lower(parameter),
+            minos.upper(parameter),
+            minos.find_cross_value(1, parameter, 0, 0.1),
+        ] {
+            assert!(!crossing.is_valid());
+            assert_eq!(crossing.nfcn(), 0);
+        }
+    }
+    assert_eq!(calls.get(), 0);
+    assert!(minos.minos(0).is_valid());
 }
 
 #[test]
@@ -178,6 +214,11 @@ fn an_invalid_fit_has_no_minos_errors_and_no_contour() {
         let error = minos.minos(parameter);
         assert!(!error.lower_valid() && !error.upper_valid(), "{error:?}");
         assert_eq!(error.nfcn(), 0);
+        for direction in [-1, 1] {
+            let crossing = minos.find_cross_value(direction, parameter, 0, 0.1);
+            assert!(!crossing.is_valid());
+            assert_eq!(crossing.nfcn(), 0);
+        }
     }
     let contour = MnContours::new(&rosenbrock, &minimum).contour(0, 1, 8);
     assert_eq!(contour.points, []);

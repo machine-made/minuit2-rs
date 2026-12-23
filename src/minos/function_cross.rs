@@ -89,7 +89,7 @@ pub fn find_crossing(
                 nfcn_total,
             )));
         }
-        if !minimum.is_valid() || !score.is_finite() {
+        if !minimum.has_converged() || !score.is_finite() {
             return Err(Box::new(MnCross::invalid(nfcn_total)));
         }
         if is_new_minimum(score, fmin, tlf) {
@@ -253,7 +253,7 @@ pub(crate) fn refit(
     let fit = run_migrad_fixed(fcn, start, held, strategy, tolerance, maxcalls);
     let calls = fit.nfcn();
     let remaining = maxcalls.saturating_sub(calls);
-    let is_settled = fit.is_valid() && !start.is_far_from(&fit, fitted, held);
+    let is_settled = fit.has_converged() && !start.is_far_from(&fit, fitted, held);
     if is_settled || fit.reached_call_limit() || remaining == 0 || start.error.is_none() {
         return (fit, calls);
     }
@@ -261,11 +261,11 @@ pub(crate) fn refit(
     let again = run_migrad_fixed(fcn, &start, held, strategy, tolerance, remaining);
     let calls = calls.saturating_add(again.nfcn());
     let is_lower = again.fval() < fit.fval() - TOLERANCE * fitted.up();
-    let is_better = if fit.is_valid() {
-        again.is_valid() && is_lower
+    let is_better = if fit.has_converged() {
+        again.has_converged() && is_lower
     } else {
         // Without a valid fit, the caller must learn that the calls ran out.
-        again.is_valid() || again.reached_call_limit()
+        again.has_converged() || again.reached_call_limit()
     };
     if is_better {
         (again, calls)
@@ -390,6 +390,7 @@ mod tests {
         let edge = (4.0_f64 / 3.0).sqrt();
         for direction in [1.0, -1.0] {
             let start = correlated_start(&minimum, 0, direction);
+            // Zero tolerance: the value is copied.
             assert_eq!(start[0], fitted[0], "the caller sets the scanned value");
             let shift = start[1] - fitted[1];
             // Migrad builds its covariance from updates, so it is not exact.

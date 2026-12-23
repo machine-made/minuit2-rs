@@ -1,5 +1,10 @@
 //! Tests Hessian errors, covariance scaling, and fixed parameter handling.
-use minuit2::{MnHesse, MnMigrad};
+use minuit2::hesse::calculator::calculate;
+use minuit2::migrad::seed::MigradSeedGenerator;
+use minuit2::mn_fcn::MnFcn;
+use minuit2::{
+    FunctionMinimum, MinuitParameter, MnHesse, MnMigrad, MnStrategy, MnUserTransformation,
+};
 
 /// Quadratic: f(x,y) = a*x^2 + b*y^2
 /// ROOT Minuit2 user covariance convention: V = 2 * up * H^-1.
@@ -236,10 +241,97 @@ fn hesse_errors_of_strongly_correlated_parameters_match_root() {
         assert!(result.is_valid());
         assert!(!result.has_made_pos_def_covar());
         for error in result.user_state().errors() {
+            // The numerical second derivatives carry rounding noise of up to 1e-4 of these small
+            // eigenvalues. A forced matrix gives 15.8, which is wrong by a factor of 40.
             assert!(
                 (error / root_error - 1.0).abs() < 1e-3,
                 "d = {d}: {error} against ROOT {root_error}"
             );
         }
+    }
+}
+
+/// On a saddle, HESSE has to make up an error, so the covariance is a forced one.
+///
+/// ROOT 6.36.08 returns the same numbers, but reports them as accurate: 2 for `x`, which has no
+/// minimum here, and 0.666667 for `y`, where 1 is exact.
+#[test]
+fn hesse_on_a_saddle_reports_a_forced_covariance() {
+    let bowl = |p: &[f64]| p[0] * p[0] + p[1] * p[1];
+    let saddle = |p: &[f64]| p[0].powi(4) - p[0] * p[0] + p[1] * p[1];
+    let fit = MnMigrad::new()
+        .add("x", 0.0, 0.1)
+        .add("y", 0.0, 0.1)
+        .minimize(&bowl);
+    assert!(fit.state().error().is_accurate());
+
+    let result = MnHesse::new().calculate(&saddle, &fit);
+    assert!(result.has_made_pos_def_covar());
+    assert!(!result.state().error().is_accurate());
+    // The second derivatives come from finite steps, so the last digits of ROOT are not exact.
+    for (error, root_error) in result.user_state().errors().iter().zip([2.0, 0.666_667]) {
+        assert!((error / root_error - 1.0).abs() < 1e-5, "{error}");
+    }
+}
+
+/// The result of the calculation itself has the same flag, also if a shift of the diagonal is enough.
+#[test]
+fn hesse_result_reports_a_shifted_diagonal() {
+    let bowl = |p: &[f64]| p[0] * p[0] + p[1] * p[1];
+    let saddle = |p: &[f64]| p[0].powi(4) - p[0] * p[0] + p[1] * p[1];
+    let parameter = |number, name| MinuitParameter::new(number, name, 0.0, 0.1);
+    let trafo = MnUserTransformation::new(vec![parameter(0, "x"), parameter(1, "y")]);
+    let strategy = MnStrategy::default();
+    let seed = MigradSeedGenerator::generate(&MnFcn::new(&bowl, &trafo), &trafo, &strategy);
+    for (fcn, forced) in [(&bowl as &dyn minuit2::FCN, false), (&saddle, true)] {
+        let fcn = MnFcn::new(fcn, &trafo);
+        let result = calculate(&fcn, seed.state(), &trafo, &strategy, 1000);
+        assert!(!result.invert_failed);
+        assert_eq!(result.made_pos_def, forced);
+    }
+}
+
+/// Status and change estimate of ROOT 6.36.08, `IsAccurate` and `Dcovar`.
+#[test]
+fn only_a_complete_covariance_is_accurate_like_root() {
+    let check = |label: &str, minimum: &FunctionMinimum, accurate: bool, dcovar: f64| {
+        let error = minimum.state().error();
+        assert_eq!(error.is_accurate(), accurate, "{label}");
+        assert!((error.dcovar() - dcovar).abs() < 1e-6, "{label}: {error:?}");
+    };
+
+    // HESSE finds no curvature along `y`.
+    let flat = |p: &[f64]| p[0] * p[0];
+    let minimum = MnMigrad::new()
+        .add("x", 1.0, 0.1)
+        .add("y", 1.0, 0.1)
+        .minimize(&flat);
+    let hesse = MnHesse::new().calculate(&flat, &minimum);
+    assert!(hesse.state().error().hesse_failed());
+    check("failed", &hesse, false, 1.0);
+
+    // The start is a saddle point, so the second derivatives are not positive definite.
+    let saddle = |p: &[f64]| p[0] * p[0] + 3.0 * p[0] * p[1] + p[1] * p[1];
+    let minimum = MnMigrad::new()
+        .with_strategy(0)
+        .max_fcn(20)
+        .add("x", 0.0, 0.1)
+        .add("y", 0.0, 0.1)
+        .minimize(&saddle);
+    check("from steps", &minimum, false, 1.0);
+    let hesse = MnHesse::new().calculate(&saddle, &minimum);
+    assert!(hesse.state().error().is_made_pos_def());
+    check("made positive definite", &hesse, false, 1.0);
+
+    // Without HESSE, the matrix of Migrad can still be changing.
+    let rosenbrock = |p: &[f64]| 100.0 * (p[1] - p[0] * p[0]).powi(2) + (1.0 - p[0]).powi(2);
+    for (strategy, accurate, dcovar) in [(0, false, 0.201_817), (1, true, 0.0)] {
+        let minimum = MnMigrad::new()
+            .with_strategy(strategy)
+            .add("x", -1.2, 0.1)
+            .add("y", 1.0, 0.1)
+            .minimize(&rosenbrock);
+        assert!(minimum.is_valid());
+        check("Rosenbrock", &minimum, accurate, dcovar);
     }
 }

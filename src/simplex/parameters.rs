@@ -231,6 +231,7 @@ mod tests {
             (1.0, vec![0.5, 4.0]),
             (5.0, vec![3.0, 2.0]),
         ]);
+        // Zero tolerance: these differences are exact in binary.
         assert_eq!(sp.dirin(), vec![2.5, -2.0]);
         assert_eq!(
             SimplexParameters::new(Vec::new()).dirin(),

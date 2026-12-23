@@ -10,14 +10,15 @@
 use nalgebra::{DMatrix, DVector};
 
 use crate::gradient::{InitialGradientCalculator, Numerical2PGradientCalculator};
-use crate::minimum::error::{ErrorMatrixStatus, MinimumError};
+use crate::minimum::error::MinimumError;
 use crate::minimum::gradient::FunctionGradient;
 use crate::minimum::state::MinimumState;
 use crate::mn_fcn::MnFcn;
-use crate::posdef::force_pos_def;
+use crate::posdef::{force_pos_def, has_no_minimum_along_an_axis};
 use crate::strategy::MnStrategy;
 use crate::user_transformation::MnUserTransformation;
 
+use super::analytical::invert;
 use super::gradient::HessianGradientCalculator;
 
 /// Result of a Hesse calculation.
@@ -154,7 +155,6 @@ pub fn calculate(
     let mut hessian_g2 = DVector::zeros(n);
     let mut hessian_gstep = DVector::zeros(n);
     let mut yy = DVector::zeros(n);
-    let hesse_failed = false;
 
     for i in 0..n {
         let ext_idx = trafo.ext_of_int(i);
@@ -293,28 +293,22 @@ pub fn calculate(
     }
 
     // --- Step 4: Make positive-definite ---
+    let shifted = has_no_minimum_along_an_axis(&hessian);
     let (hessian_pd, made_pos_def) = force_pos_def(hessian, trafo.precision());
 
     // --- Step 5: Invert Hessian → covariance ---
-    let (error, invert_failed) = if let Some(cov) = hessian_pd.clone().try_inverse() {
+    let (error, invert_failed) = if let Some(cov) = invert(hessian_pd.clone()) {
         // ROOT gives a matrix that was made positive definite the change estimate 1
         // (MinimumError.h, MnHesse.cxx:403-407).
         let mut err = MinimumError::new(cov, if made_pos_def { 1.0 } else { 0.0 });
-        if made_pos_def {
-            err.set_made_pos_def(true);
-        }
-        if hesse_failed {
-            err.set_hesse_failed(true);
-        }
-        if !hesse_failed && !made_pos_def {
-            err.set_status(ErrorMatrixStatus::Accurate);
-        }
+        err.set_made_pos_def(made_pos_def || shifted);
         (err, false)
     } else {
         // Inversion failed — return diagonal of 1/H_ii
         let mut diag = DMatrix::zeros(n, n);
         for i in 0..n {
-            if hessian_pd[(i, i)].abs() > eps2 {
+            // An entry that is not a number also gives 1.
+            if hessian_pd[(i, i)] > eps2 {
                 diag[(i, i)] = 1.0 / hessian_pd[(i, i)];
             } else {
                 diag[(i, i)] = 1.0;
@@ -343,8 +337,8 @@ pub fn calculate(
 
     HesseResult {
         state: new_state,
-        hesse_failed,
+        hesse_failed: false,
         invert_failed,
-        made_pos_def,
+        made_pos_def: made_pos_def || shifted,
     }
 }

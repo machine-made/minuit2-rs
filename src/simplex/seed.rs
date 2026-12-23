@@ -104,8 +104,10 @@ mod tests {
         let seed = SimplexSeedGenerator::generate(&fcn, &trafo, &MnStrategy::new(1));
         let state = seed.state();
         // The second parameter is exactly at the floor, which counts as no curvature.
+        // Zero tolerance: a value on the other side of the floor takes the other branch.
         assert_eq!(state.gradient().g2()[1], trafo.precision().eps2());
         let variances = state.error().matrix().diagonal();
+        // Zero tolerance: the inverse of a power of two is exact.
         assert_eq!(variances.as_slice(), [0.015_625, 1.0, 1.0]);
     }
 }

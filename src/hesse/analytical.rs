@@ -5,7 +5,7 @@ use nalgebra::DMatrix;
 use crate::fcn::FCN;
 use crate::minimum::error::MinimumError;
 use crate::minimum::state::MinimumState;
-use crate::posdef::force_pos_def;
+use crate::posdef::{force_pos_def, has_no_minimum_along_an_axis};
 use crate::user_covariance::{packed_index, packed_len};
 use crate::user_transformation::MnUserTransformation;
 
@@ -96,6 +96,7 @@ pub(super) fn calculate(
     gradient.set_g2(g2.clone());
     gradient.reset_steps(n);
     gradient.set_valid(true);
+    let shifted = has_no_minimum_along_an_axis(&hessian);
     let (positive, made_pos_def) = force_pos_def(hessian, trafo.precision());
 
     // ROOT MnHesse.cxx:138-148 keeps the old EDM if inversion fails.
@@ -121,7 +122,7 @@ pub(super) fn calculate(
 
     // ROOT MnHesse.cxx:151-168 estimates EDM for either successful matrix status.
     let mut error = MinimumError::new(covariance, if made_pos_def { 1.0 } else { 0.0 });
-    error.set_made_pos_def(made_pos_def);
+    error.set_made_pos_def(made_pos_def || shifted);
     let grad = gradient.grad();
     let edm = 0.5 * grad.dot(&(error.matrix() * grad));
     HesseResult {
@@ -134,7 +135,7 @@ pub(super) fn calculate(
         ),
         hesse_failed: false,
         invert_failed: false,
-        made_pos_def,
+        made_pos_def: made_pos_def || shifted,
     }
 }
 
@@ -179,7 +180,7 @@ pub(super) fn hesse_failed(state: &MinimumState) -> HesseResult {
     clippy::cast_possible_truncation,
     reason = "the rounded binary exponent fits in i32"
 )]
-fn invert(matrix: DMatrix<f64>) -> Option<DMatrix<f64>> {
+pub(super) fn invert(matrix: DMatrix<f64>) -> Option<DMatrix<f64>> {
     let n = matrix.nrows() as f64;
     let largest = matrix
         .iter()
@@ -192,8 +193,9 @@ fn invert(matrix: DMatrix<f64>) -> Option<DMatrix<f64>> {
         .fold(f64::INFINITY, f64::min);
     // A zero matrix or one without rows gives NaN or infinity here, and both comparisons are then false.
     let needs_scaling = n * largest.log10() > 290.0 || n * smallest_diagonal.log10() < -290.0;
+    let is_finite = |inverse: &DMatrix<f64>| inverse.iter().all(|entry| entry.is_finite());
     if !needs_scaling {
-        return matrix.try_inverse();
+        return matrix.try_inverse().filter(is_finite);
     }
 
     // The limit of 1000 keeps both 2^k and 2^-k finite for any entry of `f64`.
@@ -204,9 +206,9 @@ fn invert(matrix: DMatrix<f64>) -> Option<DMatrix<f64>> {
     (&matrix / scale)
         .try_inverse()
         .map(|inverse| inverse / scale)
-        .filter(|inverse| inverse.iter().all(|entry| entry.is_finite()))
+        .filter(is_finite)
         .or_else(|| matrix.try_inverse())
-        .filter(|inverse| inverse.iter().all(|entry| entry.is_finite()))
+        .filter(is_finite)
 }
 
 #[cfg(test)]
