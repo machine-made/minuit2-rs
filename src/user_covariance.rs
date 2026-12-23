@@ -1,8 +1,9 @@
 use nalgebra::DMatrix;
 
-/// User-level covariance matrix stored as upper triangle.
+/// User-level covariance matrix stored as lower triangle.
 ///
-/// Stores a symmetric matrix as `n * (n + 1) / 2` entries, by columns of its upper triangle.
+/// Stores a symmetric matrix as `n * (n + 1) / 2` entries: its lower triangle, row by row.
+/// Three parameters give `[c00, c10, c11, c20, c21, c22]`.
 /// Each entry has the product of the corresponding external parameter units.
 /// # Examples
 ///
@@ -29,7 +30,7 @@ impl MnUserCovariance {
         }
     }
 
-    /// Create from raw upper-triangle data.
+    /// Create from the lower triangle, row by row.
     ///
     /// # Panics
     /// Panics if the data length differs from `n * (n + 1) / 2`.
@@ -75,13 +76,13 @@ impl MnUserCovariance {
         DMatrix::from_fn(self.nrow, self.nrow, |row, col| self.get(row, col))
     }
 
-    /// Get the raw upper-triangle data.
+    /// Get the lower triangle, row by row.
     #[must_use]
     pub fn data(&self) -> &[f64] {
         &self.data
     }
 
-    /// Return mutable packed covariance data in column order of the upper triangle.
+    /// Return the lower triangle, row by row, to change it.
     pub fn data_mut(&mut self) -> &mut [f64] {
         &mut self.data
     }
@@ -93,7 +94,7 @@ impl MnUserCovariance {
         }
     }
 
-    /// Return the number of stored upper triangle entries.
+    /// Return the number of stored entries.
     #[must_use]
     pub fn size(&self) -> usize {
         self.data.len()

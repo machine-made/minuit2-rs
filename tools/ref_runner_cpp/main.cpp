@@ -229,7 +229,7 @@ public:
 
    std::vector<double> Hessian(std::vector<double> const &) const override
    {
-      // Packed upper triangle of 2x2 identity-scaled Hessian.
+      // Lower triangle, row by row, of the 2x2 identity-scaled Hessian.
       return {2.0, 0.0, 2.0};
    }
 

@@ -25,7 +25,7 @@ impl Model<'_> {
         self.calls.replace(0)
     }
 
-    /// Upper triangle of the Hessian, row by row.
+    /// Lower triangle of the Hessian, row by row.
     fn packed_hessian(&self, p: &[f64]) -> Vec<f64> {
         let c = &self.c;
         match self.name {

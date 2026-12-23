@@ -79,7 +79,9 @@ pub trait FCN {
         Vec::new()
     }
 
-    /// Optional Hessian contract (packed upper-triangle format).
+    /// Optional Hessian contract: the lower triangle, row by row, for all parameters.
+    ///
+    /// Three parameters give `[h00, h10, h11, h20, h21, h22]`. ROOT expects the full matrix here.
     fn hessian(&self, _par: &[f64]) -> Vec<f64> {
         Vec::new()
     }
