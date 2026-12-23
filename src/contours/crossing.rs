@@ -9,14 +9,15 @@
 
 use crate::fcn::FCN;
 use crate::minimum::FunctionMinimum;
-use crate::minos::MnCross;
-use crate::minos::function_cross::{external_values, run_migrad_fixed};
+use crate::minos::function_cross::{RefitStart, run_migrad_fixed};
 use crate::minos::search::{CrossingSearch, SearchError, TOLERANCE, Trial};
 use crate::parameter::MinuitParameter;
 use crate::strategy::MnStrategy;
 
 /// MIGRAD tolerance of each refit: half the MINOS default of 0.1.
 const REFIT_TOLERANCE: f64 = 0.05;
+/// MIGRAD tolerance of the refits at the ends of both MINOS intervals.
+const END_TOLERANCE: f64 = 0.1;
 /// Largest step along the line when no parameter limit is closer.
 const MAX_STEP: f64 = 100.0;
 
@@ -137,15 +138,14 @@ impl<'a> CrossingFinder<'a> {
 
     /// Fix one contour parameter at `value` and return the refitted value of `other`.
     ///
-    /// The refit starts from the state of a MINOS crossing close to that value.
+    /// The refit starts from the fitted minimum, as in ROOT.
     pub(super) fn refit_other(
         &mut self,
-        near: &MnCross,
         (fixed, value): (usize, f64),
         other: usize,
     ) -> Option<f64> {
-        let start = external_values(near.state());
-        let fit = self.refit(&start, &[(fixed, value)]).ok()?;
+        let start = RefitStart::new(self.minimum);
+        let fit = self.refit(&start, &[(fixed, value)], END_TOLERANCE).ok()?;
         Some(fit.user_state().parameter(other).value())
     }
 
@@ -166,16 +166,16 @@ impl<'a> CrossingFinder<'a> {
         let (x, y) = (self.x, self.y);
         let (fitted, up) = (self.minimum.fval(), self.minimum.up());
         // Each refit starts from the result of the last one.
-        let mut values = external_values(state);
+        let mut from = RefitStart::new(self.minimum);
         let refit = |step: f64| {
             let feasible = line.feasible(step);
             let point = line.at(feasible);
-            let fit = self.refit(&values, &[(x, point.0), (y, point.1)])?;
+            let fit = self.refit(&from, &[(x, point.0), (y, point.1)], REFIT_TOLERANCE)?;
             let excess = (fit.fval() - fitted) - up;
             if step > line.last_step && excess < 0.0 {
                 return Err(CrossingError::NotFound);
             }
-            values = external_values(fit.user_state());
+            from = RefitStart::new(&fit);
             Ok(Trial {
                 step: feasible,
                 excess,
@@ -190,25 +190,18 @@ impl<'a> CrossingFinder<'a> {
         Ok(line.at(line.feasible(step)))
     }
 
-    /// Refit from `values`, with each parameter in `fixed` held at its given value.
+    /// Refit from `start`, with each parameter in `fixed` held at its given value.
     fn refit(
         &mut self,
-        values: &[f64],
+        start: &RefitStart,
         fixed: &[(usize, f64)],
+        tolerance: f64,
     ) -> Result<FunctionMinimum, CrossingError> {
         let remaining = self.max_calls.saturating_sub(self.calls);
         if remaining == 0 {
             return Err(CrossingError::CallLimit);
         }
-        let fit = run_migrad_fixed(
-            self.fcn,
-            self.minimum,
-            values,
-            fixed,
-            &self.strategy,
-            REFIT_TOLERANCE,
-            remaining,
-        );
+        let fit = run_migrad_fixed(self.fcn, start, fixed, &self.strategy, tolerance, remaining);
         self.calls = self.calls.saturating_add(fit.nfcn());
         let up = self.minimum.up();
         if fit.fval() < self.minimum.fval() - TOLERANCE * up {
