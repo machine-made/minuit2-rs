@@ -543,7 +543,8 @@ pub fn profile_1d(
         grid.push(eff_lo + frac * (eff_hi - eff_lo));
     }
 
-    // One scan point: x, the profile (none if the refit fails) and the slice.
+    // One scan point: x, the profile (none if the refit fails or finds a better fit)
+    // and the slice.
     let scan = |x: f64| {
         let mut trial = values.to_vec();
         let mut held = fixed.to_vec();
@@ -553,16 +554,29 @@ pub fn profile_1d(
         if !has_other_free {
             return (x, Some(slice), slice);
         }
-        let mut fit = MnMigrad::new();
-        for (index, item) in spec_list.iter().enumerate() {
-            fit = add_migrad(fit, item, trial[index], held[index]);
+        let refit_from = |starts: &[f64], tolerance: f64| {
+            let mut fit = MnMigrad::new();
+            for (index, item) in spec_list.iter().enumerate() {
+                fit = add_migrad(fit, item, starts[index], held[index]);
+            }
+            fit.with_strategy(1)
+                .tolerance(tolerance)
+                .max_fcn(2_000)
+                .minimize(&fcn)
+        };
+        let mut refit = refit_from(&trial, 1e-4);
+        if !refit.is_valid() {
+            // Two parameters that hardly differ, such as the period and the mean
+            // anomaly, give an EDM of up to about 1e-4 from rounding noise alone.
+            // Far from the start, a fit can also stop at the call limit.
+            // The second run goes on from there with the default tolerance of ROOT.
+            // Its limit is an EDM of 2e-3, far below one pixel of the chart (0.04).
+            refit = refit_from(&fitted_values(&refit, trial.len()), 0.1);
         }
-        let refit = fit
-            .with_strategy(1)
-            .tolerance(1e-4)
-            .max_fcn(2_000)
-            .minimize(&fcn);
-        let profile = refit.is_valid().then(|| (refit.fval() - chi2_min).max(0.0));
+        // A refit below the shown fit shows that `values` is not the minimum.
+        // Such a point has no place on the curve. Rounding stays far below 0.01.
+        let height = refit.fval() - chi2_min;
+        let profile = (refit.is_valid() && height > -0.01).then(|| height.max(0.0));
         (x, profile, slice)
     };
     let mut points: Vec<_> = grid.into_iter().map(scan).collect();
@@ -817,6 +831,44 @@ mod tests {
                 assert!((shown - exact).abs() < 0.1, "{x}: {shown} {exact}");
             }
         }
+    }
+
+    fn profile_heights(starts: [f64; 7], fixed: [bool; 7], index: usize) -> Vec<Option<f64>> {
+        let case = Case::RadialVelocity;
+        let fit = compute(case, Some(&starts), Some(&fixed), 2, false).unwrap();
+        let param = &fit.reference["parameters"][index];
+        let (best, sigma) = (
+            param["value"].as_f64().unwrap(),
+            param["hesse_fresh"].as_f64().unwrap(),
+        );
+        let values: Vec<f64> = fit.reference["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["value"].as_f64().unwrap())
+            .collect();
+        let (low, high) = (best - 2.7 * sigma, best + 2.7 * sigma);
+        let scan = profile_1d(case, &values, &fixed, index, low, high, 19).unwrap();
+        let points = scan["points"].as_array().unwrap();
+        points.iter().map(|p| p["profile"].as_f64()).collect()
+    }
+
+    #[test]
+    fn a_profile_has_no_holes_where_the_edm_is_noisy() {
+        // One refit per point leaves 12 of 19 points without a value here.
+        let starts = [4.23, 100.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let fixed = [false, true, true, true, false, false, false];
+        let heights = profile_heights(starts, fixed, 5);
+        assert!(heights.iter().all(Option::is_some), "{heights:?}");
+    }
+
+    #[test]
+    fn a_profile_leaves_out_points_below_the_shown_fit() {
+        // The first value is far from the best one, so each refit finds a better fit.
+        let values = [3.0, 2.21, 0.058, 0.143];
+        let scan = profile_1d(Case::Blazar, &values, &[false; 4], 1, 2.1, 2.3, 5).unwrap();
+        let points = scan["points"].as_array().unwrap();
+        assert!(points.iter().all(|p| p["profile"].is_null()), "{points:?}");
     }
 
     #[test]

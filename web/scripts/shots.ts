@@ -4,6 +4,7 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { openPage } from "./cdp.ts";
+import { assertCurrentEngine } from "./engineSource.ts";
 
 const webDir = resolve(import.meta.dir, "..");
 const repoRoot = resolve(webDir, "..");
@@ -148,6 +149,7 @@ async function capture(): Promise<void> {
     }
   }
 
+  await assertCurrentEngine();
   const server = Bun.spawn(
     ["python3", "-m", "http.server", String(port), "--bind", "127.0.0.1"],
     {

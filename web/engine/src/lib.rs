@@ -36,6 +36,15 @@ pub fn case_names() -> String {
     .to_string()
 }
 
+/// SHA-256 of the sources of this engine. `web/build.ts` sets it.
+#[wasm_bindgen]
+#[must_use]
+pub fn source_hash() -> String {
+    option_env!("MINUIT2_ENGINE_SOURCE")
+        .unwrap_or("unknown")
+        .to_string()
+}
+
 /// Fit one case and return the result as a JSON string.
 ///
 /// `starts` overrides the default parameter starts when given and has one

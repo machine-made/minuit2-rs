@@ -19,12 +19,16 @@ import {
   profileRange,
 } from "../src/curveSampling.ts";
 import type { ContourResult, FitResult, ProfileResult } from "../src/types.ts";
+import { assertCurrentEngine } from "./engineSource.ts";
 
 /**
  * Largest distance between a drawn line and its function, in units of the
  * chart. One unit is one pixel at the design width; the lines are 1.4 to 2.4 wide.
  */
 const LARGEST_GAP = 1;
+
+/** Scan points without a value that a profile may have. Each one is a hole in the line. */
+const MISSING_POINTS = 0;
 
 type Point = [number, number];
 
@@ -33,6 +37,7 @@ beforeAll(async () => {
     import.meta.dir,
     "../engine/pkg/minuit2_astro_engine_bg.wasm",
   );
+  await assertCurrentEngine(wasm);
   initSync({ module: await Bun.file(wasm).arrayBuffer() });
 });
 
@@ -65,10 +70,10 @@ function largestGap(line: Point[], fine: Point[]): number {
   for (const point of fine) {
     while (index < line.length - 1 && line[index]![0] < point[0]) index += 1;
     const gap = distance(point, line[index - 1]!, line[index]!);
-    // The page draws no line to a scan point whose fit failed.
-    if (!Number.isNaN(gap)) worst = Math.max(worst, gap);
+    // The page draws no line to a scan point without a value.
+    worst = Math.max(worst, Number.isNaN(gap) ? Infinity : gap);
   }
-  return worst;
+  return fine.length > 0 ? worst : Infinity;
 }
 
 /** Repeatable numbers from 0 to 1. */
@@ -244,6 +249,10 @@ function profileGap(result: FitResult): number {
       high,
       result.case === "transit" ? 40 : 150,
     );
+    for (const { points } of [drawn, fine]) {
+      const missing = points.filter((point) => point.profile === null);
+      expect(missing.length).toBeLessThanOrEqual(MISSING_POINTS);
+    }
     worst = Math.max(
       worst,
       largestGap(
@@ -328,6 +337,7 @@ const fits: [string, number?, number?][] = [
   ["blazar", 2, 0.3],
   ["blazar", 3, 0.5],
   ["transit"],
+  ["transit", 3, 0.0053],
   ["rotation"],
   ["rotation", 0, 0],
   ["rotation", 0, 2],
@@ -335,9 +345,11 @@ const fits: [string, number?, number?][] = [
   ["rotation", 2, 3],
   ["supernova"],
   ["supernova", 1, -1.4],
+  ["supernova", 2, -18.947572894835645],
   ["radial_velocity"],
   ["radial_velocity", 1, 100],
   ["radial_velocity", 2, 0.3],
+  ["radial_velocity", 2, 0.505],
   ["radial_velocity", 4, 2],
   ["radial_velocity", 6, -30],
 ];

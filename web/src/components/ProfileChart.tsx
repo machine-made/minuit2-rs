@@ -148,6 +148,12 @@ export function ProfileChart({
           <span>Fixed slice</span>
         </span>
       </div>
+      {profileValues.length < points.length ? (
+        <p className="mb-1.5 text-xs text-amber-300">
+          The profile has gaps. There the refit failed, or it found a better fit
+          than the one shown.
+        </p>
+      ) : null}
 
       <svg
         viewBox={`0 0 ${width} ${height}`}

@@ -16,6 +16,7 @@
 
 import { join, resolve } from "node:path";
 import { openPage } from "./cdp.ts";
+import { assertCurrentEngine } from "./engineSource.ts";
 import { waitUntilListening } from "./shots.ts";
 
 const webDir = resolve(import.meta.dir, "..");
@@ -278,6 +279,7 @@ export function parityVerdict(
 }
 
 async function main(): Promise<number> {
+  await assertCurrentEngine();
   const reportOnly = process.env.PARITY_REPORT_ONLY === "1";
   const server = Bun.spawn(
     ["python3", "-m", "http.server", String(port), "--bind", "127.0.0.1"],

@@ -3,6 +3,7 @@
 
 import { join, resolve } from "node:path";
 import { openPage } from "./cdp.ts";
+import { assertCurrentEngine } from "./engineSource.ts";
 import { cssColorFns } from "./cssColor.ts";
 import { caseReadySource, waitUntilListening } from "./shots.ts";
 
@@ -29,6 +30,13 @@ const monitorScript = `(() => {
   window.__a11yErrors = [];
   window.__cspViolations = 0;
   window.__longTasks = [];
+  // The page stops the worker of the fine contour when its answer is there.
+  window.__stoppedWorkers = 0;
+  const stop = Worker.prototype.terminate;
+  Worker.prototype.terminate = function() {
+    window.__stoppedWorkers += 1;
+    stop.call(this);
+  };
   window.addEventListener("error", (event) => {
     window.__a11yErrors.push(event.message || "error");
   });
@@ -53,6 +61,8 @@ const monitorScript = `(() => {
     window.__a11yErrors.push("this browser cannot measure long tasks");
   }
 })()`;
+
+await assertCurrentEngine();
 
 const server = Bun.spawn(
   ["python3", "-m", "http.server", String(port), "--bind", "127.0.0.1"],
@@ -401,6 +411,16 @@ try {
           caseReadySource(caseId),
         );
         if (!ready) continue;
+        // The fine contour comes later. Its drawing counts for the long tasks too.
+        const drawn = await waitFitReady(
+          page,
+          `fine contour of ${caseId} (${vp.label})`,
+          "window.__stoppedWorkers > 0",
+        );
+        if (!drawn) continue;
+        await page.evaluate(
+          "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 200))))",
+        );
 
         const audit = (await page.evaluate(contrastAuditScript)) as {
           scrollWidth: number;
@@ -954,6 +974,55 @@ try {
       console.error("FAIL the default fit has the note of a poor fit");
     } else {
       console.log("PASS note of a poor fit appears and goes away");
+    }
+
+    // A fine contour without points leaves the coarse one on the page.
+    await page.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        if (!new URLSearchParams(location.search).has("empty-contour")) return;
+        const handler = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage");
+        window.__emptyContours = 0;
+        Object.defineProperty(Worker.prototype, "onmessage", {
+          set(listener) {
+            handler.set.call(this, (event) => {
+              const reply = event.data;
+              if (!reply?.contour) return listener(event);
+              window.__emptyContours += 1;
+              listener({ data: { ...reply, contour: { ...reply.contour, points: [] } } });
+            });
+          },
+        });
+      })()`,
+    });
+    await page.send("Page.navigate", {
+      url: `http://127.0.0.1:${port}/?case=blazar&anim=0&empty-contour=1`,
+    });
+    const emptied = await waitFitReady(
+      page,
+      "empty fine contour",
+      `window.__emptyContours > 0 && window.__stoppedWorkers > 0 && ${caseReadySource("blazar")}`,
+    );
+    await Bun.sleep(300);
+    const contourShown = await page.evaluate(
+      "document.querySelector('path.contour-line[d$=\"Z\"]') !== null",
+    );
+    // The selected tab names the panel of its case.
+    const tabPanel = await page.evaluate(`(() => {
+      const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+      const panel = document.querySelector('[role="tabpanel"]');
+      return tabs.length === 5 && panel?.querySelector("h2") !== null && tabs.every((tab) =>
+        tab.getAttribute("aria-controls") === (tab.getAttribute("aria-selected") === "true" ? panel?.id : null));
+    })()`);
+    if (!emptied || contourShown !== true || tabPanel !== true) {
+      failures += 1;
+      console.error("FAIL coarse contour and tab panel", {
+        emptied,
+        contourShown,
+        tabPanel,
+      });
+    } else {
+      console.log("PASS an empty fine contour keeps the coarse one");
+      console.log("PASS the selected tab controls the panel");
     }
 
     // The page starts a new worker if its worker can't load, and if it crashes

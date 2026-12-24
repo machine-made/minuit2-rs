@@ -490,8 +490,11 @@ export function App() {
         worker,
       )
         .then((reply) => {
-          if (!cancelled && !fitPendingRef.current && reply.contour)
-            setContourOverride(reply.contour);
+          const fine = reply.contour;
+          if (cancelled || fitPendingRef.current || !fine) return;
+          // A trace without points does not replace the coarse contour.
+          if (fine.points.length > 0 || !hasCoarseContour)
+            setContourOverride(fine);
         })
         .catch(() => {
           // The coarse contour stays.
@@ -646,7 +649,11 @@ export function App() {
         {parityText}
       </pre>
 
-      <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">
+      <TabsPrimitive.Root
+        value={caseId}
+        onValueChange={switchCase}
+        className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8"
+      >
         <header className="mb-6 flex flex-col gap-4 border-b border-slate-800/80 pb-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
@@ -674,247 +681,251 @@ export function App() {
             </div>
           </div>
 
-          <TabsPrimitive.Root value={caseId} onValueChange={switchCase}>
-            <TabsPrimitive.List
-              aria-label="Astronomy cases"
-              className="flex flex-wrap gap-2"
-            >
-              {CASES.map((entry) => (
-                <TabsPrimitive.Trigger
-                  key={entry.id}
-                  value={entry.id}
-                  className="case-tab"
-                >
-                  <span>{entry.shortTitle}</span>
-                  <span className="ml-1.5 hidden font-mono text-[11px] opacity-75 sm:inline">
-                    {entry.instrument}
-                  </span>
-                </TabsPrimitive.Trigger>
-              ))}
-            </TabsPrimitive.List>
-          </TabsPrimitive.Root>
+          <TabsPrimitive.List
+            aria-label="Astronomy cases"
+            className="flex flex-wrap gap-2"
+          >
+            {CASES.map((entry) => (
+              <TabsPrimitive.Trigger
+                key={entry.id}
+                value={entry.id}
+                className="case-tab"
+                // Only the panel of the shown case exists.
+                {...(entry.id === caseId ? {} : { "aria-controls": undefined })}
+              >
+                <span>{entry.shortTitle}</span>
+                <span className="ml-1.5 hidden font-mono text-[11px] opacity-75 sm:inline">
+                  {entry.instrument}
+                </span>
+              </TabsPrimitive.Trigger>
+            ))}
+          </TabsPrimitive.List>
         </header>
 
         <main data-fit-ready={fullPlotReady ? "true" : "false"}>
-          <section className="panel mb-5">
-            <div className="flex flex-col gap-3 border-b border-slate-800/80 pb-4 lg:flex-row lg:items-start lg:justify-between">
-              <div className="max-w-3xl">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-xl font-semibold tracking-tight text-slate-50">
-                    {meta.title}
-                  </h2>
-                  <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-slate-300">
-                    {meta.instrument}
-                  </span>
+          <TabsPrimitive.Content value={caseId} tabIndex={-1}>
+            <section className="panel mb-5">
+              <div className="flex flex-col gap-3 border-b border-slate-800/80 pb-4 lg:flex-row lg:items-start lg:justify-between">
+                <div className="max-w-3xl">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-xl font-semibold tracking-tight text-slate-50">
+                      {meta.title}
+                    </h2>
+                    <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-slate-300">
+                      {meta.instrument}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm font-medium text-sky-300">
+                    {meta.lesson}
+                  </p>
+                  <p className="mt-1 text-sm leading-relaxed text-slate-300">
+                    {meta.detail}
+                  </p>
                 </div>
-                <p className="mt-1 text-sm font-medium text-sky-300">
-                  {meta.lesson}
-                </p>
-                <p className="mt-1 text-sm leading-relaxed text-slate-300">
-                  {meta.detail}
-                </p>
-              </div>
 
-              {result !== null ? (
-                <div className="shrink-0">
-                  <ParityBadge
-                    result={result}
-                    isDefault={defaultFit}
-                    animationOff={animationOff}
-                    onReset={resetControls}
-                  />
-                </div>
-              ) : null}
-            </div>
-
-            {status === "error" ? (
-              <div
-                className="mt-4 rounded-xl border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-sm text-rose-200"
-                role="alert"
-              >
-                <p>Fit failed: {errorText}</p>
                 {result !== null ? (
-                  <p className="mt-1">
-                    The plots and values below are those of the last good fit.
-                  </p>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={resetControls}
-                    className="mt-3 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-slate-500"
-                  >
-                    Reset defaults
-                  </button>
-                )}
-              </div>
-            ) : result === null ? (
-              <p className="py-12 text-center font-mono text-sm text-slate-300">
-                {status === "fitting"
-                  ? "Running MIGRAD + HESSE + MINOS in Web Worker…"
-                  : "Initializing WebAssembly engine…"}
-              </p>
-            ) : (
-              <>
-                <div className="fit-meta mt-4 grid grid-cols-2 gap-3 font-mono text-xs tabular-nums sm:grid-cols-3 lg:grid-cols-6">
-                  <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
-                    <div className="text-[11px] text-slate-400">χ²</div>
-                    <div className="text-sm font-semibold text-slate-50">
-                      {sig(frameChi2 ?? result.chi2, 6)}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
-                    <div className="text-[11px] text-slate-400">
-                      Data points
-                    </div>
-                    <div className="text-sm font-semibold text-slate-50">
-                      {result.data_points}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
-                    <div className="text-[11px] text-slate-400">FCN calls</div>
-                    <div className="text-sm font-semibold text-slate-50">
-                      {result.nfcn_total}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
-                    <div className="text-[11px] text-slate-400">EDM</div>
-                    <div className="text-sm font-semibold text-slate-50">
-                      {sig(result.edm, 3)}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
-                    <div className="text-[11px] text-slate-400">
-                      Minimum status
-                    </div>
-                    <div
-                      className={`text-sm font-semibold ${result.valid ? "text-emerald-300" : "text-rose-300"}`}
-                    >
-                      {result.valid ? "Valid" : "Invalid"}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
-                    <div className="text-[11px] text-slate-400">
-                      Worker time
-                    </div>
-                    <div className="text-sm font-semibold text-slate-50">
-                      {lastMs !== null ? `${sig(lastMs, 3)} ms` : "—"}
-                    </div>
-                  </div>
-                </div>
-                {poorFitRatio !== null ? (
-                  <p
-                    className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/50 px-3 py-2 text-sm text-amber-200"
-                    role="status"
-                  >
-                    This fit does not describe the data: χ² per degree of
-                    freedom is {sig(poorFitRatio, 3)}, and a good fit has about
-                    1. Try other start values.
-                  </p>
-                ) : null}
-              </>
-            )}
-          </section>
-
-          {result !== null && panelCount > Panel.Fit ? (
-            <div ref={bodyRef} key={result.case} className="space-y-5">
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-                <div className="flex flex-col gap-5 lg:col-span-7">
-                  <section className="panel">
-                    <MainChart
+                  <div className="shrink-0">
+                    <ParityBadge
                       result={result}
-                      meta={meta}
-                      curvePoints={curvePoints}
-                      hiresCurvePoints={hiresCurvePoints}
-                      rvPhaseFolded={rvPhaseFolded}
-                      onToggleRvPhase={setRvPhaseFolded}
-                    />
-                  </section>
-                  {panelCount > Panel.Trace ? (
-                    <section className="panel">
-                      <TraceChart
-                        result={result}
-                        progress={progress}
-                        onReplay={() => setReplayNonce((n) => n + 1)}
-                      />
-                    </section>
-                  ) : null}
-                </div>
-
-                <div className="lg:col-span-5">
-                  {panelCount > Panel.Parameters ? (
-                    <ParameterDeck
-                      result={result}
-                      meta={meta}
-                      controls={currentControls}
-                      frameValues={frameValues}
-                      strategy={strategy}
-                      selectedParam={selectedParam}
-                      fitting={status === "fitting"}
-                      onSelectParam={setSelectedParam}
-                      onUpdateStart={updateStart}
-                      onCommitStart={commitStart}
-                      onToggleFixed={updateFixed}
-                      onRefit={refitWith}
+                      isDefault={defaultFit}
+                      animationOff={animationOff}
                       onReset={resetControls}
                     />
-                  ) : null}
-                </div>
+                  </div>
+                ) : null}
               </div>
 
-              {panelCount > Panel.Contour ? (
-                <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-                  <section className="panel">
-                    <h3 className="text-base font-semibold text-slate-50">
-                      2D Confidence Contour
-                    </h3>
-                    <p className="mb-3 text-xs text-slate-400">
-                      Exact profiled Δχ² = 1 contour vs linear HESSE ellipse.
+              {status === "error" ? (
+                <div
+                  className="mt-4 rounded-xl border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-sm text-rose-200"
+                  role="alert"
+                >
+                  <p>Fit failed: {errorText}</p>
+                  {result !== null ? (
+                    <p className="mt-1">
+                      The plots and values below are those of the last good fit.
                     </p>
-                    <ContourChart
-                      result={result}
-                      contourOverride={contourOverride}
-                      axisX={contourAxes[0]}
-                      axisY={contourAxes[1]}
-                      loading={contourLoading}
-                      onSelectAxes={handleSelectContourAxes}
-                    />
-                  </section>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={resetControls}
+                      className="mt-3 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-slate-500"
+                    >
+                      Reset defaults
+                    </button>
+                  )}
+                </div>
+              ) : result === null ? (
+                <p className="py-12 text-center font-mono text-sm text-slate-300">
+                  {status === "fitting"
+                    ? "Running MIGRAD + HESSE + MINOS in Web Worker…"
+                    : "Initializing WebAssembly engine…"}
+                </p>
+              ) : (
+                <>
+                  <div className="fit-meta mt-4 grid grid-cols-2 gap-3 font-mono text-xs tabular-nums sm:grid-cols-3 lg:grid-cols-6">
+                    <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                      <div className="text-[11px] text-slate-400">χ²</div>
+                      <div className="text-sm font-semibold text-slate-50">
+                        {sig(frameChi2 ?? result.chi2, 6)}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                      <div className="text-[11px] text-slate-400">
+                        Data points
+                      </div>
+                      <div className="text-sm font-semibold text-slate-50">
+                        {result.data_points}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                      <div className="text-[11px] text-slate-400">
+                        FCN calls
+                      </div>
+                      <div className="text-sm font-semibold text-slate-50">
+                        {result.nfcn_total}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                      <div className="text-[11px] text-slate-400">EDM</div>
+                      <div className="text-sm font-semibold text-slate-50">
+                        {sig(result.edm, 3)}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                      <div className="text-[11px] text-slate-400">
+                        Minimum status
+                      </div>
+                      <div
+                        className={`text-sm font-semibold ${result.valid ? "text-emerald-300" : "text-rose-300"}`}
+                      >
+                        {result.valid ? "Valid" : "Invalid"}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                      <div className="text-[11px] text-slate-400">
+                        Worker time
+                      </div>
+                      <div className="text-sm font-semibold text-slate-50">
+                        {lastMs !== null ? `${sig(lastMs, 3)} ms` : "—"}
+                      </div>
+                    </div>
+                  </div>
+                  {poorFitRatio !== null ? (
+                    <p
+                      className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/50 px-3 py-2 text-sm text-amber-200"
+                      role="status"
+                    >
+                      This fit does not describe the data: χ² per degree of
+                      freedom is {sig(poorFitRatio, 3)}, and a good fit has
+                      about 1. Try other start values.
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </section>
 
-                  {panelCount > Panel.Profile ? (
+            {result !== null && panelCount > Panel.Fit ? (
+              <div ref={bodyRef} key={result.case} className="space-y-5">
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                  <div className="flex flex-col gap-5 lg:col-span-7">
                     <section className="panel">
-                      <h3 className="text-base font-semibold text-slate-50">
-                        1D Δχ² Likelihood Profile
-                      </h3>
-                      <p className="mb-3 text-xs text-slate-400">
-                        Profiled scan (other parameters re-minimized) vs HESSE
-                        parabola and fixed slice.
-                      </p>
-                      <ProfileChart
+                      <MainChart
                         result={result}
-                        profile={profile}
-                        selectedParam={selectedParam}
-                        loading={profileLoading}
-                        onSelectParam={setSelectedParam}
+                        meta={meta}
+                        curvePoints={curvePoints}
+                        hiresCurvePoints={hiresCurvePoints}
+                        rvPhaseFolded={rvPhaseFolded}
+                        onToggleRvPhase={setRvPhaseFolded}
                       />
                     </section>
-                  ) : null}
+                    {panelCount > Panel.Trace ? (
+                      <section className="panel">
+                        <TraceChart
+                          result={result}
+                          progress={progress}
+                          onReplay={() => setReplayNonce((n) => n + 1)}
+                        />
+                      </section>
+                    ) : null}
+                  </div>
 
-                  {panelCount > Panel.Correlation ? (
+                  <div className="lg:col-span-5">
+                    {panelCount > Panel.Parameters ? (
+                      <ParameterDeck
+                        result={result}
+                        meta={meta}
+                        controls={currentControls}
+                        frameValues={frameValues}
+                        strategy={strategy}
+                        selectedParam={selectedParam}
+                        fitting={status === "fitting"}
+                        onSelectParam={setSelectedParam}
+                        onUpdateStart={updateStart}
+                        onCommitStart={commitStart}
+                        onToggleFixed={updateFixed}
+                        onRefit={refitWith}
+                        onReset={resetControls}
+                      />
+                    ) : null}
+                  </div>
+                </div>
+
+                {panelCount > Panel.Contour ? (
+                  <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
                     <section className="panel">
                       <h3 className="text-base font-semibold text-slate-50">
-                        HESSE Correlation Matrix
+                        2D Confidence Contour
                       </h3>
                       <p className="mb-3 text-xs text-slate-400">
-                        Linear parameter correlation ρ(i, j) from the inverse
-                        Hessian.
+                        Exact profiled Δχ² = 1 contour vs linear HESSE ellipse.
                       </p>
-                      <CorrelationMatrix result={result} />
+                      <ContourChart
+                        result={result}
+                        contourOverride={contourOverride}
+                        axisX={contourAxes[0]}
+                        axisY={contourAxes[1]}
+                        loading={contourLoading}
+                        onSelectAxes={handleSelectContourAxes}
+                      />
                     </section>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
+
+                    {panelCount > Panel.Profile ? (
+                      <section className="panel">
+                        <h3 className="text-base font-semibold text-slate-50">
+                          1D Δχ² Likelihood Profile
+                        </h3>
+                        <p className="mb-3 text-xs text-slate-400">
+                          Profiled scan (other parameters re-minimized) vs HESSE
+                          parabola and fixed slice.
+                        </p>
+                        <ProfileChart
+                          result={result}
+                          profile={profile}
+                          selectedParam={selectedParam}
+                          loading={profileLoading}
+                          onSelectParam={setSelectedParam}
+                        />
+                      </section>
+                    ) : null}
+
+                    {panelCount > Panel.Correlation ? (
+                      <section className="panel">
+                        <h3 className="text-base font-semibold text-slate-50">
+                          HESSE Correlation Matrix
+                        </h3>
+                        <p className="mb-3 text-xs text-slate-400">
+                          Linear parameter correlation ρ(i, j) from the inverse
+                          Hessian.
+                        </p>
+                        <CorrelationMatrix result={result} />
+                      </section>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </TabsPrimitive.Content>
         </main>
 
         <footer className="mt-8 border-t border-slate-800/80 pt-5 text-xs leading-relaxed text-slate-400">
@@ -937,7 +948,7 @@ export function App() {
             Reduced motion is respected via <code>prefers-reduced-motion</code>.
           </p>
         </footer>
-      </div>
+      </TabsPrimitive.Root>
     </div>
   );
 }

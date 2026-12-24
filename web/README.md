@@ -28,13 +28,14 @@ Cases: 3C 454.3 gamma-ray spectrum (`blazar`), WASP-18 b transit
 
 - `engine/` — `minuit2-astro-engine`, a `wasm-bindgen` crate over the
   shared example models and fit driver. Exports `case_names`, `fit_case`,
-  `profile_param`, `contour_pair`, and `model_curve`.
+  `profile_param`, `contour_pair`, `model_curve`, and `source_hash`.
 - `src/App.tsx` & `src/components/` — React 19 dashboard built with
   Tailwind CSS v4 (`bun-plugin-tailwind`), Radix UI (`tabs`, `dialog`,
   `slider`, `switch`), Motion (`motion/mini`), and `d3-scale`.
 - `src/worker.ts` — Web Worker owning the WebAssembly module.
 - `build.ts` — cargo + `wasm-bindgen` + `wasm-opt` + Bun production build
-  to `dist/`.
+  to `dist/`. The build writes a hash of the engine sources into the wasm. The
+  tests and browser checks stop if this hash does not fit the present sources.
 - `scripts/check.ts` — gate: dependency allowlist, `bun fmt --check`,
   production build, `bun check` types, gzip budgets, `bun test`.
 - `scripts/parity.ts` — headless-Chromium browser==native comparison
@@ -77,17 +78,17 @@ which you run the command. Without `wasm-opt` the wasm is bundled unoptimized
 `bun run check` takes a few minutes. Most of it is `scripts/curves.test.ts`,
 which compares every drawn line with a much finer sampling of the same function
 in all five cases. The largest gap allowed is one unit of the chart, about one
-pixel.
+pixel. No profile may have a missing point.
 
 ## Budgets (measured by `bun run check`, gzip)
 
 | Artifact | Measured | Budget |
 | --- | ---: | ---: |
-| wasm | 199,503 B | 250,000 B |
-| JS | 130,829 B | 150,000 B |
-| CSS | 6,777 B | 150,000 B |
-| JS + CSS + worker | 139,791 B | 150,000 B |
-| First load (html+js+css+wasm+worker) | 339,775 B | 600,000 B |
+| wasm | 199,924 B | 250,000 B |
+| JS | 131,197 B | 150,000 B |
+| CSS | 6,784 B | 150,000 B |
+| JS + CSS + worker | 140,165 B | 150,000 B |
+| First load (html+js+css+wasm+worker) | 340,570 B | 600,000 B |
 | Largest dataset (transit samples) | 50,302 B | 200,000 B |
 
 ## Browser == native

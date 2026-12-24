@@ -172,6 +172,11 @@ export function ContourChart({
           <span>HESSE 1σ ellipse</span>
         </span>
       </div>
+      {activePoints.length === 0 && !loading && freeIndices.length >= 2 ? (
+        <p className="mb-1.5 text-xs text-amber-300">
+          No contour could be traced for these parameters.
+        </p>
+      ) : null}
 
       <svg
         viewBox={`0 0 ${width} ${height}`}

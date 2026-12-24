@@ -13,6 +13,10 @@
 import { copyFile, mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
+import {
+  assertCurrentEngine,
+  engineSourceHash,
+} from "./scripts/engineSource.ts";
 import { toolPath } from "./scripts/toolPath.ts";
 
 const webDir = import.meta.dir;
@@ -29,13 +33,14 @@ const wasmPath = join(
 const pkgDir = join(webDir, "engine", "pkg");
 const distDir = join(webDir, "dist");
 
-function run(command: string[]): void {
+function run(command: string[], env: Record<string, string> = {}): void {
   console.log(`+ ${command.join(" ")}`);
   const proc = Bun.spawnSync(command, {
     cwd: repoRoot,
     env: {
       ...process.env,
       CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS ?? "2",
+      ...env,
     },
     stdout: "inherit",
     stderr: "inherit",
@@ -54,15 +59,19 @@ if (!wasmBindgen) {
 }
 const wasmOpt = toolPath("WASM_OPT", "wasm-opt");
 
-run([
-  "cargo",
-  "build",
-  "-p",
-  "minuit2-astro-engine",
-  "--target",
-  "wasm32-unknown-unknown",
-  "--release",
-]);
+// A new hash also makes cargo compile the engine again.
+run(
+  [
+    "cargo",
+    "build",
+    "-p",
+    "minuit2-astro-engine",
+    "--target",
+    "wasm32-unknown-unknown",
+    "--release",
+  ],
+  { MINUIT2_ENGINE_SOURCE: await engineSourceHash() },
+);
 
 await mkdir(pkgDir, { recursive: true });
 run([
@@ -115,5 +124,6 @@ if (!worker.success) {
 }
 
 await copyFile(boundWasm, join(distDir, "minuit2_astro_engine_bg.wasm"));
+await assertCurrentEngine();
 await copyFile(join(webDir, "index.html"), join(distDir, "index.html"));
 console.log(`built ${distDir}`);
