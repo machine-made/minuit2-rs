@@ -7,7 +7,7 @@ use std::f64::consts::PI;
 use std::path::PathBuf;
 use std::process::Command;
 
-use minuit2::MnUserParameters;
+use minuit2::{FCN, MnHesse, MnMigrad, MnUserParameters};
 use serde_json::Value;
 
 /// Limits of one parameter, as `ref_compare_runner` sets them for each workload.
@@ -192,6 +192,80 @@ fn limited_errors_match_root_end_to_end() {
     assert_no_mismatch(&mismatches, TOLERANCE);
 }
 
+/// The same quadratic as `ref_compare_runner`, so the stored ROOT errors apply.
+struct Quadratic2;
+
+impl FCN for Quadratic2 {
+    fn value(&self, p: &[f64]) -> f64 {
+        let (x, y) = (p[0], p[1]);
+        let dx = x - 1.0;
+        let dy = y + 2.0;
+        dx * dx + 4.0 * dy * dy + 0.3 * x * y
+    }
+}
+
+/// HESSE reports the same nonlinear errors as MIGRAD and as ROOT.
+///
+/// Before this test, the HESSE path set each error to sqrt(covariance(i, i)).
+/// That is the linearised error. ROOT takes `Int2extError` of the internal
+/// error instead. For `quadratic2_limited_migrad` the linearised error of x
+/// is 1.003 against ROOT's 1.336. HESSE has its own accuracy profile here:
+/// its worst measured relative difference against the stored ROOT errors is
+/// 5.6e-7, against the 1e-6 tolerance (a margin of about 1.8). The MIGRAD
+/// end-to-end test above measures 1.2e-10 on the same cases, so it does not
+/// set this tolerance. The old linearised formula was off by 2.6 to 25
+/// percent on these cases, far outside the tolerance.
+/// The stored ROOT errors come from ROOT MIGRAD runs. ROOT builds the user
+/// errors of a minimum through the same nonlinear transform after MIGRAD
+/// and after HESSE, so they are the reference for the reported errors here.
+#[test]
+fn hesse_errors_match_root_for_limited_parameters() {
+    const TOLERANCE: f64 = 1e-6;
+    let mut mismatches = Vec::new();
+    let cases: [(&str, MnMigrad); 3] = [
+        (
+            "quadratic2_lower_limited_migrad",
+            MnMigrad::new()
+                .add_lower_limited("x", 0.4, 0.1, 0.0)
+                .add_lower_limited("y", -1.0, 0.1, -2.5)
+                .tolerance(0.1),
+        ),
+        (
+            "quadratic2_upper_limited_migrad",
+            MnMigrad::new()
+                .add_upper_limited("x", 0.4, 0.1, 1.8)
+                .add_upper_limited("y", -1.0, 0.1, -1.5)
+                .tolerance(0.1),
+        ),
+        (
+            "quadratic2_limited_migrad",
+            MnMigrad::new()
+                .add_limited("x", 0.4, 0.1, 0.0, 2.0)
+                .add_limited("y", -1.0, 0.1, -3.0, -1.0)
+                .tolerance(0.1),
+        ),
+    ];
+    for (id, fit) in cases {
+        let f = Quadratic2;
+        let minimum = fit.minimize(&f);
+        let hesse = MnHesse::new().calculate(&f, &minimum);
+        assert!(hesse.is_valid(), "{id}: HESSE did not converge");
+        let got = hesse.user_state().errors();
+        let want = numbers(&root_report(id)["errors"], id);
+        assert_eq!(got.len(), want.len(), "{id}: number of errors differs");
+        for (k, (r, o)) in got.iter().zip(&want).enumerate() {
+            compare(
+                &format!("{id} hesse errors[{k}]"),
+                *r,
+                *o,
+                TOLERANCE,
+                &mut mismatches,
+            );
+        }
+    }
+    assert_no_mismatch(&mismatches, TOLERANCE);
+}
+
 fn assert_close(got: f64, want: f64, what: &str) {
     assert!(
         (got - want).abs() <= 1e-15,
@@ -235,6 +309,72 @@ fn upper_limit_error_averages_the_two_one_sided_changes() {
     params.add_upper_limited("x", 1.0, 0.1, 0.0);
     let got = params.trafo().int2ext_error(0, 1.0, 0.5);
     assert_close(got, 0.342_370_824_491_049_83, "upper limit 0");
+}
+
+/// HESSE at an exact upper limit reports the nonlinear transform of the
+/// internal error, not the square root of the covariance diagonal.
+///
+/// The fit of (x - 2)^2 with an upper limit of 1 ends at x = 1. There the
+/// derivative of the square-root transform is zero, so the linearly
+/// transformed covariance diagonal is zero to roundoff. The internal error
+/// is 1: the internal curvature there is the external slope -2 times the
+/// transform second derivative -1. ROOT's `Int2extError` at internal 0
+/// with error 1 is sqrt(2) - 1 on each side, hence the reported error.
+///
+/// Tolerances, each with its measured margin:
+/// - Landing at the limit: 1e-9 absolute in x. MIGRAD reaches the bound
+///   through its internal line search rather than an exact projection,
+///   so an exact equality assertion would break on rounding-level
+///   changes. The measured landing is exactly 1.0. At 1e-9 from the
+///   limit the square-root transform internal coordinate is 4.5e-5 from
+///   0 and the nonlinear error shifts by about 1.6e-9 relative, far
+///   below the 1e-6 tolerance below.
+/// - Reported error: 1e-6 relative. The measured relative difference
+///   from sqrt(2) - 1 is 5.2e-9, a margin of about 190.
+/// - Linearised error: at most 1 percent of the reported error. The
+///   measured ratio is 1.3e-9, because the transform derivative at the
+///   limit is zero. A report using the linearised value would sit at
+///   ratio 1, a hundredfold above this threshold, so the threshold
+///   separates the two formulas with wide margins on both sides.
+#[test]
+fn hesse_error_at_exact_upper_limit_uses_nonlinear_transform() {
+    let f = |p: &[f64]| (p[0] - 2.0).powi(2);
+    let min = MnMigrad::new()
+        .add_upper_limited("x", 0.0, 0.1, 1.0)
+        .minimize(&f);
+    assert!(min.is_valid(), "MIGRAD did not converge");
+    assert!(
+        matches!(
+            (min.params()[0] - 1.0).abs().partial_cmp(&1e-9),
+            Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+        ),
+        "fit must end at the upper limit within 1e-9: got {}",
+        min.params()[0]
+    );
+    let hesse = MnHesse::new().calculate(&f, &min);
+    assert!(hesse.is_valid(), "HESSE did not converge");
+    let got = hesse.user_state().errors()[0];
+    let want = 2.0_f64.sqrt() - 1.0;
+    assert!(
+        matches!(
+            (got - want).abs().partial_cmp(&(1e-6 * want)),
+            Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+        ),
+        "HESSE error at the limit: got {got}, want {want}"
+    );
+    let linearised = hesse
+        .user_state()
+        .covariance()
+        .expect("HESSE covariance")
+        .get(0, 0)
+        .sqrt();
+    assert!(
+        matches!(
+            linearised.partial_cmp(&(0.01 * got)),
+            Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+        ),
+        "linearised error {linearised} must differ from the reported error {got} at the limit"
+    );
 }
 
 #[test]

@@ -358,6 +358,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bcc35a38544a891a5f7c865aca548a982ccb3b8650a5b06d0fd33a10283c56fc"
 
 [[package]]
+name = "libm"
+version = "0.2.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -390,12 +396,24 @@ name = "minuit2"
 version = "0.7.2"
 dependencies = [
  "criterion",
+ "libm",
  "nalgebra",
  "numpy",
  "proptest",
  "pyo3",
  "rayon",
  "serde_json",
+]
+
+[[package]]
+name = "minuit2-astro-engine"
+version = "0.7.0"
+dependencies = [
+ "js-sys",
+ "libm",
+ "minuit2",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]
