@@ -39,6 +39,7 @@ test("compareWithNative detects exact bit-identity and drift", () => {
   const exact: FitResult = {
     ...ref,
     trace: [],
+    wider_limit: false,
     errors: [],
     model: [],
     data: [],

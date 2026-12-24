@@ -16,6 +16,8 @@ run = [
   "cargo clippy --locked --workspace --all-targets -- -D warnings",
   "cargo nextest run --locked --all-features",
   "cargo nextest run --locked --no-default-features",
+  # The engine of the web page. Its own checks need Bun: see web/README.md.
+  "cargo nextest run --locked --package minuit2-astro-engine",
   # nextest does not run the examples in the documentation.
   "cargo test --locked --doc --all-features",
   "cargo test --locked --doc --no-default-features",

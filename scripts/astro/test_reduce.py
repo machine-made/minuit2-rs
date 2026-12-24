@@ -15,6 +15,7 @@ class TransitReductionTest(unittest.TestCase):
     def test_reference_fit_matches_published_transit(self) -> None:
         reference = json.loads((reduce.ROOT / "transit/reference.json").read_text())
         values = {parameter["name"]: parameter["value"] for parameter in reference["parameters"]}
+        # The limits are the errors that Shporer et al. 2019 give in Table 2.
         depth_ppm = values["radius_ratio"] ** 2 * 1e6
         self.assertLessEqual(abs(depth_ppm - 9439), 27)
         self.assertLessEqual(abs(values["a_over_r"] - 3.562), 0.023)

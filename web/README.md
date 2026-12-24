@@ -44,7 +44,8 @@ Cases: 3C 454.3 gamma-ray spectrum (`blazar`), WASP-18 b transit
   keyboard navigation, zero horizontal overflow (1440 px & 390 px), CSP,
   same-origin network policy, and live interactive refit.
 - `scripts/shots.ts` — desktop (1440 px) and phone (390 px) screenshots
-  of all five cases into `.scratch/astro-dashboard/`.
+  of all five cases into `.scratch/astro-dashboard/` at the root of the repository, which
+  git ignores.
 
 ## Build
 

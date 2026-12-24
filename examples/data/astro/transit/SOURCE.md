@@ -29,15 +29,14 @@ The native MIGRAD fit of the 160 binned points gives depth `9452.78` ppm, `a/Rs 
 
 | Fit on this MAST table | Depth (ppm) | a/Rs | b | χ² |
 | --- | ---: | ---: | ---: | ---: |
-| Small-planet model, `u1=0.30`, `u2=0.20` | 9630 | 3.371 | 0.421 | 209.85 |
 | Full published model, midpoint exposure, 3 samples | 9468 | 3.550 | 0.332 | 170.36 |
 | Full published model, midpoint exposure, 21 samples | 9467 | 3.552 | 0.331 | 170.58 |
-| batman, exposure grid from `-T/2` to `T/2`, 21 samples | 9465 | 3.554 | 0.329 | 170.79 |
+| Full published model, exposure grid from `-T/2` to `T/2` as in batman, 21 samples | 9465 | 3.554 | 0.329 | 170.79 |
 | This example, same batman grid, 3 samples | 9453 | 3.571 | 0.315 | 172.84 |
 | Shporer et al. (PDC series and joint phase-curve fit) | 9439 ± 27 | 3.562 ± 0.023 | 0.318 ± 0.019 | — |
 
-The committed small-planet depth missed the published value by 191 ppm. Adding the published limb darkening, full-disc integration, the fixed phase curve, eccentric geometry, and midpoint 120 s averaging moves the fit to 9468 ppm. That depth is 2 ppm above the 9466 ppm upper edge of the published interval. Raising the midpoint sample count to 21 leaves the depth at 9467 ppm.
+The first three rows come from this example with another exposure grid. Set `EXPOSURE_SAMPLES` and `EXPOSURE_STEPS` in `examples/astro_shared/mod.rs`. For a midpoint grid of `n` samples, use `(sample + 0.5) / n` for the place in the exposure in `transit_cadence`. The midpoint grid gives 9468 ppm with 3 samples and 9467 ppm with 21. The first is 2 ppm above the 9466 ppm upper edge of the published interval.
 
-The remaining term is the exposure grid. Section 2 gives the 2-minute cadence. Section 3.1 uses batman. Batman places the samples at both ends of the exposure, `-T/2` and `T/2`. The midpoint grid never reaches those ends. With the batman grid and 21 samples, batman recovers 9465 ppm. The same grid with three samples recovers 9453 ppm, `a/Rs = 3.571`, and `b = 0.315`. All three sit inside the published errors. The three-sample exposure calculation copies batman's endpoint grid but is not a physical box average: the 21-sample midpoint box average gives 9467 ppm, about 14 ppm deeper than this example's 9453 ppm. This quadrature error supplies about half of the 27 ppm published-depth margin. The fixed phase-curve terms come from the same star and data, so agreement with the paper is a model-consistency check, not an independent depth measurement.
+The remaining term is the exposure grid. Section 2 gives the 2-minute cadence. Section 3.1 uses batman. Batman places the samples at both ends of the exposure, `-T/2` and `T/2`. The midpoint grid never reaches those ends. The batman grid gives 9465 ppm with 21 samples. With three samples it gives 9453 ppm, `a/Rs = 3.571`, and `b = 0.315`. Both depths sit inside the published errors. The three-sample exposure calculation copies batman's endpoint grid but is not a physical box average: the 21-sample midpoint box average gives 9467 ppm, about 14 ppm deeper than this example's 9453 ppm. This quadrature error supplies about half of the 27 ppm published-depth margin. The fixed phase-curve terms come from the same star and data, so agreement with the paper is a model-consistency check, not an independent depth measurement.
 
 Shporer et al. fit the SPOC PDC time series and a joint phase-curve model (Sections 3.3 and 3.5). This example fits the MAST data-validation `LC_DETREND` product. Contamination is negligible in Section 3.4. Depth in both comparisons is `(Rp/Rs)^2` (Table 2 note c). Section 3.5 uses a uniform per-point uncertainty on each orbit. This binned table keeps the within-bin standard error.

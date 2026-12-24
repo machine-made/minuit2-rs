@@ -37,12 +37,14 @@ export interface FitResult {
   covariance: (number | null)[][] | null;
   errors: (number | null)[];
   specs: Spec[];
+  /** MIGRAD needed a second run with tolerance 1e-5. */
+  wider_limit: boolean;
 }
 
 export interface ProfilePoint {
   x: number;
   profile: number | null;
-  slice: number;
+  slice: number | null;
 }
 
 export interface ProfileResult {
@@ -52,7 +54,7 @@ export interface ProfileResult {
   lower_bound: number | null;
   upper_bound: number | null;
   points: ProfilePoint[];
-  slice_points: [number, number][];
+  slice_points: [number, number | null][];
 }
 
 export interface ContourResult {

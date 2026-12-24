@@ -43,8 +43,9 @@ const monitorScript = `(() => {
   window.addEventListener("unhandledrejection", (event) => {
     window.__a11yErrors.push(String(event.reason));
   });
-  document.addEventListener("securitypolicyviolation", () => {
+  document.addEventListener("securitypolicyviolation", (event) => {
     window.__cspViolations += 1;
+    window.__cspBlocked?.push(event.effectiveDirective + " " + event.blockedURI);
   });
   const types =
     typeof PerformanceObserver !== "undefined"
@@ -567,6 +568,7 @@ try {
     }
 
     // 2. Open "Show Rust code" dialog via keyboard Enter, then close with Escape
+    await page.evaluate("window.__cspBlocked = []");
     await page.evaluate(
       "Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes('Show Rust code'))?.focus()",
     );
@@ -609,6 +611,14 @@ try {
     const dialogClosed = await page.evaluate(
       "document.querySelector('[role=\"dialog\"]') === null",
     );
+    const blocked = await page.evaluate("window.__cspBlocked.join(', ')");
+    // The dialog brings its own <style>. styles.css has these rules, so nothing is missing.
+    if (blocked !== "style-src-elem inline") {
+      failures += 1;
+      console.error(
+        `FAIL dialog: the content policy blocked: ${String(blocked)}`,
+      );
+    }
     if (dialogOpen !== true || dialogClosed !== true) {
       failures += 1;
       console.error("FAIL keyboard dialog open/Escape close", {
@@ -877,7 +887,13 @@ try {
     );
     const plotLines =
       "JSON.stringify(['.model-line', '.contour-line', '.ellipse'].map(name => Array.from(document.querySelectorAll(name), line => line.getAttribute('d'))))";
-    // The fine contour comes after the first picture. Wait until it stays the same.
+    // The fine contour comes after the first picture, and its worker stops then.
+    await waitFitReady(
+      page,
+      "fine contour before the failed refit",
+      "window.__stoppedWorkers > 0",
+    );
+    // Wait until the plots stay the same.
     let linesBefore = await page.evaluate(plotLines);
     for (let same = 0; same < 5;) {
       await Bun.sleep(300);
