@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! MINOS and contours along a curved valley, against iminuit 2.33.0 and exact errors.
 
 use std::cell::Cell;

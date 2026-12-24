@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Check Migrad when a bounded parameter starts on its limit.
 
 use minuit2::MnMigrad;

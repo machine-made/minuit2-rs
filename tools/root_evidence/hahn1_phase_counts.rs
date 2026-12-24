@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 // Hahn1 phase counts using the parity test's exact objective and NIST loader.
 // From the repository root, build the library, then this file (the included test
 // helpers read CARGO_MANIFEST_DIR). Cargo keeps the dependency libraries in

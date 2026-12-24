@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Covariance of Rosenbrock after Migrad with a user gradient, against the closed form.
 
 use minuit2::{FCN, FCNGradient, MnHesse, MnMigrad};

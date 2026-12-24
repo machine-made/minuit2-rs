@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Bad requests and bad objectives give errors or invalid fits, not panics.
 
 use std::cell::Cell;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 /// Coordinate space of the supplied analytical gradient.
 ///
 /// G2 and Hessian callbacks use external coordinates.

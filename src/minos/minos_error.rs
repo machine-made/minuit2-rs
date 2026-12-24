@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! `MinosError`: paired upper/lower crossing results for one parameter.
 //!
 //! Wraps two crossing results (upper and lower) and computes the actual

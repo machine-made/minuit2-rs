@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Fits where earlier releases ended in another place than ROOT, or gave another status.
 //!
 //! Every expected value comes from ROOT Minuit2 6.36.08 on Linux x86-64.

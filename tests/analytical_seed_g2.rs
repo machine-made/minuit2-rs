@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Seed g2 from the second derivative of the function.
 
 use minuit2::fcn::{FCN, FCNGradient};

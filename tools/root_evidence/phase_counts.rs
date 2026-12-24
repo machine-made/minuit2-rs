@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 // Evidence-only stack classification. Compile the library and harness with
 // debug information and without optimisation so Minuit2 frames remain visible.
 // Centre, diagonal and mixed calls use the same coordinate rule as phase_counts.h.

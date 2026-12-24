@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Force a symmetric matrix to be positive-definite.
 //!
 //! Uses eigendecomposition to detect and correct non-positive-definite error

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 use nalgebra::DMatrix;
 
 /// User-level covariance matrix stored as lower triangle.

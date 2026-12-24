@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Checks covariance transformations against ROOT reference behavior.
 use minuit2::MnUserParameters;
 use nalgebra::DMatrix;

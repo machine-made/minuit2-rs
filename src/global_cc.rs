@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Global correlation coefficients from a covariance matrix.
 //!
 //! Computes `gcc(i) = sqrt(1 - 1/(V_inv(i,i) * V(i,i)))`, which measures how
