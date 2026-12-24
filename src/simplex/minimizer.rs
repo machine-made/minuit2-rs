@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! `SimplexMinimizer`: composes seed generator + builder.
 //!
 //! Internal minimizer component used by the public `MnSimplex` API.
@@ -22,6 +23,7 @@ use crate::user_transformation::MnUserTransformation;
 /// let minimum = minuit2::simplex::minimizer::SimplexMinimizer::minimize(&fcn, &trafo, &strategy, 1000, 1e-8);
 /// assert!((minimum.params()[0] - 1.0).abs() < 1e-3);
 /// ```
+#[derive(Debug)]
 pub struct SimplexMinimizer;
 
 impl SimplexMinimizer {

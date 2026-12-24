@@ -40,8 +40,10 @@ export function ProfileChart({
   const plotH = height - margin.top - margin.bottom;
 
   const clipId = useId();
-  const points = profile?.points ?? [];
-  const slicePoints = profile?.slice_points ?? [];
+  // After a change of the parameter, the old scan stays until the new one arrives.
+  const shown = profile?.param_index === selectedParam ? profile : null;
+  const points = shown?.points ?? [];
+  const slicePoints = shown?.slice_points ?? [];
   const xs = points.map((p) => p.x);
   const xDomain =
     xs.length > 1
@@ -78,20 +80,25 @@ export function ProfileChart({
       )
       .join(" ");
 
-  const profileSegments: string[] = [];
-  {
+  // A point without a value is a gap in the line.
+  const toSegments = (vals: Array<[number, number | null]>): string[] => {
+    const segments: string[] = [];
     let current: Array<[number, number]> = [];
     const flush = () => {
-      if (current.length > 1) profileSegments.push(toPath(current));
+      if (current.length > 1) segments.push(toPath(current));
       current = [];
     };
-    for (const point of points) {
-      if (point.profile === null || !Number.isFinite(point.profile)) flush();
-      else current.push([point.x, point.profile]);
+    for (const [x, y] of vals) {
+      if (y === null || !Number.isFinite(y)) flush();
+      else current.push([x, y]);
     }
     flush();
-  }
-  const slicePath = slicePoints.length > 1 ? toPath(slicePoints) : "";
+    return segments;
+  };
+  const profileSegments = toSegments(
+    points.map((point) => [point.x, point.profile]),
+  );
+  const slicePath = toSegments(slicePoints).join(" ");
   const hessePath =
     sigma !== null && sigma > 0 && slicePoints.length > 1
       ? toPath(

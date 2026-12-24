@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Added five native astronomy fit examples: a gamma-ray spectrum, an exoplanet transit, a rotation curve, a supernova Hubble diagram, and a radial-velocity orbit. Each fits a licensed reduced table. Each writes reference values, fresh-seed Hesse errors, MINOS errors, and contour points. An independent script compares all five fits against iminuit.
+- Added a web page that runs the five fits in the browser. Its engine, `minuit2-astro-engine`, exports `fit_case`, `profile_param`, `contour_pair` and `model_curve`. Christoph Deil (@cdeil) showed that the curve of 51 Peg b had too few points, and this is fixed, #64
+- Added Every public type implements `Debug`
+- Changed Lints also deny fused and reordered arithmetic, and output from the library. Fit results are unchanged
 
 ## 0.7.2
 

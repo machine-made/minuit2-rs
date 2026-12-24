@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Hard-mode NIST `StRD` recipe for Lanczos3, MGH09, and Hahn1.
 //!
 //! Operator strategy, intentionally outside core Minuit2 numerics:
@@ -14,6 +15,7 @@
 //!
 //! Run:
 //!   `cargo run --example nist_strd_hard`
+#![expect(clippy::print_stdout, reason = "the example prints its results")]
 
 use std::fs::File;
 use std::io::{BufRead, BufReader};

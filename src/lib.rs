@@ -1,6 +1,9 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! minuit2 — Pure Rust implementation of Minuit-style parameter optimization.
 //!
 //! # Contract
+//!
+//! Class: production kernel.
 //!
 //! This crate minimizes user functions and estimates parameter uncertainties with algorithms ported from ROOT's `Minuit2`.
 //! Parameter vectors and covariance dimensions must match the configured parameters.

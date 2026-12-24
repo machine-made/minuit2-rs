@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Public Migrad (variable-metric) minimizer API.
 //!
 //! `MnMigrad` is the user-facing entry point for quasi-Newton minimization
@@ -26,6 +27,7 @@ use crate::user_parameters::MnUserParameters;
 /// let minimum = MnMigrad::new().add("x", 0.0, 0.1).tolerance(1e-8).minimize(&f);
 /// assert!((minimum.params()[0] - 1.0).abs() < 1e-3);
 /// ```
+#[derive(Debug)]
 pub struct MnMigrad {
     params: MnUserParameters,
     strategy: MnStrategy,

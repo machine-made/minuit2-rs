@@ -1,4 +1,10 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Run local numerical reference comparisons from command line arguments.
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "the program prints its results and errors"
+)]
 
 use minuit2::{
     FCN, FCNGradient, MnContours, MnHesse, MnMigrad, MnMinimize, MnMinos, MnScan, MnSimplex,

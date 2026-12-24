@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Initial gradient calculator from parameter step sizes.
 //!
 //! Produces a rough heuristic gradient estimate from the user-provided
@@ -32,6 +33,7 @@ use crate::user_transformation::MnUserTransformation;
 /// assert!(g.g2()[0] > 0.0);
 /// assert_eq!(fcn.num_of_calls(), 0);
 /// ```
+#[derive(Debug)]
 pub struct InitialGradientCalculator {
     _strategy: MnStrategy,
 }

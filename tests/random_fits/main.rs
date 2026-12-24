@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Random fits against ROOT 6.36.08: values, errors, MINOS errors, contours and call counts.
 //!
 //! `cases.json` holds the fits and ROOT's results. `scripts/refresh_random_fits.py` writes the
@@ -18,16 +19,16 @@ use serde_json::{Map, Value};
 /// ROOT and here. Another compiler or processor can add noise of that size.
 mod tolerance {
     /// Objective, in units of the error definition.
-    pub const FVAL: f64 = 1e-8;
+    pub(super) const FVAL: f64 = 1e-8;
     /// EDM, in units of the error definition.
-    pub const EDM: f64 = 1e-7;
+    pub(super) const EDM: f64 = 1e-7;
     /// Parameter values, MINOS errors and contour points, in units of the parameter's error.
-    pub const VALUE: f64 = 1e-6;
+    pub(super) const VALUE: f64 = 1e-6;
     /// Relative. Second derivatives come from small differences of the objective, so errors
     /// have fewer digits than values.
-    pub const ERROR: f64 = 1e-4;
+    pub(super) const ERROR: f64 = 1e-4;
     /// Relative change of the covariance in the last iteration.
-    pub const CHANGE: f64 = 1e-5;
+    pub(super) const CHANGE: f64 = 1e-5;
 }
 
 /// Different noise that each fit gets.

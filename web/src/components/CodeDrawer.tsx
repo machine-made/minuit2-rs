@@ -73,6 +73,13 @@ export function CodeDrawer({ meta }: CodeDrawerProps) {
               <pre className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-3.5 font-mono text-xs leading-relaxed text-slate-200">
                 {meta.rustSnippet}
               </pre>
+              <p className="mt-2 text-xs text-slate-300">
+                If the EDM stays above its limit, a second MIGRAD run goes on
+                from there with tolerance 1e-5. The minimum status then says so.
+                {meta.id === "rotation"
+                  ? " This case has one more pass from the fitted values, which gives the last digits."
+                  : null}
+              </p>
             </div>
 
             <div>

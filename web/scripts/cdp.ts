@@ -263,7 +263,9 @@ export async function openPage(url: string, port: number): Promise<CdpPage> {
         throw new Error("Chromium exited before the CDP endpoint answered");
       }
       try {
-        const response = await fetch(`${base}/json/version`);
+        const response = await fetch(`${base}/json/version`, {
+          signal: AbortSignal.timeout(2_000),
+        });
         if (response.ok) {
           ready = true;
           break;
@@ -276,6 +278,7 @@ export async function openPage(url: string, port: number): Promise<CdpPage> {
     if (!ready) throw new Error("CDP endpoint did not answer");
     const created = await fetch(`${base}/json/new?${encodeURIComponent(url)}`, {
       method: "PUT",
+      signal: AbortSignal.timeout(10_000),
     });
     if (!created.ok) {
       throw new Error(`cannot create a CDP target: ${created.status}`);

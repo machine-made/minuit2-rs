@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 
 use crate::astro_shared::{Case, Datum};
 
+/// Chi-square where the model has no finite value.
+const PENALTY: f64 = 1e30;
+
 struct ChiSquared {
     case: Case,
     data: Vec<Datum>,
@@ -23,19 +26,26 @@ struct ChiSquared {
     record_trace: bool,
 }
 
+impl ChiSquared {
+    /// The chi-square itself, without the penalty and without counting a call.
+    fn chi_square(&self, parameters: &[f64]) -> f64 {
+        self.data.iter().fold(0.0, |sum, datum| {
+            let residual = (datum.y - self.case.predict(parameters, datum)) / datum.sigma;
+            sum + residual * residual
+        })
+    }
+}
+
 impl FCN for ChiSquared {
     fn value(&self, parameters: &[f64]) -> f64 {
         self.calls.set(self.calls.get() + 1);
-        let value = self.data.iter().fold(0.0, |sum, datum| {
-            let residual = (datum.y - self.case.predict(parameters, datum)) / datum.sigma;
-            sum + residual * residual
-        });
+        let value = self.chi_square(parameters);
         if self.record_trace {
             let mut entry = vec![value];
             entry.extend_from_slice(parameters);
             self.trace.borrow_mut().push(entry);
         }
-        if value.is_finite() { value } else { 1e30 }
+        if value.is_finite() { value } else { PENALTY }
     }
 }
 
@@ -215,6 +225,9 @@ fn fresh_errors(fcn: &ChiSquared, case: Case, values: &[f64]) -> Vec<Option<f64>
     let seed = MigradSeedGenerator::generate(&mn_fcn, &trafo, &strategy);
     let fresh_minimum = FunctionMinimum::new(seed.clone(), vec![seed.state().clone()], 1.0);
     let hesse = MnHesse::new().calculate(fcn, &fresh_minimum);
+    if !hesse.is_valid() {
+        return vec![None; spec_list.len()];
+    }
     let errors = hesse.user_state().errors();
     spec_list
         .iter()
@@ -223,36 +236,39 @@ fn fresh_errors(fcn: &ChiSquared, case: Case, values: &[f64]) -> Vec<Option<f64>
         .collect()
 }
 /// Effective start, step and limits of one parameter of a fit.
-#[allow(dead_code)] // The browser engine reads every field.
-pub struct SpecOut {
-    pub name: String,
-    pub start: f64,
-    pub step: f64,
-    pub lower: Option<f64>,
-    pub upper: Option<f64>,
-    pub fixed: bool,
+pub(crate) struct SpecOut {
+    pub(crate) name: String,
+    pub(crate) start: f64,
+    pub(crate) step: f64,
+    pub(crate) lower: Option<f64>,
+    pub(crate) upper: Option<f64>,
+    pub(crate) fixed: bool,
 }
 
 /// A completed fit: the reference JSON value plus the browser extras.
-#[allow(dead_code)] // The browser engine reads every field; native runs write only `reference`.
-pub struct FitResult {
-    pub reference: Value,
-    pub trace: Vec<Vec<f64>>,
-    pub model: Vec<f64>,
-    pub data: Vec<[f64; 5]>,
-    pub covariance: Option<Vec<Vec<Option<f64>>>>,
+pub(crate) struct FitResult {
+    pub(crate) reference: Value,
+    pub(crate) trace: Vec<Vec<f64>>,
+    pub(crate) model: Vec<f64>,
+    pub(crate) data: Vec<[f64; 5]>,
+    pub(crate) covariance: Option<Vec<Vec<Option<f64>>>>,
     /// HESSE error of each parameter at the minimum, `None` for a fixed one.
     /// Near a limit it differs from the square root of the covariance.
-    pub errors: Vec<Option<f64>>,
-    pub specs: Vec<SpecOut>,
+    pub(crate) errors: Vec<Option<f64>>,
+    pub(crate) specs: Vec<SpecOut>,
+    /// The fit needed the second run of `minimize`, with the wider EDM limit.
+    pub(crate) wider_limit: bool,
 }
 
 /// Run one case. `starts`, `fixed` and `strategy` override the defaults in
 /// `specs` when given; with `None` starts and flags and strategy 2 the
 /// result is the native reference fit. `record_trace` keeps each evaluation
 /// for the browser. The native writer leaves it false.
-#[allow(clippy::too_many_lines)] // One straight-line fit pipeline: seed, MIGRAD, HESSE, MINOS, contour.
-pub fn compute(
+#[expect(
+    clippy::too_many_lines,
+    reason = "one straight-line fit pipeline: seed, MIGRAD, HESSE, MINOS, contour"
+)]
+pub(crate) fn compute(
     case: Case,
     starts: Option<&[f64]>,
     fixed: Option<&[bool]>,
@@ -307,12 +323,14 @@ pub fn compute(
     // gives the rotation curve its last digits.
     let (mut minimum, mut earlier_calls) =
         minimize(case, &starts_used, &fixed_used, strategy, &fcn);
+    let mut wider_limit = earlier_calls > 0;
     if matches!(case, Case::Rotation) && minimum.is_valid() {
         earlier_calls += minimum.nfcn();
         let values = fitted_values(&minimum, spec_list.len());
         let (second, calls) = minimize(case, &values, &fixed_used, strategy, &fcn);
         minimum = second;
         earlier_calls += calls;
+        wider_limit |= calls > 0;
     }
     if !minimum.is_valid() {
         return Err(format!(
@@ -320,6 +338,14 @@ pub fn compute(
             case.name(),
             earlier_calls + minimum.nfcn(),
             minimum.edm()
+        ));
+    }
+    // The penalty itself is finite, so the check needs the chi-square without it.
+    let fitted = fitted_values(&minimum, spec_list.len());
+    if !fcn.chi_square(&fitted).is_finite() {
+        return Err(format!(
+            "{}: the model has no finite value at these parameters",
+            case.name()
         ));
     }
     let hesse = hesse_of(&fcn, &minimum);
@@ -425,11 +451,24 @@ pub fn compute(
         covariance,
         errors,
         specs,
+        wider_limit,
     })
 }
 
-pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
+/// Write the reference JSON of one case and a summary.
+#[expect(
+    clippy::print_stdout,
+    reason = "the example reports its result to the user"
+)]
+pub(crate) fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
     let result = compute(case, None, None, 2, false)?;
+    // A missing error in the reference would switch off its comparison in the browser.
+    let parameters = result.reference["parameters"].as_array();
+    for (parameter, spec) in parameters.into_iter().flatten().zip(&result.specs) {
+        if !spec.fixed && parameter["hesse_fresh"].is_null() {
+            return Err(format!("{}: no fresh HESSE error for {}", case.name(), spec.name).into());
+        }
+    }
     let output = format!("examples/data/astro/{}/reference.json", case.name());
     fs::write(
         Path::new(&output),
@@ -446,16 +485,25 @@ pub fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// One scan point: x, the profile (none if the refit fails or finds a better fit) and
+/// the slice.
+type ScanPoint = (f64, Option<f64>, Option<f64>);
+
+/// The delta-chi2 of a point, or none if it lies below the shown fit.
+///
+/// A point below shows that the fit is not the minimum. Such a point has no place on
+/// a curve. Rounding stays far below 0.01.
+fn above_fit(height: f64) -> Option<f64> {
+    (height > -0.01).then(|| height.max(0.0))
+}
+
 /// Add scan points where straight lines between the points miss the profile.
 ///
 /// Each round halves the interval with the largest estimated gap, until every
 /// gap is below 0.05 in delta-chi2 or 24 points are added. Only the drawn part
 /// of the chart counts, up to a delta-chi2 of 9.5. A bend, such as another
 /// parameter that reaches its limit, gets most of the points.
-fn refine_profile(
-    points: &mut Vec<(f64, Option<f64>, f64)>,
-    mut scan: impl FnMut(f64) -> (f64, Option<f64>, f64),
-) {
+fn refine_profile(points: &mut Vec<ScanPoint>, mut scan: impl FnMut(f64) -> ScanPoint) {
     const LARGEST_GAP: f64 = 0.05;
     const DRAWN: f64 = 9.5;
     for _ in 0..24 {
@@ -486,8 +534,7 @@ fn refine_profile(
 }
 
 /// Evaluate the 1D profiled and conditional delta-chi2 around `values` for `param_index`.
-#[allow(dead_code)] // Called by the browser engine.
-pub fn profile_1d(
+pub(crate) fn profile_1d(
     case: Case,
     values: &[f64],
     fixed: &[bool],
@@ -513,9 +560,12 @@ pub fn profile_1d(
     if fixed[param_index] {
         return Err(format!("parameter {} is fixed", spec.name));
     }
+    if !lo.is_finite() || !hi.is_finite() {
+        return Err(format!("invalid profile bounds [{lo}, {hi}]"));
+    }
     let eff_lo = spec.lower.map_or(lo, |bound| lo.max(bound + 1e-9));
     let eff_hi = spec.upper.map_or(hi, |bound| hi.min(bound - 1e-9));
-    if !eff_lo.is_finite() || !eff_hi.is_finite() || eff_hi <= eff_lo {
+    if eff_hi <= eff_lo {
         return Err(format!("invalid profile bounds [{eff_lo}, {eff_hi}]"));
     }
 
@@ -543,16 +593,14 @@ pub fn profile_1d(
         grid.push(eff_lo + frac * (eff_hi - eff_lo));
     }
 
-    // One scan point: x, the profile (none if the refit fails or finds a better fit)
-    // and the slice.
     let scan = |x: f64| {
         let mut trial = values.to_vec();
         let mut held = fixed.to_vec();
         held[param_index] = true;
         trial[param_index] = x;
-        let slice = (fcn.value(&trial) - chi2_min).max(0.0);
+        let slice = above_fit(fcn.value(&trial) - chi2_min);
         if !has_other_free {
-            return (x, Some(slice), slice);
+            return (x, slice, slice);
         }
         let refit_from = |starts: &[f64], tolerance: f64| {
             let mut fit = MnMigrad::new();
@@ -573,10 +621,7 @@ pub fn profile_1d(
             // Its limit is an EDM of 2e-3, far below one pixel of the chart (0.04).
             refit = refit_from(&fitted_values(&refit, trial.len()), 0.1);
         }
-        // A refit below the shown fit shows that `values` is not the minimum.
-        // Such a point has no place on the curve. Rounding stays far below 0.01.
-        let height = refit.fval() - chi2_min;
-        let profile = (refit.is_valid() && height > -0.01).then(|| height.max(0.0));
+        let profile = above_fit(refit.fval() - chi2_min).filter(|_| refit.is_valid());
         (x, profile, slice)
     };
     let mut points: Vec<_> = grid.into_iter().map(scan).collect();
@@ -592,7 +637,7 @@ pub fn profile_1d(
     for i in 0..=240_u32 {
         let x = eff_lo + f64::from(i) / 240.0 * (eff_hi - eff_lo);
         trial[param_index] = x;
-        slice_points.push([x, (fcn.value(&trial) - chi2_min).max(0.0)]);
+        slice_points.push([Some(x), above_fit(fcn.value(&trial) - chi2_min)]);
     }
 
     Ok(json!({
@@ -607,8 +652,7 @@ pub fn profile_1d(
 }
 
 /// Compute a 2D `MnContours` polygon for an arbitrary pair of free parameters.
-#[allow(dead_code)] // Called by the browser engine.
-pub fn contour_2d(
+pub(crate) fn contour_2d(
     case: Case,
     values: &[f64],
     fixed: &[bool],
@@ -665,8 +709,7 @@ pub fn contour_2d(
 /// # Errors
 ///
 /// Returns an error when `values` does not match the case parameter count.
-#[allow(dead_code)] // Called by the browser engine.
-pub fn eval_curve(
+pub(crate) fn eval_curve(
     case: Case,
     values: &[f64],
     xs: &[f64],
@@ -794,6 +837,7 @@ mod tests {
         for part in 0..5 {
             let x = slice[part * 60][0].as_f64().unwrap();
             let point = points.iter().find(|p| p["x"].as_f64() == Some(x)).unwrap();
+            assert!(point["slice"].is_f64());
             assert_eq!(slice[part * 60][1], point["slice"]);
         }
     }
@@ -872,6 +916,57 @@ mod tests {
     }
 
     #[test]
+    fn a_scan_of_the_only_free_parameter_leaves_out_points_below_the_shown_fit() {
+        // The index is far from its best value for these fixed values, which is near 2.21.
+        let values = [3.457, 2.4, 0.058, 0.143];
+        let fixed = [true, false, true, true];
+        let scan = profile_1d(Case::Blazar, &values, &fixed, 1, 2.2, 2.22, 5).unwrap();
+        for point in scan["points"].as_array().unwrap() {
+            assert!(point["profile"].is_null() && point["slice"].is_null());
+        }
+        for point in scan["slice_points"].as_array().unwrap() {
+            assert!(point[0].is_f64() && point[1].is_null());
+        }
+    }
+
+    #[test]
+    fn a_profile_refuses_bounds_that_are_not_finite() {
+        let values = [3.457, 2.21, 0.058, 0.143];
+        for (low, high) in [(f64::NAN, 2.3), (2.1, f64::NAN), (f64::NEG_INFINITY, 2.3)] {
+            let scan = profile_1d(Case::Blazar, &values, &[false; 4], 1, low, high, 5);
+            assert!(scan.unwrap_err().contains("invalid profile bounds"));
+        }
+    }
+
+    #[test]
+    fn a_fit_without_a_finite_model_is_refused() {
+        // No ellipse has an eccentricity of 2.
+        let starts = [4.23, 55.0, 2.0, 0.0, 0.0, 0.0, 0.0];
+        let fit = compute(
+            Case::RadialVelocity,
+            Some(&starts),
+            Some(&[true; 7]),
+            2,
+            false,
+        );
+        assert!(fit.err().unwrap().contains("no finite value"));
+    }
+
+    #[test]
+    fn a_finite_chi_square_above_the_penalty_is_not_refused_as_infinite() {
+        // A velocity amplitude of 1e20 m/s gives a chi-square far above 1e30.
+        let starts = [4.23, 1e20, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let fit = compute(
+            Case::RadialVelocity,
+            Some(&starts),
+            Some(&[true; 7]),
+            2,
+            false,
+        );
+        assert!(!fit.err().unwrap_or_default().contains("no finite value"));
+    }
+
+    #[test]
     fn a_fit_at_the_minimum_with_a_noisy_edm_is_valid() {
         let best = compute(Case::RadialVelocity, None, None, 2, false).unwrap();
         let chi2 = best.reference["chi2"].as_f64().unwrap();
@@ -880,7 +975,9 @@ mod tests {
             let mut starts = [4.23, 55.0, 0.0, 0.0, 0.0, 0.0, 0.0];
             starts[index] = start;
             let fit = compute(Case::RadialVelocity, Some(&starts), None, 2, false).unwrap();
+            // The second run stops at an EDM below 2e-8, far below this limit.
             assert!((fit.reference["chi2"].as_f64().unwrap() - chi2).abs() < 1e-6);
+            assert!(fit.wider_limit && !best.wider_limit);
         }
     }
 
@@ -894,6 +991,7 @@ mod tests {
             -0.023_095_170_937_007_355,
         ];
         let fit = compute(Case::Blazar, Some(&starts), None, 2, false).unwrap();
+        // The chi-square of the default fit. Both stop at an EDM far below this limit.
         assert!((fit.reference["chi2"].as_f64().unwrap() - 36.000_572_781).abs() < 1e-6);
     }
 

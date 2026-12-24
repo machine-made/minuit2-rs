@@ -55,6 +55,13 @@ trace = []
 lto = true
 codegen-units = 1
 
+# For quick rebuilds while working. Releases and timings use `release`.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 256
+incremental = true
+
 [[bench]]
 name = "benchmarks"
 harness = false
@@ -70,22 +77,36 @@ exclude = ["fuzz"]
 
 [workspace.lints.rust]
 missing_docs = "deny"
+missing_debug_implementations = "deny"
+unreachable_pub = "deny"
 # No module allows unsafe code, the Python bindings included.
 unsafe_code = "deny"
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
 
+# Cargo before 1.100 ignores this table with a warning.
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
-# Bug-catching lints at deny: these should never slip into a release.
+# Results stay comparable with ROOT to the last digits. clippy.toml names the methods.
+disallowed_methods = "deny"
+float_cmp = "deny"
+# An exception is `#[expect(lint, reason = "...")]`. It fails when nothing needs it any more.
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+# A library does not print and does not end the process.
+print_stdout = "deny"
+print_stderr = "deny"
+exit = "deny"
 dbg_macro = "deny"
 todo = "deny"
 unimplemented = "deny"
 use_debug = "deny"
-# A library should never terminate the host process.
-exit = "deny"
+# src/lib.rs also denies panics, for the library without its tests.
 
 [lints]
 workspace = true

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Hessian error analysis after minimization.
 //!
 //! Uses a supplied Hessian when the saved gradient is analytical and the function reports both a gradient and a Hessian.
@@ -27,6 +28,7 @@ use crate::user_parameter_state::MnUserParameterState;
 /// assert!(result.user_state().has_covariance());
 /// assert!((result.user_state().errors()[0] - 1.0).abs() < 1e-3);
 /// ```
+#[derive(Debug)]
 pub struct MnHesse {
     strategy: MnStrategy,
     max_calls: Option<usize>,

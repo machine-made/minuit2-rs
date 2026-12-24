@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Provides shared assertions for the minimization result display.
 use std::fmt::Display;
 
@@ -5,7 +6,7 @@ use std::fmt::Display;
 ///
 /// # Panics
 /// Panics if the display lacks required fields, finite values, or parameter names.
-pub fn assert_function_minimum_display<T: Display>(result: &T, required_params: &[&str]) {
+pub(crate) fn assert_function_minimum_display<T: Display>(result: &T, required_params: &[&str]) {
     let output = format!("{result}");
 
     assert!(output.contains("FunctionMinimum:"));

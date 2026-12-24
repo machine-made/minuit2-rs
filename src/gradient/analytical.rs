@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Analytical gradient from the gradient of the function.
 //!
 //! Each internal derivative is the external derivative times dx/dint.
@@ -33,6 +34,7 @@ use crate::user_transformation::MnUserTransformation;
 /// let g = AnalyticalGradientCalculator::compute(&Square, &t, &p);
 /// assert!((g.grad()[0] - 6.0).abs() < 1e-12);
 /// ```
+#[derive(Debug)]
 pub struct AnalyticalGradientCalculator;
 
 impl AnalyticalGradientCalculator {

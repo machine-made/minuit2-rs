@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! `MnMinos`: asymmetric profile-likelihood errors.
 //!
 //! After Migrad, and optionally Hesse, `MnMinos` computes asymmetric errors by
@@ -16,6 +17,7 @@ use crate::error::{ParameterError, check_free};
 use crate::fcn::FCN;
 use crate::minimum::FunctionMinimum;
 use crate::strategy::MnStrategy;
+use std::fmt;
 
 /// Compute MINOS asymmetric errors.
 ///
@@ -38,6 +40,17 @@ pub struct MnMinos<'a> {
     strategy: MnStrategy,
     max_calls: Option<usize>,
     tolerance: f64,
+}
+
+impl fmt::Debug for MnMinos<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MnMinos")
+            .field("minimum", &self.minimum)
+            .field("strategy", &self.strategy)
+            .field("max_calls", &self.max_calls)
+            .field("tolerance", &self.tolerance)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a> MnMinos<'a> {

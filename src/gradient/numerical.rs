@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Two-point numerical gradient calculator.
 //!
 //! Computes the gradient using central differences:
@@ -33,6 +34,7 @@ use crate::user_transformation::MnUserTransformation;
 ///     .compute(&fcn, seed.parameters(), &trafo, seed.gradient());
 /// assert!((g.grad()[0] + 2.0).abs() < 1e-3);
 /// ```
+#[derive(Debug)]
 pub struct Numerical2PGradientCalculator {
     strategy: MnStrategy,
 }

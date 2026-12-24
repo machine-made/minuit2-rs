@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Migrad seed.
 //!
 //! Evaluates the function and the gradient, then sets the covariance
@@ -36,6 +37,7 @@ use crate::user_transformation::MnUserTransformation;
 /// assert!(seed.is_valid());
 /// assert_eq!(seed.gradient().grad().len(), 1);
 /// ```
+#[derive(Debug)]
 pub struct MigradSeedGenerator;
 
 impl MigradSeedGenerator {

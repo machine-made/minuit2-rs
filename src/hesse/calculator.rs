@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Core Hesse algorithm: use a supplied Hessian or compute finite differences.
 //!
 //! Steps:
@@ -37,6 +38,7 @@ use super::gradient::HessianGradientCalculator;
 /// assert!(!result.invert_failed);
 /// assert!(result.state.error().is_valid());
 /// ```
+#[derive(Debug)]
 pub struct HesseResult {
     /// Updated internal minimization state.
     pub state: MinimumState,

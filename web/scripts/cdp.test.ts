@@ -31,6 +31,7 @@ test("a numeric evaluation result is returned", () => {
 test("a closed socket rejects a pending command and a later send", async () => {
   let client: { close: () => void } | undefined;
   const server = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     fetch(request, server) {
       if (server.upgrade(request)) return undefined;
@@ -62,6 +63,7 @@ test("a closed socket rejects a pending command and a later send", async () => {
 
 test("an unanswered command times out", async () => {
   const server = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     fetch(request, server) {
       if (server.upgrade(request)) return undefined;
@@ -86,7 +88,8 @@ test("an unanswered command times out", async () => {
 
 test("a chromium that exits does not leave a profile", async () => {
   const previous = process.env.CHROMIUM;
-  process.env.CHROMIUM = "/bin/true";
+  // Bun itself exists on each system. It has no script of this name, so it exits.
+  process.env.CHROMIUM = process.execPath;
   const before = new Set(await readdir(tmpdir()));
   try {
     await expect(openPage("about:blank", 39123)).rejects.toThrow(

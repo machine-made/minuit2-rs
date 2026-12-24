@@ -14,7 +14,7 @@
 #[path = "../../../examples/astro_shared/mod.rs"]
 mod astro_shared;
 #[path = "../../../examples/astro_shared/fit.rs"]
-#[allow(dead_code)] // `run` writes files; the browser uses `compute`.
+#[expect(dead_code, reason = "`run` writes files; the browser uses `compute`")]
 mod fit;
 
 use astro_shared::Case;
@@ -26,14 +26,7 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 #[must_use]
 pub fn case_names() -> String {
-    serde_json::json!([
-        Case::Blazar.name(),
-        Case::Transit.name(),
-        Case::Rotation.name(),
-        Case::Supernova.name(),
-        Case::RadialVelocity.name(),
-    ])
-    .to_string()
+    json!(Case::ALL.map(Case::name)).to_string()
 }
 
 /// SHA-256 of the sources of this engine. `web/build.ts` sets it.
@@ -56,6 +49,7 @@ pub fn source_hash() -> String {
 /// (`[x, y, sigma, extra0, extra1]` per point), `specs`,
 /// `covariance` (full-size matrix, `null` for fixed parameters) and
 /// `errors` (HESSE error per parameter, `null` for fixed parameters).
+/// `wider_limit` says that MIGRAD needed a second run with tolerance 1e-5.
 ///
 /// # Errors
 ///
@@ -103,21 +97,17 @@ pub fn fit_case(
         object.insert("covariance".to_string(), json!(result.covariance));
         object.insert("errors".to_string(), json!(result.errors));
         object.insert("specs".to_string(), json!(specs));
+        object.insert("wider_limit".to_string(), json!(result.wider_limit));
     }
     serde_json::to_string(&value).map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
 fn parse_case(name: &str) -> Result<Case, JsValue> {
-    match name {
-        "blazar" => Ok(Case::Blazar),
-        "transit" => Ok(Case::Transit),
-        "rotation" => Ok(Case::Rotation),
-        "supernova" => Ok(Case::Supernova),
-        "radial_velocity" => Ok(Case::RadialVelocity),
-        other => Err(JsValue::from_str(&format!(
-            "unknown case {other}; use blazar, transit, rotation, supernova or radial_velocity"
-        ))),
-    }
+    let mut cases = Case::ALL.into_iter();
+    cases.find(|case| case.name() == name).ok_or_else(|| {
+        let names = Case::ALL.map(Case::name).join(", ");
+        JsValue::from_str(&format!("unknown case {name}; use one of {names}"))
+    })
 }
 
 /// Evaluate a 1D likelihood profile (`profile` and `slice` delta-chi2) for one parameter.

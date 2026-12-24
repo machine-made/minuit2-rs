@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Public Minimize minimizer API (hybrid Simplex + Migrad).
 //!
 //! `MnMinimize` is a combined minimizer that uses a two-phase approach:
@@ -26,6 +27,7 @@ use crate::user_parameters::MnUserParameters;
 /// let minimum = MnMinimize::new().add("x", 0.0, 0.1).tolerance(1e-8).minimize(&f);
 /// assert!((minimum.params()[0] - 1.0).abs() < 1e-3);
 /// ```
+#[derive(Debug)]
 pub struct MnMinimize {
     params: MnUserParameters,
     strategy: MnStrategy,

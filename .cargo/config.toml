@@ -14,3 +14,9 @@
 # `include` allowlist).
 [target.'cfg(target_os = "macos")']
 rustflags = ["-C", "link-arg=-undefined", "-C", "link-arg=dynamic_lookup"]
+
+# Wait 7 days before a new dependency version is used. Dependabot waits the same time.
+# Read by Cargo 1.100 and later. For an urgent security fix:
+# CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update <crate> --precise <version>
+[registry]
+global-min-publish-age = "7 days"

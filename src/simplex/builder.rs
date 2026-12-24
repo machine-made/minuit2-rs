@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Nelder-Mead simplex iteration (Minuit variant).
 //!
 //! This is not textbook Nelder-Mead: it keeps the Minuit-style adaptive
@@ -28,6 +29,7 @@ use crate::mn_fcn::MnFcn;
 /// let states = minuit2::simplex::builder::SimplexBuilder::minimum(&fcn, &seed, 1000, 1e-8);
 /// assert!((states.last().unwrap().parameters().vec()[0] - 1.0).abs() < 1e-3);
 /// ```
+#[derive(Debug)]
 pub struct SimplexBuilder;
 
 impl SimplexBuilder {

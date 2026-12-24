@@ -1,9 +1,11 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Call-counting FCN wrapper that operates in internal parameter space.
 //!
 //! Takes internal parameter vectors, transforms them to external space via
 //! `MnUserTransformation`, calls the user's FCN, and counts every call.
 
 use std::cell::Cell;
+use std::fmt;
 
 use crate::fcn::FCN;
 use crate::user_transformation::MnUserTransformation;
@@ -25,6 +27,15 @@ pub struct MnFcn<'a> {
     fcn: &'a dyn FCN,
     trafo: &'a MnUserTransformation,
     num_calls: Cell<usize>,
+}
+
+impl fmt::Debug for MnFcn<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MnFcn")
+            .field("trafo", &self.trafo)
+            .field("num_calls", &self.num_calls)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a> MnFcn<'a> {

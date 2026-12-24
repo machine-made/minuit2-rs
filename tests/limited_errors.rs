@@ -1,7 +1,12 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Errors of parameters with limits against ROOT Minuit2 v6-36-08.
 //!
 //! The transform from internal to external values is not linear, so ROOT takes the external
 //! error of a parameter with limits as the mean of two one-sided changes of its value.
+#![expect(
+    clippy::print_stdout,
+    reason = "the test prints the accuracy that it measures"
+)]
 
 use std::f64::consts::PI;
 use std::path::PathBuf;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Hessian-based gradient refinement.
 //!
 //! Start from the diagonal sweep's gradient, curvature and steps.
@@ -24,6 +25,7 @@ use crate::user_transformation::MnUserTransformation;
 /// let g = HessianGradientCalculator::compute(&fcn, seed.parameters(), &trafo, &strategy, seed.gradient());
 /// assert!((g.grad()[0] + 2.0).abs() < 1e-3);
 /// ```
+#[derive(Debug)]
 pub struct HessianGradientCalculator;
 
 impl HessianGradientCalculator {

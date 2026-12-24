@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! CERN dimuon mass peak fits (Z-region).
 //!
 //! Data sources:
@@ -6,6 +7,7 @@
 //!
 //! Run:
 //!   `cargo run --example cern_dimuon`
+#![expect(clippy::print_stdout, reason = "the example prints its results")]
 
 use std::fs::{File, create_dir_all};
 use std::io::{BufRead, BufReader, Write};

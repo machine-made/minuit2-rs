@@ -802,6 +802,11 @@ export function App() {
                       >
                         {result.valid ? "Valid" : "Invalid"}
                       </div>
+                      {result.wider_limit ? (
+                        <div className="text-[11px] text-slate-400">
+                          second run, tolerance 1e-5
+                        </div>
+                      ) : null}
                     </div>
                     <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
                       <div className="text-[11px] text-slate-400">

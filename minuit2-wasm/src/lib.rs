@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Browser API for Minuit2 with synchronous JavaScript cost functions.
 #![forbid(unsafe_code)]
 
@@ -27,8 +28,10 @@ export interface ContourResult { points: Float64Array[]; xMinosValid: boolean; y
 fn put(obj: &Object, key: &str, value: &JsValue) -> Result<(), JsValue> {
     Reflect::set(obj, &key.into(), value).map(|_| ())
 }
-/// Counts stay far below 2^53, so the conversion to a JavaScript number is exact.
-#[allow(clippy::cast_precision_loss)]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "counts stay far below 2^53, so the conversion to a JavaScript number is exact"
+)]
 fn count(n: usize) -> JsValue {
     JsValue::from_f64(n as f64)
 }
@@ -64,6 +67,7 @@ fn to_float64_array(value: &JsValue) -> Result<Float64Array, JsValue> {
     Reflect::construct(&constructor, &Array::of1(value))?.dyn_into()
 }
 
+#[derive(Debug)]
 struct Objective {
     value: Function,
     gradient: Option<Function>,
@@ -154,6 +158,7 @@ impl FCNGradient for Objective {
     }
 }
 
+#[derive(Debug)]
 struct Parameter {
     name: String,
     value: f64,
@@ -164,6 +169,7 @@ struct Parameter {
 }
 
 /// A fit whose cost function receives external parameter values as a `Float64Array`.
+#[derive(Debug)]
 #[wasm_bindgen]
 pub struct Fit {
     objective: Objective,

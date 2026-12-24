@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Simplex seed generator.
 //!
 //! Creates the initial `MinimumSeed` for the Simplex minimizer by evaluating
@@ -28,6 +29,7 @@ use crate::user_transformation::MnUserTransformation;
 /// assert!(seed.is_valid());
 /// assert_eq!(fcn.num_of_calls(), 1);
 /// ```
+#[derive(Debug)]
 pub struct SimplexSeedGenerator;
 
 impl SimplexSeedGenerator {

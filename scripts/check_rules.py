@@ -15,12 +15,12 @@ BRACKET = re.compile(r"[\[\](){}]")
 # A line comment, the start of a block comment, a raw string, a string or a character.
 TEXT = re.compile(
     r"""//[^\n]*|/\*|\b[bc]?r(\#*)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\.[^']*|[^\\'])'""",
-    re.S,
+    re.DOTALL,
 )
 BLOCK_EDGE = re.compile(r"/\*|\*/")
 UNSAFE = re.compile(r"\bunsafe\b")
 PROLIFERATION = re.compile(
-    r"(?:^|[._-])(?:old|backup|copy|final|new|v[2-9])(?:[._-]|$)", re.I
+    r"(?:^|[._-])(?:old|backup|copy|final|new|v[2-9])(?:[._-]|$)", re.IGNORECASE
 )
 
 
@@ -99,9 +99,8 @@ def check(root: Path, unsafe_boundary: str = "") -> list[str]:
             and "examples" not in rel.parts
             and "fuzz" not in rel.parts
         )
-        if is_library and path.name == "lib.rs":
-            if not forbids_unsafe(code):
-                problems.append(f"{rel}: core crate must forbid unsafe code")
+        if is_library and path.name == "lib.rs" and not forbids_unsafe(code):
+            problems.append(f"{rel}: core crate must forbid unsafe code")
         if is_library and PRINT.search(code):
             problems.append(f"{rel}: library must not print")
         if UNSAFE.search(code) and not (

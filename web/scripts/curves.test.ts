@@ -262,17 +262,23 @@ function profileGap(result: FitResult): number {
     );
     // With all others fixed the profile is the slice, and a part of the range has more points.
     const others = fixed.map((_, i) => Number(i !== index));
-    const slice = [0, 1, 2, 3].flatMap(
-      (part) =>
+    const slicePoints = (result: ProfileResult) => {
+      const missing = result.slice_points.filter(([, y]) => y === null);
+      expect(missing.length).toBeLessThanOrEqual(MISSING_POINTS);
+      return result.slice_points.map(([x, y]): Point => [x, y ?? Number.NaN]);
+    };
+    const slice = [0, 1, 2, 3].flatMap((part) =>
+      slicePoints(
         scan(
           index,
           others,
           low + (part / 4) * (high - low),
           low + ((part + 1) / 4) * (high - low),
           5,
-        ).slice_points as Point[],
+        ),
+      ),
     );
-    const drawnSlice = drawn.slice_points as Point[];
+    const drawnSlice = slicePoints(drawn);
     worst = Math.max(worst, largestGap(drawnSlice.map(place), visible(slice)));
     const parabola = ([x]: Point): Point => [x, ((x - best) / sigma) ** 2];
     worst = Math.max(

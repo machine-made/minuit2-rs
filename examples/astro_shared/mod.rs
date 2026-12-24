@@ -1,27 +1,28 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-//! Model functions shared by the native examples and the future browser engine.
+//! Model functions shared by the native examples and the browser engine.
+
+use std::rc::Rc;
 
 use libm::{acos, atan, cos, exp, log, pow, sin, sqrt};
 
 /// One TESS cadence inside a phase bin, with the 120 s exposure samples.
-pub struct TransitCadence {
-    pub radius_over_a: [f64; EXPOSURE_SAMPLES],
-    pub projection: [f64; EXPOSURE_SAMPLES],
-    pub star: f64,
-    pub planet: f64,
+pub(crate) struct TransitCadence {
+    pub(crate) radius_over_a: [f64; EXPOSURE_SAMPLES],
+    pub(crate) projection: [f64; EXPOSURE_SAMPLES],
+    pub(crate) star: f64,
+    pub(crate) planet: f64,
 }
 
-pub struct Datum {
-    pub x: f64,
-    pub y: f64,
-    pub sigma: f64,
-    pub extra: [f64; 2],
-    pub transit_cadences: Vec<TransitCadence>,
+pub(crate) struct Datum {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) sigma: f64,
+    pub(crate) extra: [f64; 2],
+    pub(crate) transit_cadences: Vec<TransitCadence>,
 }
 
-#[allow(dead_code)] // Each native binary selects one case; the browser uses all five.
 #[derive(Clone, Copy)]
-pub enum Case {
+pub(crate) enum Case {
     Blazar,
     Transit,
     Rotation,
@@ -30,7 +31,15 @@ pub enum Case {
 }
 
 impl Case {
-    pub fn name(self) -> &'static str {
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Blazar,
+        Self::Transit,
+        Self::Rotation,
+        Self::Supernova,
+        Self::RadialVelocity,
+    ];
+
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Blazar => "blazar",
             Self::Transit => "transit",
@@ -45,7 +54,7 @@ impl Case {
     /// # Errors
     ///
     /// Returns an error when a row is empty, short, or not numeric.
-    pub fn data(self) -> Result<Vec<Datum>, String> {
+    pub(crate) fn data(self) -> Result<Vec<Datum>, String> {
         let csv = match self {
             Self::Blazar => include_str!("../data/astro/blazar/data.csv"),
             Self::Transit => include_str!("../data/astro/transit/data.csv"),
@@ -106,7 +115,7 @@ impl Case {
         Ok(rows)
     }
 
-    pub fn predict(self, p: &[f64], datum: &Datum) -> f64 {
+    pub(crate) fn predict(self, p: &[f64], datum: &Datum) -> f64 {
         match self {
             Self::Blazar => blazar(p, datum.x),
             Self::Transit => {
@@ -128,7 +137,7 @@ impl Case {
 /// exponential cutoff (not the flux at 1 `GeV`, which also carries the
 /// cutoff factor), the `index`, the log-parabola curvature and the inverse
 /// cutoff energy.
-pub fn blazar(p: &[f64], energy_gev: f64) -> f64 {
+pub(crate) fn blazar(p: &[f64], energy_gev: f64) -> f64 {
     let log_energy = log(energy_gev);
     p[0] * exp(-p[1] * log_energy - p[2] * log_energy * log_energy - p[3] * energy_gev)
 }
@@ -139,7 +148,9 @@ const TRANSIT_E: f64 = 0.0091;
 const TRANSIT_W: f64 = 269.0 * std::f64::consts::PI / 180.0;
 const TRANSIT_PERIOD_DAYS: f64 = 0.941_452_6;
 const EXPOSURE_SAMPLES: usize = 3;
-const OCCULT_TABLE: u32 = 512;
+/// The number of each exposure sample.
+const EXPOSURE_STEPS: [f64; EXPOSURE_SAMPLES] = [0.0, 1.0, 2.0];
+const OCCULT_TABLE: u16 = 512;
 const PHASE_NORM: f64 = 1.0 + 1e-6 * (341.0 - 174.4);
 const DISC_NORM: f64 = 1.0 - TRANSIT_U1 / 3.0 - TRANSIT_U2 / 6.0;
 
@@ -289,11 +300,9 @@ fn transit_cadence(phase: f64) -> TransitCadence {
     let exposure = 120.0 / 86400.0 / TRANSIT_PERIOD_DAYS;
     let mut radius_over_a = [0.0; EXPOSURE_SAMPLES];
     let mut projection = [0.0; EXPOSURE_SAMPLES];
-    let last = u32::try_from(EXPOSURE_SAMPLES - 1).expect("the exposure sample count fits in u32");
-    for step in 0..EXPOSURE_SAMPLES {
-        let step_u32 = u32::try_from(step).expect("the exposure sample index fits in u32");
-        let sample_phase =
-            phase - 0.5 * exposure + exposure * f64::from(step_u32) / f64::from(last);
+    let last = EXPOSURE_STEPS[EXPOSURE_SAMPLES - 1];
+    for (step, sample) in EXPOSURE_STEPS.into_iter().enumerate() {
+        let sample_phase = phase - 0.5 * exposure + exposure * sample / last;
         let (radius, sine) = orbit_factors(sample_phase);
         radius_over_a[step] = radius;
         projection[step] = sine;
@@ -319,7 +328,7 @@ fn separation(a_over_r: f64, cos_inc: f64, radius_over_a: f64, projection: f64) 
 }
 
 struct OccultCache {
-    tables: std::collections::HashMap<u64, Vec<f64>>,
+    tables: std::collections::HashMap<u64, Rc<[f64]>>,
     oldest: std::collections::VecDeque<u64>,
 }
 
@@ -336,38 +345,32 @@ thread_local! {
     });
 }
 
-/// Fill or reuse the occultation table for this radius ratio.
-fn ensure_occultation_table(radius_ratio: f64) {
+/// The occultation table for this radius ratio, from the cache if it is there.
+fn occultation_table(radius_ratio: f64) -> Rc<[f64]> {
     let key = radius_ratio.to_bits();
-    let table_len =
-        usize::try_from(OCCULT_TABLE).expect("the occultation table length fits in usize");
     OCCULT_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if cache.tables.contains_key(&key) {
-            return;
+        if let Some(table) = cache.tables.get(&key) {
+            return Rc::clone(table);
         }
         let z_max = 1.0 + radius_ratio;
         let last = f64::from(OCCULT_TABLE - 1);
-        let mut table = vec![0.0; table_len];
-        for (index, slot) in table.iter_mut().enumerate() {
-            let step = u32::try_from(index).expect("the occultation table index fits in u32");
-            let z = z_max * f64::from(step) / last;
-            *slot = blocked_light(z, radius_ratio);
-        }
+        let table: Rc<[f64]> = (0..OCCULT_TABLE)
+            .map(|step| blocked_light(z_max * f64::from(step) / last, radius_ratio))
+            .collect();
         if cache.tables.len() == OCCULT_CACHE_CAPACITY {
-            let oldest = cache
-                .oldest
-                .pop_front()
-                .expect("a full cache has an oldest key");
-            cache.tables.remove(&oldest);
+            if let Some(oldest) = cache.oldest.pop_front() {
+                cache.tables.remove(&oldest);
+            }
         }
         cache.oldest.push_back(key);
-        cache.tables.insert(key, table);
-    });
+        cache.tables.insert(key, Rc::clone(&table));
+        table
+    })
 }
 
 /// Return the table slot at or below `scaled`.
-fn occult_slot(scaled: f64) -> u32 {
+fn occult_slot(scaled: f64) -> u16 {
     let last = OCCULT_TABLE - 1;
     if !scaled.is_finite() || scaled <= 0.0 {
         return 0;
@@ -381,7 +384,7 @@ fn occult_slot(scaled: f64) -> u32 {
         reason = "the occultation table index is in 0..512"
     )]
     {
-        scaled.floor() as u32
+        scaled.floor() as u16
     }
 }
 
@@ -395,13 +398,13 @@ fn lookup_blocked(table: &[f64], radius_ratio: f64, separation: f64) -> f64 {
     let scaled = (separation / z_max) * f64::from(last);
     let index = occult_slot(scaled);
     if index >= last {
-        return table[usize::try_from(last).expect("the last table slot fits in usize")];
+        return table[usize::from(last)];
     }
     let frac = scaled - f64::from(index);
-    let i1 = usize::try_from(index).expect("the table slot fits in usize");
+    let i1 = usize::from(index);
     let i0 = i1.saturating_sub(1);
-    let i2 = usize::try_from((index + 1).min(last)).expect("the table slot fits in usize");
-    let i3 = usize::try_from((index + 2).min(last)).expect("the table slot fits in usize");
+    let i2 = usize::from((index + 1).min(last));
+    let i3 = usize::from((index + 2).min(last));
     let p0 = table[i0];
     let p1 = table[i1];
     let p2 = table[i2];
@@ -428,56 +431,47 @@ fn phase_curve_terms(phase: f64) -> (f64, f64) {
 
 /// Average the exposure-smeared transit over the cadences in one bin.
 fn transit_bin(p: &[f64], cadences: &[TransitCadence]) -> f64 {
-    ensure_occultation_table(p[0]);
+    let table = occultation_table(p[0]);
     let cos_inc = cosine_inclination(p[2], p[1]);
-    OCCULT_CACHE.with(|cache| {
-        let cache = cache.borrow();
-        let table = cache
-            .tables
-            .get(&p[0].to_bits())
-            .expect("occultation table was just ensured")
-            .as_slice();
-        let mut sum = 0.0;
-        for cadence in cadences {
-            let mut occulted = 0.0;
-            let mut covered = false;
-            let mut z_sample = [0.0; EXPOSURE_SAMPLES];
-            for step in 0..EXPOSURE_SAMPLES {
-                let z = separation(
-                    p[2],
-                    cos_inc,
-                    cadence.radius_over_a[step],
-                    cadence.projection[step],
-                );
-                z_sample[step] = z;
-                if z < 1.0 + p[0] {
-                    covered = true;
-                }
+    let mut sum = 0.0;
+    let mut count = 0.0;
+    for cadence in cadences {
+        let mut occulted = 0.0;
+        let mut covered = false;
+        let mut z_sample = [0.0; EXPOSURE_SAMPLES];
+        for step in 0..EXPOSURE_SAMPLES {
+            let z = separation(
+                p[2],
+                cos_inc,
+                cadence.radius_over_a[step],
+                cadence.projection[step],
+            );
+            z_sample[step] = z;
+            if z < 1.0 + p[0] {
+                covered = true;
             }
-            if covered {
-                for z in z_sample {
-                    occulted += lookup_blocked(table, p[0], z);
-                }
-                occulted /= f64::from(
-                    u32::try_from(EXPOSURE_SAMPLES).expect("the exposure sample count fits in u32"),
-                );
-            }
-            sum += ((1.0 - occulted) * cadence.star + cadence.planet) / PHASE_NORM - 1.0;
         }
-        let n = u32::try_from(cadences.len()).expect("a phase bin holds fewer than 2^32 cadences");
-        sum / f64::from(n) + p[3]
-    })
+        if covered {
+            for z in z_sample {
+                occulted += lookup_blocked(&table, p[0], z);
+            }
+            occulted /= EXPOSURE_STEPS[EXPOSURE_SAMPLES - 1] + 1.0;
+        }
+        sum += ((1.0 - occulted) * cadence.star + cadence.planet) / PHASE_NORM - 1.0;
+        count += 1.0;
+    }
+    sum / count + p[3]
 }
 
 /// Phase-folded quadratic limb-darkened transit: radius ratio, impact
 /// parameter, scaled semimajor axis, and additive baseline.
-pub fn transit(p: &[f64], phase: f64) -> f64 {
+pub(crate) fn transit(p: &[f64], phase: f64) -> f64 {
     transit_bin(p, &[transit_cadence(phase)])
 }
 
 /// DDO154 baryonic disk plus Burkert halo. Halo density is in 1e7 solar masses per cubic kpc
 /// and scale radius is in kpc (Burkert 1995).
-pub fn rotation(p: &[f64], datum: &Datum) -> f64 {
+pub(crate) fn rotation(p: &[f64], datum: &Datum) -> f64 {
     const G: f64 = 4.30091e-6; // kpc (km/s)^2 M_sun^-1
     let radius = datum.x;
     let x = radius / p[2];
@@ -490,7 +484,7 @@ pub fn rotation(p: &[f64], datum: &Datum) -> f64 {
 }
 
 /// Flat wCDM apparent magnitude with H0 fixed at 70 km/s/Mpc.
-pub fn supernova(p: &[f64], z: f64) -> f64 {
+pub(crate) fn supernova(p: &[f64], z: f64) -> f64 {
     const C_OVER_H0: f64 = 299_792.458 / 70.0;
     let inv_e = |zz: f64| {
         let zp1 = 1.0 + zz;
@@ -509,7 +503,7 @@ pub fn supernova(p: &[f64], z: f64) -> f64 {
 /// argument of periastron (rad), mean anomaly at BJD 2450000, zero point
 /// for the reference instrument, and a zero-point offset for HIRES
 /// measurements (`datum.extra[0]` is 1 for HIRES, 0 otherwise).
-pub fn radial_velocity(p: &[f64], datum: &Datum) -> f64 {
+pub(crate) fn radial_velocity(p: &[f64], datum: &Datum) -> f64 {
     let mean = 2.0 * std::f64::consts::PI * datum.x / p[0] + p[4];
     let mut eccentric_anomaly = mean;
     for _ in 0..12 {

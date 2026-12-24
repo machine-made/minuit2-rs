@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! `VariableMetricMinimizer`: composes seed generator + builder.
 //!
 //! Orchestrates the Migrad minimization by generating the seed, then running
@@ -29,6 +30,7 @@ use crate::user_transformation::MnUserTransformation;
 /// let minimum = minuit2::migrad::minimizer::VariableMetricMinimizer::minimize(&fcn, &trafo, &strategy, 1000, 0.1);
 /// assert!((minimum.params()[0] - 1.0).abs() < 1e-3);
 /// ```
+#[derive(Debug)]
 pub struct VariableMetricMinimizer;
 
 impl VariableMetricMinimizer {
