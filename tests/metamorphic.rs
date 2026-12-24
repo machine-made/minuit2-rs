@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Tests how Migrad and Hesse results behave under equivalent objective transformations.
 use minuit2::{MnHesse, MnMigrad};
 

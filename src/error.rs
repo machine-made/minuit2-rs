@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Errors for requests that cannot be answered.
 
 use std::error::Error;

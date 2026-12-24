@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Error matrix (inverse Hessian) at the minimum.
 //!
 //! The stored matrix is an internal inverse Hessian.

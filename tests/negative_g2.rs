@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Tests the seed escape from negative curvature before gradient recomputation.
 use minuit2::fcn::FCN;
 use minuit2::migrad::seed::MigradSeedGenerator;

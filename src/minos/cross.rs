@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! `MnCross`: result of a single crossing-point search.
 //!
 //! Contains the crossing multiplier, user parameter state, number of function

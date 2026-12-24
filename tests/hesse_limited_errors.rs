@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! HESSE errors of parameters with limits, against iminuit 2.33.0.
 
 use minuit2::{MnHesse, MnMigrad};

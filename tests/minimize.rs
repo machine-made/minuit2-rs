@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Tests combined Migrad and Simplex minimization.
 use minuit2::{MnMigrad, MnMinimize, MnSimplex};
 

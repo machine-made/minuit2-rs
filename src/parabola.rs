@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Quadratic parabola utilities for line search.
 //!
 //! A simple quadratic `f(x) = a*x^2 + b*x + c` used during parabolic line

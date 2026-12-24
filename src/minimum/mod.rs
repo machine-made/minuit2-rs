@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Top-level minimization result.
 //!
 //! Contains the full iteration history, final state, user transformation, and

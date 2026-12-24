@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Tests minimizers with nonfinite objectives, difficult scales, and boundary cases.
 use minuit2::{MnMigrad, MnSimplex};
 

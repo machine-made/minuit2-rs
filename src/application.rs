@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Shared minimization logic: default maxfcn calculation.
 //!
 //! The default maximum number of function calls is `200 + 100*n + 5*n^2`,

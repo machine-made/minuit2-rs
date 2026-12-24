@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Complete parameter state: parameters + function value + EDM + nfcn + covariance.
 //!
 //! State object returned to the user after minimization, containing fitted

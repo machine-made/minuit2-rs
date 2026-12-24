@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Search for the step at which a profile rises through its target level.
 //!
 //! MINOS and the contours share this search. It follows the steps of ROOT

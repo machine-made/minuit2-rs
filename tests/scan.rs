@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Tests serial and parallel parameter scans and automatic scan ranges.
 use minuit2::{MnMigrad, MnScan};
 

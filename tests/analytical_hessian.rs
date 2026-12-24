@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Tests supplied Hessians, covariance transformations, and failure handling against stored ROOT results.
 use std::cell::Cell;
 
