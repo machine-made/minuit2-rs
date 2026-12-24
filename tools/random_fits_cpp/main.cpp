@@ -6,6 +6,7 @@
 // The word "none" stands for no limit. The models are those of tests/random_fits/run.rs, with the
 // same order of operations.
 
+#include <algorithm>
 #include <Minuit2/ContoursError.h>
 #include <Minuit2/FCNBase.h>
 #include <Minuit2/FunctionMinimum.h>
@@ -155,8 +156,21 @@ struct Model : FCNBase {
       throw std::runtime_error(name + " has no derivatives");
    }
 
-   // Lower triangle, row by row.
+   // The full matrix, as ROOT expects it.
    Numbers Hessian(const Numbers &p) const override
+   {
+      const Numbers packed = Triangle(p);
+      Numbers full;
+      for (std::size_t i = 0; i < p.size(); ++i)
+         for (std::size_t j = 0; j < p.size(); ++j) {
+            const std::size_t row = std::max(i, j), column = std::min(i, j);
+            full.push_back(packed[row * (row + 1) / 2 + column]);
+         }
+      return full;
+   }
+
+   // Lower triangle, row by row.
+   Numbers Triangle(const Numbers &p) const
    {
       if (name == "quadratic")
          return {6.0, 1.0, 4.0, 0.0, 0.5, 2.0};
@@ -170,7 +184,7 @@ struct Model : FCNBase {
 
    Numbers G2(const Numbers &p) const override
    {
-      const Numbers packed = Hessian(p);
+      const Numbers packed = Triangle(p);
       Numbers diagonal;
       for (std::size_t i = 0; i < p.size(); ++i)
          diagonal.push_back(packed[i * (i + 3) / 2]);

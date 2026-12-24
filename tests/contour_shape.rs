@@ -282,3 +282,33 @@ fn extremes_on_a_limit_do_not_round_past_it() {
         assert_eq!(outside.get(), 0, "limits {lower} and {upper}");
     }
 }
+
+/// As in ROOT, the search ends at the first gap without a point.
+#[test]
+fn a_gap_without_a_point_ends_the_search() {
+    // The objective jumps over the level between the right and the upper end.
+    let objective = |p: &[f64]| {
+        let jump = if p[0] + p[1] > 1.2 { 10.0 } else { 0.0 };
+        p[0] * p[0] + p[1] * p[1] + jump
+    };
+    let minimum = MnMigrad::new()
+        .add("x", 0.1, 0.1)
+        .add("y", 0.1, 0.1)
+        .minimize(&objective);
+    let contours = MnContours::new(&objective, &minimum);
+    let extremes = contours.contour(0, 1, 4);
+    assert_eq!(extremes.points.len(), 4);
+    let contour = contours.contour(0, 1, 8);
+    // Rounding decides whether a smooth gap gets its point before the gap with the jump.
+    let count = contour.points.len();
+    assert!((4..8).contains(&count), "{count} points");
+    // Both contours start from the same MINOS ends. The margin is far above rounding.
+    for end in &extremes.points {
+        let found = contour
+            .points
+            .iter()
+            .any(|p| (p.0 - end.0).abs() < 1e-9 && (p.1 - end.1).abs() < 1e-9);
+        assert!(found, "end {end:?} is missing");
+    }
+    assert!(contour.nfcn() > extremes.nfcn(), "it has to search");
+}
