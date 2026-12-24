@@ -127,7 +127,7 @@ jobs:
             since=$(jq -rn --arg since "$since" --argjson w "$window" \
               '[($since | fromdateiso8601), $w.created, ($w.rebased // 0)] | max | todate') || return 1
             n=$(gh api --paginate "repos/$REPO/issues/$PR/comments?since=$since&per_page=100" \
-                  --jq "[.[] | select(.user.login == \"cubic-dev-ai[bot]\" and .created_at >= \"$since\" and (.body | test(\"monthly review limit\")))] | length" \
+                  --jq "[.[] | select(.user.login == \"cubic-dev-ai[bot]\" and .created_at > \"$since\" and (.body | test(\"monthly review limit\")))] | length" \
                   | awk '{ s += $1 } END { print s + 0 }') || return 1
             [ "$n" != 0 ]
           }
@@ -139,6 +139,10 @@ jobs:
             [ "$(jq -r '.status' <<<"$cr")" = completed ] && [ "$(jq -r '.status' <<<"$cu")" = completed ] && break
             if [ "$i" -lt 36 ]; then sleep 30; fi
           done
+          # Read once more: a base change after the last poll makes these reviews too old.
+          if ! final=$(review_window) || [ "$final" != "$window" ]; then
+            echo "::error::The base branch changed, or GitHub did not answer. Run this job again."; exit 1
+          fi
           echo "CodeRabbit: $cr"; echo "cubic: $cu"
           cr_title=$(jq -r 'if .status=="completed" then .title else "missing" end' <<<"$cr")
           cr_concl=$(jq -r '.conclusion // "none"' <<<"$cr")
