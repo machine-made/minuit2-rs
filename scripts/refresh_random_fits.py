@@ -81,6 +81,12 @@ def our_results() -> list[dict]:
         return json.loads(path.read_text())
 
 
+def pick(result: dict, name: str) -> object:
+    """Return a part of a result, or one field of it for a name such as `fit.forced`."""
+    part, _, field = name.partition(".")
+    return result[part][field] if field else result[part]
+
+
 def write(document: dict) -> None:
     """Write one case per line, so that a change shows which fits it touches."""
     lines = (json.dumps(case, separators=(",", ":")) for case in document["cases"])
@@ -99,8 +105,9 @@ def main() -> int:
         case["root"] = result
     write(document)
     for case, result in zip(cases, our_results()):
+        case.pop("ours", None)
         if case.get("why"):
-            case["ours"] = {part: result[part] for part in case["why"]}
+            case["ours"] = {name: pick(result, name) for name in case["why"]}
     write(document)
     return subprocess.run(TEST, cwd=REPO_ROOT, check=False).returncode
 

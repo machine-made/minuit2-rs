@@ -350,3 +350,121 @@ fn assert_points(points: &[(f64, f64)], expected: &[(f64, f64)]) {
         );
     }
 }
+
+#[test]
+fn contour_points_are_profiled_over_other_parameters() {
+    // The third parameter follows the first at the optimum, so the
+    // profiled level at (x, y) is 5 + x^2 + y^2. Points computed with the
+    // third parameter held at its minimum value instead would satisfy
+    // 2*x^2 + y^2 = 1. That old level deviates from x^2 + y^2 = 1 by at
+    // most 0.5 (at the cardinal points on the x axis). The
+    // measured worst deviation is 6.7e-16, because each crossing on a
+    // quadratic is exact up to rounding. The tolerance 1e-6 leaves room for
+    // the rounding of other machines and is far below 0.5.
+    let f = |p: &[f64]| 5.0 + p[0] * p[0] + p[1] * p[1] + (p[2] - p[0]).powi(2);
+    let result = MnMigrad::new()
+        .add("x", 2.0, 0.1)
+        .add("y", -1.0, 0.1)
+        .add("z", 0.5, 0.1)
+        .minimize(&f);
+    assert!(result.is_valid());
+    let hesse_result = MnHesse::new().calculate(&f, &result);
+    let points = MnContours::new(&f, &hesse_result).points(0, 1, 8);
+    assert_eq!(points.len(), 8);
+    for (x, y) in &points {
+        let profile_delta = x * x + y * y;
+        assert!(
+            matches!(
+                (profile_delta - 1.0).abs().partial_cmp(&1e-6),
+                Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+            ),
+            "point ({x}, {y}) has profiled delta {profile_delta}, expected about 1"
+        );
+    }
+}
+
+#[test]
+fn contour_points_at_level_when_minimum_value_is_not_zero() {
+    // Regression: the ray scaling used sqrt((fmin + up) / delta) instead of
+    // sqrt(up / delta). With a minimum value of 10 that placed every added
+    // point far outside the level. Tests with fmin near zero cannot see it.
+    // The measured worst deviation is 1.8e-15, one rounding step at a value
+    // near 11, because each crossing on a quadratic is exact up to rounding.
+    // The tolerance of 1e-6 of the level leaves room for the rounding of
+    // other machines.
+    let offset_quadratic = |p: &[f64]| 10.0 + 2.0 * p[0] * p[0] + 8.0 * p[1] * p[1];
+
+    let result = MnMigrad::new()
+        .add("x", 5.0, 1.0)
+        .add("y", -3.0, 1.0)
+        .minimize(&offset_quadratic);
+    assert!(result.is_valid());
+    let hesse_result = MnHesse::new().calculate(&offset_quadratic, &result);
+    let points = MnContours::new(&offset_quadratic, &hesse_result).points(0, 1, 8);
+    assert_eq!(points.len(), 8);
+    let target = hesse_result.fval() + hesse_result.up();
+    for (x, y) in &points {
+        let f = offset_quadratic(&[*x, *y]);
+        assert!(
+            matches!(
+                (f - target).abs().partial_cmp(&(1e-6 * hesse_result.up())),
+                Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+            ),
+            "point ({x}, {y}) has f={f}, expected {target}"
+        );
+    }
+}
+
+#[test]
+fn contour_points_on_quartic_profile_level() {
+    // The profile is delta(u) = u + 10 u^2 in u = x^2 + y^2 (up = 1).
+    // Regression: an earlier square-root step along each ray oscillated on
+    // this quartic rise, and its worst deviation from the level was 0.63.
+    // The crossing search now stops within its own tolerance, and the
+    // measured worst deviation is 1.5e-4. This check allows 0.01, above that
+    // and far below 0.63.
+    let quartic = |p: &[f64]| {
+        let u = p[0] * p[0] + p[1] * p[1];
+        u + 10.0 * u * u
+    };
+    let result = MnMigrad::new()
+        .add("x", 0.3, 0.1)
+        .add("y", -0.2, 0.1)
+        .minimize(&quartic);
+    assert!(result.is_valid());
+    let hesse_result = MnHesse::new().calculate(&quartic, &result);
+    let points = MnContours::new(&quartic, &hesse_result).points(0, 1, 8);
+    assert_eq!(points.len(), 8);
+    for (x, y) in &points {
+        let u = x * x + y * y;
+        let delta = u + 10.0 * u * u;
+        assert!(
+            matches!(
+                (delta - 1.0).abs().partial_cmp(&0.01),
+                Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+            ),
+            "point ({x}, {y}) has profiled delta {delta}, expected within 0.01 of 1"
+        );
+    }
+}
+
+#[test]
+fn contour_calls_within_root_budget_for_eight_points() {
+    let quadratic = |p: &[f64]| 2.0 * p[0] * p[0] + 8.0 * p[1] * p[1];
+    let result = MnMigrad::new()
+        .add("x", 5.0, 1.0)
+        .add("y", -3.0, 1.0)
+        .minimize(&quadratic);
+    assert!(result.is_valid());
+    let hesse_result = MnHesse::new().calculate(&quadratic, &result);
+    let contour = MnContours::new(&quadratic, &hesse_result).contour(0, 1, 8);
+    let budget = 100 * (8 + 5) * (2 + 1);
+    assert_eq!(contour.points.len(), 8);
+    assert!(contour.nfcn() > 0);
+    assert!(
+        contour.nfcn() <= budget,
+        "{} objective calls exceed the budget of ROOT, {}",
+        contour.nfcn(),
+        budget
+    );
+}

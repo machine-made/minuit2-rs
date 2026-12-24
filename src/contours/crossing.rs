@@ -409,6 +409,19 @@ mod tests {
     }
 
     #[test]
+    fn no_refit_starts_without_calls() {
+        let circle = |p: &[f64]| p[0].powi(2) + p[1].powi(2);
+        let minimum = MnMigrad::new()
+            .add("x", 0.0, 0.1)
+            .add("y", 0.0, 0.1)
+            .minimize(&circle);
+        let mut finder = CrossingFinder::new(&circle, &minimum, (0, 1), &MnStrategy::new(1), 0);
+        let found = finder.crossing((0.0, 0.0), (1.0, 1.0));
+        assert_eq!(found, Err(CrossingError::CallLimit));
+        assert_eq!(finder.calls(), 0);
+    }
+
+    #[test]
     fn line_stops_at_the_limits_of_both_parameters() {
         let x = MinuitParameter::with_limits(0, "x", 0.5, 0.1, 0.0, 1.0);
         let y = MinuitParameter::with_limits(1, "y", 0.5, 0.1, 0.0, 4.0);

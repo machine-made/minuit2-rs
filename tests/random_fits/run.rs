@@ -3,6 +3,7 @@
 //! with ROOT, and has the same models with the same order of operations.
 
 use std::cell::Cell;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use minuit2::minimum::error::ErrorMatrixStatus;
 use minuit2::{
@@ -18,12 +19,31 @@ struct Model<'a> {
     /// 0: none, 1: gradient, 2: and second derivatives, 3: gradient and Hessian.
     derivatives: u64,
     up: f64,
+    /// Seed of the noise, if the values have noise.
+    noise: Option<u64>,
     calls: Cell<usize>,
 }
+
+/// Largest noise, relative to the value: two units in the last place of 1.
+const NOISE: f64 = 2.0 * f64::EPSILON;
 
 impl Model<'_> {
     fn take_calls(&self) -> usize {
         self.calls.replace(0)
+    }
+
+    /// Add noise that depends only on the point, as rounding does.
+    fn with_noise(&self, value: f64, p: &[f64]) -> f64 {
+        let Some(seed) = self.noise else {
+            return value;
+        };
+        let mut hasher = DefaultHasher::new();
+        seed.hash(&mut hasher);
+        for x in p {
+            x.to_bits().hash(&mut hasher);
+        }
+        let share = f64::from(u32::try_from(hasher.finish() >> 32).unwrap()) / f64::from(u32::MAX);
+        value + value * NOISE * (2.0 * share - 1.0)
     }
 
     /// Lower triangle of the Hessian, row by row.
@@ -54,7 +74,7 @@ impl FCN for Model<'_> {
     fn value(&self, p: &[f64]) -> f64 {
         self.calls.set(self.calls.get() + 1);
         let c = &self.c;
-        match self.name {
+        let value = match self.name {
             "quadratic" => {
                 let (x, y, z) = (p[0] - 1.0, p[1] + 2.0, p[2] - 0.5);
                 3.0 * x * x + 2.0 * y * y + z * z + x * y + 0.5 * y * z
@@ -136,7 +156,8 @@ impl FCN for Model<'_> {
                 a * a + 2.0 * b * b + a * b
             }
             name => panic!("unknown model {name}"),
-        }
+        };
+        self.with_noise(value, p)
     }
 
     fn has_gradient(&self) -> bool {
@@ -288,8 +309,8 @@ pub(super) fn list(value: &Value) -> Vec<usize> {
     indices.map(index).collect()
 }
 
-/// Run one case and describe every result.
-pub(super) fn run(case: &Value) -> Value {
+/// Run one case and describe every result. `noise` is the seed of the noise, if there is any.
+pub(super) fn run(case: &Value, noise: Option<u64>) -> Value {
     let strategy = index(&case["strategy"]);
     let constants = case["constants"].as_array().into_iter().flatten();
     let model = Model {
@@ -297,6 +318,7 @@ pub(super) fn run(case: &Value) -> Value {
         c: constants.map(|c| c.as_f64().unwrap()).collect(),
         derivatives: case["derivatives"].as_u64().unwrap_or(0),
         up: case["up"].as_f64().unwrap(),
+        noise,
         calls: Cell::new(0),
     };
     let minimum = match case["method"].as_str().unwrap() {

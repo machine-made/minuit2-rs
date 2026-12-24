@@ -210,14 +210,14 @@ jobs:
           fail_ci_if_error: false
 
   mutants:
-    name: Mutation testing (cargo-mutants, shard ${{ matrix.shard }}/8)
+    name: Mutation testing (cargo-mutants, shard ${{ matrix.shard }}/16)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         # cargo-mutants numbers shards from 0, so n shards are 0/(n-1).
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
@@ -231,9 +231,9 @@ jobs:
       - name: Install cargo-mutants
         run: cargo install cargo-mutants --locked
 
-      # The library has more than four thousand mutants, so the job is sharded
-      # into eight parallel runs. A shard takes tens of minutes; the wall clock
-      # is bounded by the slowest shard.
+      # The library has about 3,600 mutants, so the job is sharded into sixteen
+      # parallel runs. With eight, some shards reached the limit of 60 minutes.
+      # Round-robin spreads the slow mutants over all shards.
       #
       # A missed mutant and a timed-out mutant are findings, not a broken
       # build. The repository is not at a 100 % mutation score yet, and the
@@ -242,10 +242,10 @@ jobs:
       # mutants, 3 one or more tests timed out (a mutant that loops forever is
       # still a finding). Exit 4 means the unmutated baseline is already
       # failing, which is a real failure, as are 1, 5, 6 and 70.
-      - name: Run cargo-mutants (shard ${{ matrix.shard }}/8)
+      - name: Run cargo-mutants (shard ${{ matrix.shard }}/16)
         run: |
           set +e
-          cargo mutants --shard ${{ matrix.shard }}/8 --features parallel,trace --timeout 30 --output mutants-out
+          cargo mutants --shard ${{ matrix.shard }}/16 --sharding round-robin --features parallel,trace --timeout 30 --output mutants-out
           code=$?
           set -e
           if [ "$code" -ne 0 ] && [ "$code" -ne 2 ] && [ "$code" -ne 3 ]; then

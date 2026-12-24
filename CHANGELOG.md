@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added five native astronomy fit examples: a gamma-ray spectrum, an exoplanet transit, a rotation curve, a supernova Hubble diagram, and a radial-velocity orbit. Each fits a licensed reduced table. Each writes reference values, fresh-seed Hesse errors, MINOS errors, and contour points. An independent script compares all five fits against iminuit.
 - Added Every public type implements `Debug`
 - Changed Lints also deny fused and reordered arithmetic, and output from the library. Fit results are unchanged
 
