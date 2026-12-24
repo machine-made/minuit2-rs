@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added five native astronomy fit examples: a gamma-ray spectrum, an exoplanet transit, a rotation curve, a supernova Hubble diagram, and a radial-velocity orbit. Each fits a licensed reduced table. Each writes reference values, fresh-seed Hesse errors, MINOS errors, and contour points. An independent script compares all five fits against iminuit.
+
 ## 0.7.2
 
 - Fixed `MnHesse` and Migrad change a Hessian that is not positive definite as ROOT does. Their limit was 17 times higher than in ROOT. A fit with a correlation beyond about 0.999998 got errors that were far too small, for example 15.8 instead of 707. The fit was still valid. Fits with a smaller correlation are not affected. A covariance that ROOT accepts is no longer marked as forced

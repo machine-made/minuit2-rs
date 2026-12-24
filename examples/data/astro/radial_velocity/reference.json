@@ -1,0 +1,105 @@
+{
+  "case": "radial_velocity",
+  "chi2": 77.81225109843783,
+  "contour": [
+    [
+      4.230812294942242,
+      55.71807630344149
+    ],
+    [
+      4.2308022843488695,
+      55.99255065965383
+    ],
+    [
+      4.230745603240689,
+      56.26702501019617
+    ],
+    [
+      4.2307045070714935,
+      56.07219632758356
+    ],
+    [
+      4.2306988520541,
+      55.87736764071872
+    ],
+    [
+      4.230708711449774,
+      55.60467027853787
+    ],
+    [
+      4.230764958830799,
+      55.33197292197966
+    ],
+    [
+      4.230806554698987,
+      55.52502461051264
+    ]
+  ],
+  "contour_axes": [
+    0,
+    1
+  ],
+  "data_points": 27,
+  "edm": 2.5504922209278553e-11,
+  "nfcn_migrad_hesse": 217,
+  "nfcn_total": 1645,
+  "parameters": [
+    {
+      "hesse_fresh": 0.00006903666424662447,
+      "minos_lower": -0.00005650038822211891,
+      "minos_upper": 0.00005694249992085349,
+      "minos_valid": true,
+      "name": "period_days",
+      "value": 4.230755352442322
+    },
+    {
+      "hesse_fresh": 0.4759910257185318,
+      "minos_lower": -0.46743863669864494,
+      "minos_upper": 0.4676134515178661,
+      "minos_valid": true,
+      "name": "amplitude_m_s",
+      "value": 55.79941155867831
+    },
+    {
+      "hesse_fresh": null,
+      "minos_lower": null,
+      "minos_upper": null,
+      "minos_valid": false,
+      "name": "eccentricity",
+      "value": 0.0
+    },
+    {
+      "hesse_fresh": null,
+      "minos_lower": null,
+      "minos_upper": null,
+      "minos_valid": false,
+      "name": "omega_rad",
+      "value": 0.0
+    },
+    {
+      "hesse_fresh": 0.23064033882109197,
+      "minos_lower": -0.1886927917740993,
+      "minos_upper": 0.19010770159449109,
+      "minos_valid": true,
+      "name": "mean_anomaly_rad",
+      "value": 4.93396816894529
+    },
+    {
+      "hesse_fresh": 0.8746223468347233,
+      "minos_lower": -0.8740528180174072,
+      "minos_upper": 0.8740668288443071,
+      "minos_valid": true,
+      "name": "zero_point_m_s",
+      "value": 1.0039420520029108
+    },
+    {
+      "hesse_fresh": 0.950142512631523,
+      "minos_lower": -0.9499031144082466,
+      "minos_upper": 0.9499202331295146,
+      "minos_valid": true,
+      "name": "hires_offset_m_s",
+      "value": -7.876482050068335
+    }
+  ],
+  "valid": true
+}
