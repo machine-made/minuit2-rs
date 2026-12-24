@@ -84,10 +84,10 @@ pixel.
 | Artifact | Measured | Budget |
 | --- | ---: | ---: |
 | wasm | 199,503 B | 250,000 B |
-| JS | 130,817 B | 150,000 B |
+| JS | 130,829 B | 150,000 B |
 | CSS | 6,777 B | 150,000 B |
-| JS + CSS + worker | 139,779 B | 150,000 B |
-| First load (html+js+css+wasm+worker) | 339,763 B | 600,000 B |
+| JS + CSS + worker | 139,791 B | 150,000 B |
+| First load (html+js+css+wasm+worker) | 339,775 B | 600,000 B |
 | Largest dataset (transit samples) | 50,302 B | 200,000 B |
 
 ## Browser == native
@@ -100,16 +100,15 @@ HESSE error difference is `8.57e-6` (supernova). The number of evaluations
 differs a little in three cases (browser/native): transit `1576/1586`,
 rotation `1269/1271` and supernova `1547/1551`.
 
-## Deviations from the plan file
+## Design notes
 
 - Motion uses `motion/mini` (`animate()`) for DOM entrance transitions
   alongside an eased `requestAnimationFrame` loop for the numeric trace
   cursor. With Tailwind v4 and Radix, `motion/react` `LazyMotion` +
   `domAnimation` produces `178,731 B` gz of JS + CSS, above the
-  `150,000 B` budget. `motion/mini` produces `135,591 B` gz of JS + CSS.
-- Screenshots (1440 px desktop and 390 px phone for all five cases) and
-  `scripts/a11y.ts` replace screen recordings and Lighthouse as the local
-  verification artifacts; `vercel` is not run here.
+  `150,000 B` budget. `motion/mini` stays below it.
+- `scripts/shots.ts` takes screenshots of all five cases at 1440 px and
+  390 px, and `scripts/a11y.ts` checks accessibility and the first load. Both
+  run locally in headless Chromium.
 - Geist Mono is not self-hosted; the page uses the system monospace
-  stack so zero external or extra font assets are loaded under strict
-  same-origin CSP.
+  stack, so no extra font is loaded under the strict same-origin CSP.

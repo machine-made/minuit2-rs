@@ -278,7 +278,10 @@ try {
     const origin = `http://127.0.0.1:${port}`;
     const workerSessions = new Set<string>();
     const endedSessions = new Set<string>();
-    const workerNet = { requests: 0, foreign: [] as string[], csp: 0 };
+    const attaching = new Set<Promise<void>>();
+    // `requests` counts the workers of one case. The other two also count the page
+    // itself, and they stay for all steps.
+    const net = { requests: 0, foreign: [] as string[], csp: 0 };
     page.onEvent((method, params, sessionId) => {
       if (method === "Target.detachedFromTarget") {
         if (typeof params.sessionId === "string") {
@@ -300,7 +303,7 @@ try {
             ? info.type
             : "";
         if (type === "worker") workerSessions.add(child);
-        void page
+        const attached = page
           .send("Network.enable", {}, child)
           .then(() =>
             page.send(
@@ -313,7 +316,8 @@ try {
             () => page.send("Runtime.runIfWaitingForDebugger", {}, child),
             (error: unknown) => {
               if (!endedSessions.has(child)) {
-                console.error(`CDP attach ${type}: ${String(error)}`);
+                failures += 1;
+                console.error(`FAIL CDP attach ${type}: ${String(error)}`);
               }
               return page.send("Runtime.runIfWaitingForDebugger", {}, child);
             },
@@ -324,10 +328,15 @@ try {
             if (endedSessions.has(child)) return;
             failures += 1;
             console.error(`FAIL CDP resume ${type}: ${String(error)}`);
+          })
+          .then(() => {
+            attaching.delete(attached);
           });
+        attaching.add(attached);
         return;
       }
-      if (!sessionId || !workerSessions.has(sessionId)) return;
+      const fromWorker =
+        sessionId !== undefined && workerSessions.has(sessionId);
       if (method === "Network.requestWillBeSent") {
         const request = params.request;
         if (
@@ -337,9 +346,9 @@ try {
           "url" in request &&
           typeof request.url === "string"
         ) {
-          workerNet.requests += 1;
+          if (fromWorker) net.requests += 1;
           if (!isAllowedRequest(request.url, origin)) {
-            workerNet.foreign.push(request.url);
+            net.foreign.push(request.url);
           }
         }
       }
@@ -347,13 +356,22 @@ try {
         method === "Network.loadingFailed" &&
         params.blockedReason === "csp"
       ) {
-        workerNet.csp += 1;
+        net.csp += 1;
+      }
+      // The network events leave out a `fetch` of the page that the policy blocks.
+      if (method === "Audits.issueAdded") {
+        const issue = JSON.stringify(params);
+        if (issue.includes('"kURLViolation"')) {
+          net.csp += 1;
+          net.foreign.push(issue);
+        }
       }
     });
     await page.send("Page.addScriptToEvaluateOnNewDocument", {
       source: monitorScript,
     });
     await page.send("Network.enable");
+    await page.send("Audits.enable");
     await page.send("Network.setCacheDisabled", { cacheDisabled: true });
     await page.send("Target.setAutoAttach", {
       autoAttach: true,
@@ -373,9 +391,7 @@ try {
       });
 
       for (const caseId of caseIds) {
-        workerNet.requests = 0;
-        workerNet.foreign = [];
-        workerNet.csp = 0;
+        net.requests = 0;
         const url = `http://127.0.0.1:${port}/?case=${caseId}&anim=0`;
         await page.send("Page.navigate", { url });
 
@@ -460,15 +476,11 @@ try {
           failures += 1;
           console.error(`FAIL ${caseId} (${vp.label}): runtime/CSP:`, errInfo);
         }
-        if (
-          workerNet.requests === 0 ||
-          workerNet.foreign.length > 0 ||
-          workerNet.csp > 0
-        ) {
+        if (net.requests === 0 || net.foreign.length > 0 || net.csp > 0) {
           failures += 1;
           console.error(
-            `FAIL ${caseId} (${vp.label}): worker network requests=${workerNet.requests} csp=${workerNet.csp}`,
-            workerNet.foreign,
+            `FAIL ${caseId} (${vp.label}): worker network requests=${net.requests} csp=${net.csp}`,
+            net.foreign,
           );
         }
         if (
@@ -480,12 +492,12 @@ try {
           errInfo.resourceCount > 0 &&
           errInfo.originOnly &&
           errInfo.longTasks.length === 0 &&
-          workerNet.requests > 0 &&
-          workerNet.foreign.length === 0 &&
-          workerNet.csp === 0
+          net.requests > 0 &&
+          net.foreign.length === 0 &&
+          net.csp === 0
         ) {
           console.log(
-            `PASS ${caseId.padEnd(16)} ${vp.label.padEnd(8)} overflow=0 contrast=AA-ok document-csp=0 worker-csp=0 document-same-origin=true worker-same-origin=true worker-requests=${workerNet.requests} worker=${errInfo.workerMs}ms longTasks(>50ms)=0`,
+            `PASS ${caseId.padEnd(16)} ${vp.label.padEnd(8)} overflow=0 contrast=AA-ok document-csp=0 worker-csp=0 document-same-origin=true worker-same-origin=true worker-requests=${net.requests} worker=${errInfo.workerMs}ms longTasks(>50ms)=0`,
           );
         }
       }
@@ -930,12 +942,92 @@ try {
     await page.evaluate(
       "Array.from(document.querySelectorAll('button')).find(item => item.textContent === 'Reset defaults')?.click()",
     );
-    await waitFitReady(page, "reset of a poor fit", `!(${poorNote})`);
+    // The old plots stay until the new fit is there, so the note goes away
+    // before the workers of the new plots start. Wait for the plots too.
+    await waitFitReady(
+      page,
+      "reset of a poor fit",
+      `!(${poorNote}) && ${caseReadySource("radial_velocity")}`,
+    );
     if (noteAtStart === true) {
       failures += 1;
       console.error("FAIL the default fit has the note of a poor fit");
     } else {
       console.log("PASS note of a poor fit appears and goes away");
+    }
+
+    // The page starts a new worker if its worker can't load, and if it crashes
+    // during a fit while another fit waits.
+    await page.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        const RealWorker = Worker;
+        let loads = 0;
+        window.Worker = function(url, options) {
+          loads += 1;
+          return new RealWorker(loads === 1 ? "/missing-worker.js" : url, options);
+        };
+        const send = RealWorker.prototype.postMessage;
+        RealWorker.prototype.postMessage = function(message, ...args) {
+          if (message?.type === "fit" && window.__crash === true) {
+            window.__crash = false;
+            setTimeout(() => this.dispatchEvent(new ErrorEvent("error", { message: "crash of the check" })), 500);
+          } else {
+            send.call(this, message, ...args);
+          }
+        };
+      })()`,
+    });
+    await page.send("Page.navigate", {
+      url: `http://127.0.0.1:${port}/?case=transit&anim=0&no-worker=1`,
+    });
+    await waitFitReady(
+      page,
+      "alert without a worker",
+      `new URLSearchParams(location.search).has("no-worker") && ${resetButton} !== null`,
+    );
+    await page.evaluate(`${resetButton}?.click()`);
+    const loadedAgain = await waitFitReady(
+      page,
+      "new worker after a failed load",
+      caseReadySource("transit"),
+    );
+    const switchOf = (index: number) =>
+      `document.querySelectorAll('[role="switch"]')[${index}]`;
+    await page.evaluate(`window.__crash = true; ${switchOf(0)}?.click()`);
+    await Bun.sleep(100);
+    await page.evaluate(`${switchOf(1)}?.click()`);
+    const crashed = await waitFitReady(
+      page,
+      "new worker after a crash",
+      `window.__crash === false && ${switchOf(1)}?.getAttribute("aria-checked") === "true" && ${fitReadyExpr}`,
+    );
+    const alertLeft = await page.evaluate(`${resetButton} !== null`);
+    if (!loadedAgain || !crashed || alertLeft !== false) {
+      failures += 1;
+      console.error("FAIL the page starts a new worker", {
+        loadedAgain,
+        crashed,
+        alertLeft,
+      });
+    } else {
+      console.log("PASS the page starts a new worker after a failure");
+    }
+
+    // The page starts the worker of the fine contour a moment after the plots
+    // are there. Leave the page, so that no new worker can start, and let the
+    // script finish with the last one before the connection closes.
+    await page.send("Page.navigate", { url: "about:blank" });
+    await waitFitReady(
+      page,
+      "leave the page",
+      "location.href === 'about:blank'",
+    );
+    await Promise.all(attaching);
+    if (net.foreign.length > 0 || net.csp > 0) {
+      failures += 1;
+      console.error(`FAIL requests of all steps: csp=${net.csp}`, net.foreign);
+    } else {
+      console.log("PASS no request to another host in any step");
     }
   } finally {
     await page.close();

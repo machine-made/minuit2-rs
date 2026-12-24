@@ -138,34 +138,46 @@ export function App() {
     return worker;
   }, [stopWorker]);
 
-  useEffect(() => {
+  /** Start the worker for the fits. After a crash the next request starts a new one. */
+  const startMainWorker = useCallback(() => {
     const worker = startWorker();
     workerRef.current = worker;
-    worker.addEventListener("error", (event) => {
-      workerRef.current = null;
-      setStatus("error");
-      setErrorText(event.message || "worker error");
-    });
-    return () => stopWorker(worker, "worker stopped");
+    worker.onerror = (event) => {
+      const reason = event.message || "worker error";
+      // First forget the worker: a waiting fit goes on as soon as the requests are rejected.
+      if (workerRef.current === worker) workerRef.current = null;
+      // A fit that was running shows the error itself.
+      if (!fitPendingRef.current) {
+        setStatus("error");
+        setErrorText(reason);
+      }
+      stopWorker(worker, reason);
+    };
+    return worker;
   }, [startWorker, stopWorker]);
+
+  useEffect(() => {
+    startMainWorker();
+    return () => {
+      const worker = workerRef.current;
+      workerRef.current = null;
+      stopWorker(worker, "worker stopped");
+    };
+  }, [startMainWorker, stopWorker]);
 
   const callWorker = useCallback(
     (
       payload: Record<string, unknown>,
-      worker: Worker | null = workerRef.current,
+      worker: Worker = workerRef.current ?? startMainWorker(),
     ) => {
       return new Promise<WorkerReply>((resolve, reject) => {
-        if (worker === null) {
-          reject(new Error("worker not ready"));
-          return;
-        }
         const id = nextIdRef.current;
         nextIdRef.current += 1;
         pendingRef.current.set(id, { worker, resolve, reject });
         worker.postMessage({ id, ...payload });
       });
     },
-    [],
+    [startMainWorker],
   );
 
   const runFit = useCallback(
