@@ -469,7 +469,8 @@ export function App() {
     let cancelled = false;
     const hasCoarseContour =
       axisX === result.contour_axes[0] && axisY === result.contour_axes[1];
-    setContourOverride(null);
+    // The shown contour stays until this one is there. The chart ignores a
+    // contour of other axes, and each new fit clears it.
     setContourLoading(!hasCoarseContour);
     // A later task, so that the first picture and a dragged slider stay quick.
     const timer = window.setTimeout(() => {

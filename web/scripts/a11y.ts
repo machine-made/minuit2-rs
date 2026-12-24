@@ -979,14 +979,21 @@ try {
     // A fine contour without points leaves the coarse one on the page.
     await page.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `(() => {
-        if (!new URLSearchParams(location.search).has("empty-contour")) return;
+        if (!new URLSearchParams(location.search).has("change-replies")) return;
         const handler = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage");
+        window.__emptyContour = true;
         window.__emptyContours = 0;
+        window.__failReplies = false;
+        window.__failedContours = 0;
         Object.defineProperty(Worker.prototype, "onmessage", {
           set(listener) {
             handler.set.call(this, (event) => {
               const reply = event.data;
-              if (!reply?.contour) return listener(event);
+              if (window.__failReplies && (reply?.contour || reply?.result)) {
+                if (reply.contour) window.__failedContours += 1;
+                return listener({ data: { id: reply.id, ok: false, error: "test" } });
+              }
+              if (!reply?.contour || !window.__emptyContour) return listener(event);
               window.__emptyContours += 1;
               listener({ data: { ...reply, contour: { ...reply.contour, points: [] } } });
             });
@@ -995,7 +1002,7 @@ try {
       })()`,
     });
     await page.send("Page.navigate", {
-      url: `http://127.0.0.1:${port}/?case=blazar&anim=0&empty-contour=1`,
+      url: `http://127.0.0.1:${port}/?case=blazar&anim=0&change-replies=1`,
     });
     const emptied = await waitFitReady(
       page,
@@ -1006,6 +1013,34 @@ try {
     const contourShown = await page.evaluate(
       "document.querySelector('path.contour-line[d$=\"Z\"]') !== null",
     );
+    // A contour of other axes stays if a refit and the next contour fail.
+    const shownSource =
+      "document.querySelector('path.contour-line[d$=\"Z\"]') !== null";
+    await page.evaluate(`(() => {
+      window.__emptyContour = false;
+      const axis = document.querySelector('[aria-label="Contour Y parameter"]');
+      const other = Array.from(axis.options).find((option) => !option.selected && !option.disabled);
+      axis.value = other.value;
+      axis.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await Bun.sleep(100);
+    const otherAxes = await waitFitReady(
+      page,
+      "contour of other axes",
+      shownSource,
+    );
+    await page.evaluate(`(() => {
+      window.__failReplies = true;
+      Array.from(document.querySelectorAll("button"))
+        .find((button) => button.textContent.startsWith("Refit MIGRAD")).click();
+    })()`);
+    const refused = await waitFitReady(
+      page,
+      "failed contour",
+      "window.__failedContours > 0",
+    );
+    await Bun.sleep(300);
+    const contourKept = await page.evaluate(shownSource);
     // The selected tab names the panel of its case.
     const tabPanel = await page.evaluate(`(() => {
       const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
@@ -1013,15 +1048,26 @@ try {
       return tabs.length === 5 && panel?.querySelector("h2") !== null && tabs.every((tab) =>
         tab.getAttribute("aria-controls") === (tab.getAttribute("aria-selected") === "true" ? panel?.id : null));
     })()`);
-    if (!emptied || contourShown !== true || tabPanel !== true) {
+    if (
+      !emptied ||
+      contourShown !== true ||
+      !otherAxes ||
+      !refused ||
+      contourKept !== true ||
+      tabPanel !== true
+    ) {
       failures += 1;
       console.error("FAIL coarse contour and tab panel", {
         emptied,
         contourShown,
+        otherAxes,
+        refused,
+        contourKept,
         tabPanel,
       });
     } else {
       console.log("PASS an empty fine contour keeps the coarse one");
+      console.log("PASS a contour stays after a failed refit");
       console.log("PASS the selected tab controls the panel");
     }
 

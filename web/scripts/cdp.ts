@@ -177,6 +177,7 @@ export function bindCdpSocket(
       const reply = await send("Runtime.evaluate", {
         expression,
         returnByValue: true,
+        awaitPromise: true,
       });
       return readEvaluateResult(reply);
     },

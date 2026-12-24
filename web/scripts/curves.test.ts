@@ -308,7 +308,9 @@ function contourGap(result: FitResult): number {
       const drawn = trace(x, y, count);
       expect(drawn.length).toBeGreaterThan(count / 2);
       // 256 points is the most that the engine gives. The slow cases draw 80.
-      const fine = trace(x, y, count < 100 ? 120 : 256);
+      const fineCount = count < 100 ? 120 : 256;
+      const fine = trace(x, y, fineCount);
+      expect(fine.length).toBeGreaterThan(fineCount / 2);
       const [xs, ys] = [fine.map((p) => p[0]), fine.map((p) => p[1])];
       // The plot area of the contour chart is 324 by 252, with a margin of 6 percent.
       const perX = 324 / 1.12 / (Math.max(...xs) - Math.min(...xs));
