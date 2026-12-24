@@ -57,6 +57,12 @@ impl<'a> MnFcn<'a> {
         }
     }
 
+    /// Count calls that were made without this wrapper.
+    pub(crate) fn add_calls(&self, calls: usize) {
+        self.num_calls
+            .set(self.num_calls.get().saturating_add(calls));
+    }
+
     /// Evaluate the function given internal-space parameters.
     /// Transforms to external space, then calls the user's FCN.
     ///

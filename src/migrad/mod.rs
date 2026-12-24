@@ -6,6 +6,7 @@
 //! Uses a builder pattern to configure parameters, then call `minimize()`.
 
 pub mod builder;
+mod limits;
 pub mod minimizer;
 pub mod seed;
 

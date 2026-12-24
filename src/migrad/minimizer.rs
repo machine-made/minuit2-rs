@@ -7,6 +7,7 @@
 use nalgebra::DMatrix;
 
 use super::builder::{BuilderStatus, VariableMetricBuilder};
+use super::limits::leave_wrong_limits;
 use super::seed::MigradSeedGenerator;
 use crate::fcn::FCNGradient;
 use crate::minimum::FunctionMinimum;
@@ -73,6 +74,13 @@ impl VariableMetricMinimizer {
 
         // Run variable-metric iteration
         let (states, stop) = VariableMetricBuilder::run(fcn, &seed, strategy, maxfcn, edmval);
+        let (states, stop) = leave_wrong_limits(fcn, &seed, states, stop, edmval, false, |start| {
+            let seed = MigradSeedGenerator::generate(fcn, start, strategy);
+            let mut states = vec![seed.state().clone()];
+            let (more, stop) = VariableMetricBuilder::run(fcn, &seed, strategy, maxfcn, edmval);
+            states.extend(more);
+            (states, stop)
+        });
 
         with_status(seed, states, up, stop)
     }
@@ -106,6 +114,20 @@ impl VariableMetricMinimizer {
         // Run variable-metric iteration with analytical gradient calculator
         let (states, stop) =
             VariableMetricBuilder::run_with_gradient(&mn_fcn, fcn, &seed, strategy, maxfcn, edmval);
+        let (states, stop) =
+            leave_wrong_limits(&mn_fcn, &seed, states, stop, edmval, true, |start| {
+                let seed = MigradSeedGenerator::generate_with_gradient(fcn, start, strategy);
+                // This seed counts only its own calls.
+                mn_fcn.add_calls(seed.nfcn());
+                let mut state = seed.state().clone();
+                state.set_nfcn(mn_fcn.num_of_calls());
+                let mut states = vec![state];
+                let (more, stop) = VariableMetricBuilder::run_with_gradient(
+                    &mn_fcn, fcn, &seed, strategy, maxfcn, edmval,
+                );
+                states.extend(more);
+                (states, stop)
+            });
 
         with_status(seed, states, up, stop)
     }
