@@ -18,6 +18,43 @@ test("an eccentric orbit gets fine steps where it moves fast", () => {
   expect(Math.max(...steps)).toBeLessThan((4.23 / 32) * 1.9);
 });
 
+test("the phase curve follows an orbit near the eccentricity limit", () => {
+  const period = 4.23;
+  const e = 0.9;
+  // Radial velocity for an amplitude of 1, from Kepler's equation.
+  const velocity = (x: number, start: number, omega: number) => {
+    const M = (2 * Math.PI * x) / period + start;
+    let lo = M - 1;
+    let hi = M + 1;
+    for (let i = 0; i < 60; i += 1) {
+      const mid = (lo + hi) / 2;
+      if (mid - e * Math.sin(mid) < M) lo = mid;
+      else hi = mid;
+    }
+    const d = 1 - e * Math.cos(lo);
+    const cos = (Math.cos(lo) - e) / d;
+    const sin = (Math.sqrt(1 - e * e) * Math.sin(lo)) / d;
+    return (cos + e) * Math.cos(omega) - sin * Math.sin(omega);
+  };
+  let worst = 0;
+  for (const start of [0, 2, 4.93]) {
+    const xs = radialVelocityTimeXs([0, period], period, e, start, 180);
+    expect(xs[0]).toBe(0);
+    expect(xs.at(-1)).toBe(period);
+    for (const omega of [0, 1.5]) {
+      for (let i = 1; i < xs.length; i += 1) {
+        const [a, b] = [xs[i - 1]!, xs[i]!];
+        const line =
+          (velocity(a, start, omega) + velocity(b, start, omega)) / 2;
+        const middle = velocity((a + b) / 2, start, omega);
+        worst = Math.max(worst, Math.abs(line - middle));
+      }
+    }
+  }
+  // The peak spans almost 2, so the line is within one percent of it.
+  expect(worst).toBeLessThan(0.01);
+});
+
 test("APF curve at a 51 Peg observation follows the fitted orbit", () => {
   const p = reference.parameters.map((entry) => entry.value);
   const period = p[0]!;

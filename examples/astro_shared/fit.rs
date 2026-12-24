@@ -153,11 +153,12 @@ fn builder(case: Case, values: &[f64], fixed: &[bool], strategy: u32) -> MnMigra
 
 /// Minimize. If the EDM stays above its limit, go on from there with a wider limit.
 ///
-/// The tolerance of `builder` is below the rounding noise of chi-squared. MIGRAD
-/// then sometimes stops at the minimum with an EDM just above the limit, and no
-/// restart helps. The second run has the tolerance 1e-5, which is still 10,000
-/// times tighter than the default. A fit that is valid at once has one run. The
-/// second value is the number of calls of the first run if there are two.
+/// The tolerance of `builder` is below the rounding noise of chi-squared, so
+/// MIGRAD can stop at the minimum with an EDM just above the limit. It can also
+/// stop far from the minimum, and then the second run is a new start from there.
+/// The second run has the tolerance 1e-5, which is still 10,000 times tighter
+/// than the default. A fit that is valid at once has one run. The second value
+/// is the number of calls of the first run if there are two.
 fn minimize(
     case: Case,
     starts: &[f64],
@@ -501,6 +502,9 @@ pub fn profile_1d(
     }
     if values.len() != spec_list.len() || fixed.len() != spec_list.len() {
         return Err("parameter vector length mismatch".to_string());
+    }
+    if values.iter().any(|value| !value.is_finite()) {
+        return Err("a parameter value is not a finite number".to_string());
     }
     if n_points < 5 {
         return Err("n_points must be at least 5".to_string());
@@ -871,5 +875,10 @@ mod tests {
             panic!("fixed eccentricity was profiled");
         };
         assert!(message.contains("eccentricity is fixed"));
+        let values = [3.457, f64::NAN, 0.058, 0.143];
+        let Err(message) = profile_1d(Case::Blazar, &values, &[false; 4], 1, 2.1, 2.3, 5) else {
+            panic!("a profile around NaN was accepted");
+        };
+        assert!(message.contains("not a finite number"));
     }
 }

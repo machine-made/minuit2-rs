@@ -93,6 +93,7 @@ export function ParameterDeck({
         {result.parameters.map((param, index) => {
           const spec = result.specs[index] as Spec;
           const [lo, hi] = sliderRange(spec);
+          // The switch shows the next fit. The values and errors are those of the shown fit.
           const isFixed = controls?.fixed[index] ?? spec.fixed;
           const startValue = controls?.starts[index] ?? spec.start;
           const shown = frameValues?.[index] ?? param.value;
@@ -100,7 +101,7 @@ export function ParameterDeck({
             typeof shown === "number" && Number.isFinite(shown)
               ? shown
               : param.value;
-          const selected = index === selectedParam && !isFixed;
+          const selected = index === selectedParam && !spec.fixed;
           const humanLabel = meta.paramLabels[param.name] ?? param.name;
 
           return (
@@ -115,7 +116,7 @@ export function ParameterDeck({
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  disabled={isFixed}
+                  disabled={spec.fixed}
                   onClick={() => onSelectParam(index)}
                   className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-left disabled:cursor-default"
                 >
@@ -156,13 +157,15 @@ export function ParameterDeck({
                 <div className="min-w-0">
                   <div className="text-[11px] text-slate-400">HESSE ±</div>
                   <div className="text-slate-200 whitespace-nowrap">
-                    {isFixed ? "fixed" : sig(result.errors[index] ?? null, 4)}
+                    {spec.fixed
+                      ? "fixed"
+                      : sig(result.errors[index] ?? null, 4)}
                   </div>
                 </div>
                 <div className="col-span-2 min-w-0 sm:col-span-1">
                   <div className="text-[11px] text-slate-400">MINOS − / +</div>
                   <div className="text-slate-200 whitespace-nowrap">
-                    {isFixed
+                    {spec.fixed
                       ? "fixed"
                       : param.minos_valid
                         ? `${sigSigned(param.minos_lower, 3)} / ${sigSigned(param.minos_upper, 3)}`

@@ -904,6 +904,39 @@ try {
     if (await waitFitReady(page, "reset after a failed first fit")) {
       console.log("PASS reset after a failed first fit");
     }
+
+    // A valid fit in a wrong local minimum gets a note, and the reset removes it.
+    await page.send("Page.navigate", {
+      url: `http://127.0.0.1:${port}/?case=radial_velocity&anim=0&wrong-minimum=1`,
+    });
+    await waitFitReady(
+      page,
+      "wrong minimum radial velocity",
+      `new URLSearchParams(location.search).has("wrong-minimum") && ${caseReadySource("radial_velocity")}`,
+    );
+    const poorNote =
+      "document.querySelector('[role=\"status\"]')?.textContent?.includes('does not describe the data') === true";
+    const noteAtStart = await page.evaluate(poorNote);
+    await page.evaluate("document.querySelector('.slider-thumb')?.focus()");
+    for (const type of ["keyDown", "keyUp"]) {
+      await page.send("Input.dispatchKeyEvent", {
+        type,
+        key: "End",
+        code: "End",
+        windowsVirtualKeyCode: 35,
+      });
+    }
+    await waitFitReady(page, "note of a poor fit", poorNote);
+    await page.evaluate(
+      "Array.from(document.querySelectorAll('button')).find(item => item.textContent === 'Reset defaults')?.click()",
+    );
+    await waitFitReady(page, "reset of a poor fit", `!(${poorNote})`);
+    if (noteAtStart === true) {
+      failures += 1;
+      console.error("FAIL the default fit has the note of a poor fit");
+    } else {
+      console.log("PASS note of a poor fit appears and goes away");
+    }
   } finally {
     await page.close();
   }

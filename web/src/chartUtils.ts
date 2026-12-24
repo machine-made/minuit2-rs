@@ -22,6 +22,18 @@ export function hesseSigma(
   return variance !== null && variance > 0 ? Math.sqrt(variance) : null;
 }
 
+/**
+ * Chi-squared per degree of freedom if it is above 10, else null. Such a fit
+ * is far from the data, for example in a wrong local minimum.
+ */
+export function poorFit(
+  result: Pick<FitResult, "chi2" | "data_points" | "specs">,
+): number | null {
+  const free = result.specs.filter((spec) => !spec.fixed).length;
+  const ratio = result.chi2 / Math.max(1, result.data_points - free);
+  return ratio > 10 ? ratio : null;
+}
+
 export function paddedDomain(values: number[], log: boolean): [number, number] {
   const finite = values.filter(
     (value) => Number.isFinite(value) && (!log || value > 0),

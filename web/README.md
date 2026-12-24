@@ -74,15 +74,20 @@ To use other copies, set `WASM_BINDGEN` and
 which you run the command. Without `wasm-opt` the wasm is bundled unoptimized
 (larger). `CARGO_TARGET_DIR` is honoured.
 
+`bun run check` takes a few minutes. Most of it is `scripts/curves.test.ts`,
+which compares every drawn line with a much finer sampling of the same function
+in all five cases. The largest gap allowed is one unit of the chart, about one
+pixel.
+
 ## Budgets (measured by `bun run check`, gzip)
 
 | Artifact | Measured | Budget |
 | --- | ---: | ---: |
 | wasm | 199,503 B | 250,000 B |
-| JS | 130,655 B | 150,000 B |
-| CSS | 6,729 B | 150,000 B |
-| JS + CSS + worker | 139,569 B | 150,000 B |
-| First load (html+js+css+wasm+worker) | 339,553 B | 600,000 B |
+| JS | 130,817 B | 150,000 B |
+| CSS | 6,777 B | 150,000 B |
+| JS + CSS + worker | 139,779 B | 150,000 B |
+| First load (html+js+css+wasm+worker) | 339,763 B | 600,000 B |
 | Largest dataset (transit samples) | 50,302 B | 200,000 B |
 
 ## Browser == native

@@ -2,13 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { animate } from "motion/mini";
 import { CASES, caseMeta } from "./cases.ts";
-import { hesseSigma } from "./chartUtils.ts";
-import {
-  contourPointCount,
-  profileRange,
-  radialVelocityTimeXs,
-  TRANSIT_CURVE_POINTS,
-} from "./curveSampling.ts";
+import { hesseSigma, poorFit } from "./chartUtils.ts";
+import { contourPointCount, curveXs, profileRange } from "./curveSampling.ts";
 import { CodeDrawer } from "./components/CodeDrawer.tsx";
 import { ContourChart } from "./components/ContourChart.tsx";
 import { CorrelationMatrix } from "./components/CorrelationMatrix.tsx";
@@ -40,48 +35,6 @@ const parityMode = pageParams.get("parity") === "1";
 const animationOff =
   pageParams.get("anim") === "0" ||
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-function buildDenseXs(
-  caseId: string,
-  result: FitResult,
-  rvPhaseFolded: boolean,
-): number[] | null {
-  if (caseId === "rotation") return null;
-  if (caseId === "radial_velocity") {
-    const period = result.parameters[0]?.value ?? 4.23;
-    if (rvPhaseFolded) {
-      const count = 180;
-      return Array.from(
-        { length: count },
-        (_, idx) => (idx / (count - 1)) * period,
-      );
-    }
-    const xs = result.data.map((r) => r[0] ?? 0);
-    return radialVelocityTimeXs(
-      xs,
-      period,
-      result.parameters[2]?.value,
-      result.parameters[4]?.value,
-    );
-  }
-  const xs = result.data
-    .map((r) => r[0] ?? 0)
-    .filter((v) => Number.isFinite(v));
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  const count = caseId === "transit" ? TRANSIT_CURVE_POINTS : 160;
-  if (caseId === "blazar" || caseId === "supernova") {
-    const logLo = Math.log(minX);
-    const logHi = Math.log(maxX);
-    return Array.from({ length: count }, (_, idx) =>
-      Math.exp(logLo + (idx / (count - 1)) * (logHi - logLo)),
-    );
-  }
-  return Array.from(
-    { length: count },
-    (_, idx) => minX + (idx / (count - 1)) * (maxX - minX),
-  );
-}
 
 /** The panels below the summary, in the order in which they appear. */
 const Panel = {
@@ -402,7 +355,12 @@ export function App() {
     // The old samples do not fit the new fit or axis.
     setCurvePoints(null);
     setHiresCurvePoints(null);
-    const xs = buildDenseXs(result.case, result, rvPhaseFolded);
+    const xs = curveXs(
+      result.case,
+      result.data.map((row) => row[0] ?? 0),
+      result.parameters.map((param) => param.value),
+      rvPhaseFolded,
+    );
     if (!xs) return;
     let cancelled = false;
     const values = result.parameters.map((p) => p.value);
@@ -662,6 +620,7 @@ export function App() {
     void runFit(caseId, currentControls.starts, fixed, strategy);
   }
 
+  const poorFitRatio = result === null ? null : poorFit(result);
   const fullPlotReady =
     status === "ready" &&
     result !== null &&
@@ -783,48 +742,64 @@ export function App() {
                   : "Initializing WebAssembly engine…"}
               </p>
             ) : (
-              <div className="fit-meta mt-4 grid grid-cols-2 gap-3 font-mono text-xs tabular-nums sm:grid-cols-3 lg:grid-cols-6">
-                <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
-                  <div className="text-[11px] text-slate-400">χ²</div>
-                  <div className="text-sm font-semibold text-slate-50">
-                    {sig(frameChi2 ?? result.chi2, 6)}
+              <>
+                <div className="fit-meta mt-4 grid grid-cols-2 gap-3 font-mono text-xs tabular-nums sm:grid-cols-3 lg:grid-cols-6">
+                  <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                    <div className="text-[11px] text-slate-400">χ²</div>
+                    <div className="text-sm font-semibold text-slate-50">
+                      {sig(frameChi2 ?? result.chi2, 6)}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                    <div className="text-[11px] text-slate-400">
+                      Data points
+                    </div>
+                    <div className="text-sm font-semibold text-slate-50">
+                      {result.data_points}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                    <div className="text-[11px] text-slate-400">FCN calls</div>
+                    <div className="text-sm font-semibold text-slate-50">
+                      {result.nfcn_total}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                    <div className="text-[11px] text-slate-400">EDM</div>
+                    <div className="text-sm font-semibold text-slate-50">
+                      {sig(result.edm, 3)}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                    <div className="text-[11px] text-slate-400">
+                      Minimum status
+                    </div>
+                    <div
+                      className={`text-sm font-semibold ${result.valid ? "text-emerald-300" : "text-rose-300"}`}
+                    >
+                      {result.valid ? "Valid" : "Invalid"}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+                    <div className="text-[11px] text-slate-400">
+                      Worker time
+                    </div>
+                    <div className="text-sm font-semibold text-slate-50">
+                      {lastMs !== null ? `${sig(lastMs, 3)} ms` : "—"}
+                    </div>
                   </div>
                 </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
-                  <div className="text-[11px] text-slate-400">Data points</div>
-                  <div className="text-sm font-semibold text-slate-50">
-                    {result.data_points}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
-                  <div className="text-[11px] text-slate-400">FCN calls</div>
-                  <div className="text-sm font-semibold text-slate-50">
-                    {result.nfcn_total}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
-                  <div className="text-[11px] text-slate-400">EDM</div>
-                  <div className="text-sm font-semibold text-slate-50">
-                    {sig(result.edm, 3)}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
-                  <div className="text-[11px] text-slate-400">
-                    Minimum status
-                  </div>
-                  <div
-                    className={`text-sm font-semibold ${result.valid ? "text-emerald-300" : "text-rose-300"}`}
+                {poorFitRatio !== null ? (
+                  <p
+                    className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/50 px-3 py-2 text-sm text-amber-200"
+                    role="status"
                   >
-                    {result.valid ? "Valid" : "Invalid"}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
-                  <div className="text-[11px] text-slate-400">Worker time</div>
-                  <div className="text-sm font-semibold text-slate-50">
-                    {lastMs !== null ? `${sig(lastMs, 3)} ms` : "—"}
-                  </div>
-                </div>
-              </div>
+                    This fit does not describe the data: χ² per degree of
+                    freedom is {sig(poorFitRatio, 3)}, and a good fit has about
+                    1. Try other start values.
+                  </p>
+                ) : null}
+              </>
             )}
           </section>
 
