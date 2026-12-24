@@ -344,7 +344,7 @@ pub(crate) fn compute(
     let fitted = fitted_values(&minimum, spec_list.len());
     if !fcn.chi_square(&fitted).is_finite() {
         return Err(format!(
-            "{}: the model has no finite value at these parameters",
+            "{}: the model has no finite value at these parameters; change the start values or the fixed values",
             case.name()
         ));
     }
@@ -466,7 +466,12 @@ pub(crate) fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
     let parameters = result.reference["parameters"].as_array();
     for (parameter, spec) in parameters.into_iter().flatten().zip(&result.specs) {
         if !spec.fixed && parameter["hesse_fresh"].is_null() {
-            return Err(format!("{}: no fresh HESSE error for {}", case.name(), spec.name).into());
+            return Err(format!(
+                "{}: a fresh HESSE run gives no error for {}, so the reference file stays as it is; find out why HESSE fails there, then run the example again",
+                case.name(),
+                spec.name
+            )
+            .into());
         }
     }
     let output = format!("examples/data/astro/{}/reference.json", case.name());
@@ -561,12 +566,16 @@ pub(crate) fn profile_1d(
         return Err(format!("parameter {} is fixed", spec.name));
     }
     if !lo.is_finite() || !hi.is_finite() {
-        return Err(format!("invalid profile bounds [{lo}, {hi}]"));
+        return Err(format!(
+            "invalid profile bounds [{lo}, {hi}]; both must be finite numbers"
+        ));
     }
     let eff_lo = spec.lower.map_or(lo, |bound| lo.max(bound + 1e-9));
     let eff_hi = spec.upper.map_or(hi, |bound| hi.min(bound - 1e-9));
     if eff_hi <= eff_lo {
-        return Err(format!("invalid profile bounds [{eff_lo}, {eff_hi}]"));
+        return Err(format!(
+            "invalid profile bounds [{eff_lo}, {eff_hi}]; the lower one must be below the upper one, inside the limits of the parameter"
+        ));
     }
 
     let data = case.data()?;
