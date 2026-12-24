@@ -154,7 +154,7 @@ println!("Simplex found minimum: fval = {:.6}", result.fval());
 
 ### MnMinimize (Combined Strategy)
 
-Runs Simplex first to find a good starting region (broad exploration), then refines with Migrad (fast local convergence). Reach for this when you don't trust the starting point or the landscape is complicated.
+Runs Migrad first. If that fit is not valid, it runs Simplex from the same start, then Migrad again from Simplex's minimum. Reach for this when you don't trust the starting point or the landscape is complicated.
 
 ```rust
 use minuit2::MnMinimize;
@@ -167,7 +167,7 @@ let result = MnMinimize::new()
 assert!(result.is_valid());
 ```
 
-The Simplex phase uses a configurable fraction of the total function call budget before handing off to Migrad for the final refinement.
+One call limit, `max_fcn`, holds for all steps together, as in ROOT. If a difficult fit ends at the limit, raise it.
 
 ---
 
@@ -380,7 +380,7 @@ let result = MnMigrad::new()
 | Scenario | Recommended Approach | Why |
 |----------|---------------------|-----|
 | Smooth chi-square/likelihood fit | `MnMigrad` | Quadratic convergence, produces covariance |
-| Unknown landscape, bad starting point | `MnMinimize` (Simplex + Migrad) | Simplex finds the basin, Migrad refines |
+| Unknown landscape, bad starting point | `MnMinimize` (Migrad, then Simplex + Migrad) | If Migrad fails, Simplex finds the basin and Migrad refines |
 | Noisy or discontinuous function | `MnSimplex` | No derivatives needed, tolerant of rough landscapes |
 | High-dimensional (>20 params) | `MnMigrad` + analytical gradients | Saves 2N evaluations per gradient step |
 | Need asymmetric errors | `MnMigrad` → `MnHesse` → `MnMinos` | Full error pipeline |
@@ -943,7 +943,7 @@ dependency-free, memory-safe, easy-to-embed pure-Rust library.
 |-----------|--------|-------------|
 | **MnMigrad** | Done | Quasi-Newton (DFP), recommended for smooth functions |
 | **MnSimplex** | Done | Nelder-Mead (Minuit variant), derivative-free |
-| **MnMinimize** | Done | Simplex → Migrad combined strategy |
+| **MnMinimize** | Done | Migrad, with Simplex → Migrad as a fallback |
 | **MnHesse** | Done | Full Hessian calculation for exact parabolic errors |
 | **MnMinos** | Done | Asymmetric error estimation via contour walking |
 | **MnScan** | Done | 1D parameter scans (serial + parallel with `rayon`) |

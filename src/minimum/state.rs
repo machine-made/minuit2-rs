@@ -100,6 +100,11 @@ impl MinimumState {
         self.nfcn
     }
 
+    /// Set the number of calls, to include those after this state.
+    pub(super) fn set_nfcn(&mut self, nfcn: usize) {
+        self.nfcn = nfcn;
+    }
+
     /// Return whether the stored parameters are valid.
     #[must_use]
     pub fn is_valid(&self) -> bool {

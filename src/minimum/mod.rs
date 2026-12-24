@@ -288,6 +288,19 @@ impl FunctionMinimum {
         self.user_state = rebuilt;
     }
 
+    /// Report the calls of a whole search that went on after this minimum.
+    #[must_use]
+    pub(crate) fn with_nfcn(mut self, nfcn: usize) -> Self {
+        if self.states.is_empty() {
+            self.states.push(self.seed.state().clone());
+        }
+        if let Some(last) = self.states.last_mut() {
+            last.set_nfcn(nfcn);
+        }
+        self.user_state.set_nfcn(nfcn);
+        self
+    }
+
     /// Replace the user state (used by Hesse to inject covariance info).
     pub fn set_user_state(&mut self, state: MnUserParameterState) {
         self.user_state = state;
