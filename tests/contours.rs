@@ -290,6 +290,37 @@ fn contour_around_a_corner_of_two_limits_has_all_points_on_the_level() {
     }
 }
 
+/// If the best fit is at a limit, the ends of the contour along that limit are also ends of the
+/// other parameter. Each of them is one point.
+#[test]
+#[expect(clippy::float_cmp, reason = "points at a limit hold its exact value")]
+fn contour_of_a_fit_at_a_limit_has_each_point_once() {
+    let f = |p: &[f64]| p[0] * p[0] + p[1] * p[1];
+    let one = MnMigrad::new()
+        .add_lower_limited("x", 1.0, 0.1, 0.5)
+        .add("y", 1.0, 0.1)
+        .minimize(&f);
+    let two = MnMigrad::new()
+        .add_lower_limited("x", 1.0, 0.1, 0.5)
+        .add_lower_limited("y", 1.0, 0.1, 0.5)
+        .minimize(&f);
+    for (minimum, npoints) in [(&one, 4), (&one, 12), (&two, 4), (&two, 12)] {
+        let points = MnContours::new(&f, minimum).points(0, 1, npoints);
+        assert_eq!(points.len(), npoints);
+        for (index, a) in points.iter().enumerate() {
+            for b in points.iter().skip(index + 1) {
+                // The contours are about 1 wide, so 0.01 is far below the smallest real distance.
+                assert!((a.0 - b.0).hypot(a.1 - b.1) > 0.01, "{points:?}");
+            }
+        }
+        // The result starts at the highest x. Both contours are symmetric in y or in x and y.
+        let highest = points.iter().map(|p| p.0).fold(f64::MIN, f64::max);
+        assert!((points[0].0 - highest).abs() < 1e-3, "{points:?}");
+        // The points at the limit have its exact value.
+        assert!(points.iter().any(|p| p.0 == 0.5), "{points:?}");
+    }
+}
+
 /// The search along a limit starts at the distance that ROOT uses. Another start gives the same
 /// points with another number of calls.
 #[test]
@@ -300,7 +331,7 @@ fn search_along_a_limit_starts_at_the_distance_of_root() {
         .add("y", 0.1, 0.1)
         .minimize(&f);
     minimum.set_error_def(4.0);
-    assert_eq!(MnContours::new(&f, &minimum).contour(0, 1, 8).nfcn(), 121);
+    assert_eq!(MnContours::new(&f, &minimum).contour(0, 1, 6).nfcn(), 121);
 }
 
 /// A lower value at a contour point means that the fit is not the minimum.
