@@ -84,8 +84,5 @@ test("the 51 Peg period profile spans 2.7 HESSE errors, not the fit step", () =>
 });
 
 test("a profile range stays inside the parameter limits", () => {
-  const [low, high] = profileRange(0.1, 1, 0, 1);
-  // One rounding of a number up to 1.
-  expect(low).toBeCloseTo(1e-7, 14);
-  expect(high).toBeCloseTo(1 - 1e-7, 14);
+  expect(profileRange(0.1, 1, 0, 1)).toEqual([1e-7, 1 - 1e-7]);
 });

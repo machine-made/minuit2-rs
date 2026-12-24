@@ -26,13 +26,20 @@ struct ChiSquared {
     record_trace: bool,
 }
 
+impl ChiSquared {
+    /// The chi-square itself, without the penalty and without counting a call.
+    fn chi_square(&self, parameters: &[f64]) -> f64 {
+        self.data.iter().fold(0.0, |sum, datum| {
+            let residual = (datum.y - self.case.predict(parameters, datum)) / datum.sigma;
+            sum + residual * residual
+        })
+    }
+}
+
 impl FCN for ChiSquared {
     fn value(&self, parameters: &[f64]) -> f64 {
         self.calls.set(self.calls.get() + 1);
-        let value = self.data.iter().fold(0.0, |sum, datum| {
-            let residual = (datum.y - self.case.predict(parameters, datum)) / datum.sigma;
-            sum + residual * residual
-        });
+        let value = self.chi_square(parameters);
         if self.record_trace {
             let mut entry = vec![value];
             entry.extend_from_slice(parameters);
@@ -333,7 +340,9 @@ pub(crate) fn compute(
             minimum.edm()
         ));
     }
-    if minimum.fval() >= PENALTY {
+    // The penalty itself is finite, so the check needs the chi-square without it.
+    let fitted = fitted_values(&minimum, spec_list.len());
+    if !fcn.chi_square(&fitted).is_finite() {
         return Err(format!(
             "{}: the model has no finite value at these parameters",
             case.name()
@@ -453,6 +462,13 @@ pub(crate) fn compute(
 )]
 pub(crate) fn run(case: Case) -> Result<(), Box<dyn std::error::Error>> {
     let result = compute(case, None, None, 2, false)?;
+    // A missing error in the reference would switch off its comparison in the browser.
+    let parameters = result.reference["parameters"].as_array();
+    for (parameter, spec) in parameters.into_iter().flatten().zip(&result.specs) {
+        if !spec.fixed && parameter["hesse_fresh"].is_null() {
+            return Err(format!("{}: no fresh HESSE error for {}", case.name(), spec.name).into());
+        }
+    }
     let output = format!("examples/data/astro/{}/reference.json", case.name());
     fs::write(
         Path::new(&output),
@@ -820,11 +836,9 @@ mod tests {
         assert_eq!(slice.len(), 241);
         for part in 0..5 {
             let x = slice[part * 60][0].as_f64().unwrap();
-            // Both grids divide the same range, so only rounding separates them. The limits
-            // are far above rounding and far below the distance of two points.
-            let near = |p: &&serde_json::Value| (p["x"].as_f64().unwrap() - x).abs() < 1e-12;
-            let height = points.iter().find(near).unwrap()["slice"].as_f64().unwrap();
-            assert!((slice[part * 60][1].as_f64().unwrap() - height).abs() < 1e-8);
+            let point = points.iter().find(|p| p["x"].as_f64() == Some(x)).unwrap();
+            assert!(point["slice"].is_f64());
+            assert_eq!(slice[part * 60][1], point["slice"]);
         }
     }
 
@@ -936,6 +950,20 @@ mod tests {
             false,
         );
         assert!(fit.err().unwrap().contains("no finite value"));
+    }
+
+    #[test]
+    fn a_finite_chi_square_above_the_penalty_is_not_refused_as_infinite() {
+        // A velocity amplitude of 1e20 m/s gives a chi-square far above 1e30.
+        let starts = [4.23, 1e20, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let fit = compute(
+            Case::RadialVelocity,
+            Some(&starts),
+            Some(&[true; 7]),
+            2,
+            false,
+        );
+        assert!(!fit.err().unwrap_or_default().contains("no finite value"));
     }
 
     #[test]
