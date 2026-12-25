@@ -313,3 +313,46 @@ fn a_gap_without_a_point_ends_the_search() {
     }
     assert!(contour.nfcn() > extremes.nfcn(), "it has to search");
 }
+
+/// The contour of a valley is a circle in the plane of `x` and the distance from the middle line,
+/// so the angle on that circle gives the order of the points. The other parameters have their best
+/// values on a curved surface, and do not change the contour.
+#[test]
+fn points_of_a_bent_valley_are_in_order() {
+    use std::f64::consts::TAU;
+    for others in [0, 1] {
+        // The middle line rises by this many half thicknesses from its centre to its ends.
+        for bend in [2.0, 3.0, 4.0, 6.0, 10.0, 15.0] {
+            for (center, stiffness) in [(-0.38, 1.0), (-0.1, 73.0), (0.05, 11.0), (0.3, 1500.0)] {
+                let rise = bend / f64::sqrt(stiffness);
+                let off = |x: f64, y: f64| f64::sqrt(stiffness) * (y - rise * x * x);
+                let valley = |p: &[f64]| {
+                    let rest = p.get(2).map_or(0.0, |z| z - 0.5 * p[0] * p[0] - 0.3 * p[1]);
+                    off(p[0], p[1]).powi(2) + (p[0] - center).powi(2) + 2.0 * rest * rest
+                };
+                let mut migrad = MnMigrad::new().add("x", 0.3, 0.1).add("y", 0.2, 0.1);
+                if others == 1 {
+                    migrad = migrad.add("z", 0.1, 0.1);
+                }
+                let minimum = migrad.minimize(&valley);
+                let points = MnContours::new(&valley, &minimum).points(0, 1, 12);
+                let name = format!("{others} others, bend {bend}, center {center}: {points:?}");
+                assert_eq!(points.len(), 12, "{name}");
+                let mut angles = Vec::new();
+                for &(x, y) in &points {
+                    let radius = off(x, y).hypot(x - center);
+                    // The search accepts a point within 2 percent of the level.
+                    assert!((radius * radius - 1.0).abs() < 0.021, "{name}");
+                    angles.push(off(x, y).atan2(x - center));
+                }
+                let next = angles.iter().cycle().skip(1);
+                let steps = angles
+                    .iter()
+                    .zip(next)
+                    .map(|(a, b)| (b - a).rem_euclid(TAU));
+                let turned: f64 = steps.sum();
+                assert!((turned - TAU).abs() < 1e-6, "{name}");
+            }
+        }
+    }
+}

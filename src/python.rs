@@ -1376,8 +1376,8 @@ impl Minuit {
     ///
     /// The result is a closed array with ``max(size, 4) + 1`` rows. It can have more rows if ``size``
     /// is below 8 and parameter limits cut the contour, and fewer rows if the search finds no further
-    /// point. If a narrow contour bends by more than its own width, some rows can be in the wrong
-    /// order, as in ROOT.
+    /// point. If a parameter limit cuts a narrow contour that bends by more than its own width, some
+    /// rows can be in the wrong order, as in ROOT.
     #[pyo3(signature = (x, y, *, cl=None, size=100))]
     #[expect(
         clippy::needless_pass_by_value,

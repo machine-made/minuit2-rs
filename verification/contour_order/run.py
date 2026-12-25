@@ -99,8 +99,9 @@ def main() -> int:
             bool(contour["points"]) and not is_in_order(case, contour["points"])
             for case, contour in contours
         )
-        calls = sum(contour["calls"] for _, contour in contours) / max(len(contours), 1)
-        print(f"| {name} | {len(results) - len(contours):,} | {wrong:,} | {empty:,} | {calls:.0f} |")
+        calls = [contour["calls"] for _, contour in contours]
+        mean = f"{sum(calls) / len(calls):.0f}" if calls else "n/a"
+        print(f"| {name} | {len(results) - len(contours):,} | {wrong:,} | {empty:,} | {mean} |")
     return 0
 
 
