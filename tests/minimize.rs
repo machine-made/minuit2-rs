@@ -94,6 +94,7 @@ fn minimize_returns_simplex_if_no_step_converges() {
         .max_fcn(40)
         .minimize(&rosenbrock);
     assert!(combined.reached_call_limit() && migrad.reached_call_limit());
+    // ROOT's values, written with six decimals.
     assert!((combined.params()[0] + 1.196).abs() < 1e-6);
     assert!((combined.params()[1] - 1.009_805).abs() < 1e-6);
     assert!(migrad.fval() < combined.fval() - 1.0);

@@ -154,7 +154,7 @@ println!("Simplex found minimum: fval = {:.6}", result.fval());
 
 ### MnMinimize (Combined Strategy)
 
-Runs Migrad first. If that fit is not valid, it runs Simplex from the same start, then Migrad again from Simplex's minimum. Reach for this when you don't trust the starting point or the landscape is complicated.
+Runs Migrad first. If that fit is not valid, it runs Simplex from the point where Migrad started, then Migrad again from Simplex's minimum. Reach for this when you don't trust the starting point or the landscape is complicated.
 
 ```rust
 use minuit2::MnMinimize;

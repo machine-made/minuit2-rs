@@ -177,6 +177,9 @@ impl FunctionMinimum {
     }
 
     /// Return the saved iteration states, excluding the seed.
+    ///
+    /// If no step found a better point but calls were made after the seed, the last state repeats
+    /// the point of the seed with the full call count.
     #[must_use]
     pub fn states(&self) -> &[MinimumState] {
         &self.states

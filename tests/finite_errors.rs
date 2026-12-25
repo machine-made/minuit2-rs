@@ -180,6 +180,36 @@ fn minimize_keeps_a_converged_minimum_if_the_fallback_is_not_better() {
     }
 }
 
+/// Migrad follows an exact path to the minimum at zero, but the error of `x` is not a number.
+/// The fallback of `MnMinimize` then gives a valid result.
+#[test]
+fn minimize_finds_a_valid_minimum_of_a_cone() {
+    for (slope, x, x_step, y_step) in [
+        (0.5, 1.3, 0.5, 0.75),
+        (1.0, 0.5, 1.0, 1.0),
+        (0.1, 3.0, 2.0, 0.5),
+    ] {
+        let cone = |p: &[f64]| slope * (p[0].abs() + p[1].abs());
+        let migrad = MnMigrad::new()
+            .with_strategy(0)
+            .add("x", x, x_step)
+            .add("y", 0.0, y_step)
+            .minimize(&cone);
+        assert!(migrad.user_state().errors()[0].is_nan());
+        // The path is exact here, up to the last digits.
+        assert!(migrad.fval() < 1e-15);
+
+        let combined = MnMinimize::new()
+            .with_strategy(0)
+            .add("x", x, x_step)
+            .add("y", 0.0, y_step)
+            .minimize(&cone);
+        assert!(combined.is_valid() && has_finite_errors(&combined));
+        assert!(combined.fval() < 1e-15);
+        assert!(combined.nfcn() > migrad.nfcn());
+    }
+}
+
 /// A valid fallback wins if it is at most one percent of the error definition higher, here 1.
 ///
 /// The first Migrad ends near zero with an error of NaN. The second one ends 0.0025 higher.

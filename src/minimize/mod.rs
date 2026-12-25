@@ -18,7 +18,8 @@ use crate::simplex::minimizer::SimplexMinimizer;
 use crate::strategy::MnStrategy;
 use crate::user_parameters::MnUserParameters;
 
-/// Builder for configuring and running hybrid Simplex+Migrad minimization.
+/// Builder for the combined minimization: Migrad, with Simplex as a fallback.
+///
 /// # Examples
 ///
 /// ```
@@ -118,7 +119,7 @@ impl MnMinimize {
         self
     }
 
-    /// Set maximum number of function calls. Default = 200 + 100*n + 5*n^2.
+    /// Set the maximum number of function calls of all steps together. Default = 200 + 100*n + 5*n^2.
     #[must_use]
     pub fn max_fcn(mut self, max: usize) -> Self {
         self.max_fcn = Some(max);
@@ -134,11 +135,16 @@ impl MnMinimize {
 
     /// Run the combined minimization.
     ///
-    /// Combined minimizer sequence:
-    /// 1) Try Migrad first.
-    /// 2) If Migrad fails, run Simplex with strategy 2.
-    /// 3) If Simplex succeeds, run Migrad again from that point (strategy 2).
-    /// 4) If second Migrad fails, return the Simplex minimum.
+    /// 1. Run Migrad with the chosen strategy, and return its result if it is valid.
+    /// 2. Otherwise run Simplex from the point where Migrad started, and return its result if it
+    ///    is not valid.
+    /// 3. Otherwise run Migrad with strategy 2 from the minimum of Simplex. Return its result if it
+    ///    is valid, and that of Simplex if not.
+    ///
+    /// All steps share one call count and the limit of [`max_fcn`](Self::max_fcn), as in ROOT.
+    /// Each step checks the limit between its iterations, so the total can end a little above it.
+    /// If the start alone uses all calls, no other step runs. The result reports the calls of all
+    /// steps.
     ///
     /// A first Migrad that converged can still be invalid, because an error is not a finite number.
     /// The combined result then replaces it only if it is valid and not clearly higher.
