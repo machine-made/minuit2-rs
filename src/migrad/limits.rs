@@ -6,6 +6,7 @@
 //! such a point and calls it valid. This search goes on from a lower point inside the limits.
 
 use super::builder::BuilderStatus;
+use crate::fcn::FCNGradient;
 use crate::minimum::seed::MinimumSeed;
 use crate::minimum::state::MinimumState;
 use crate::mn_fcn::MnFcn;
@@ -29,9 +30,11 @@ enum Look {
 
 /// Go on from each limit with a lower point inside, and tell how the search ended.
 ///
-/// `exact` says that the gradient comes from the user. Its sign then shows the wrong limit;
-/// otherwise the second derivative does. A fit at a right limit costs no call.
+/// If the user supplies the gradient, `user` holds it, and its sign shows the wrong limit;
+/// otherwise the second derivative does. A fit at a right limit costs no call of the function.
 /// `restart` runs a new search from the given parameters, and returns its states with the seed.
+/// A new search that does not end at least as low is dropped, and the fit is not valid: a lower
+/// point is known, but no minimum there.
 /// No try and no new search starts once `maxfcn` calls are used. The fit then ends at its call
 /// limit, because the limit of the parameter could still be wrong.
 #[expect(
@@ -45,7 +48,7 @@ pub(super) fn leave_wrong_limits(
     mut stop: BuilderStatus,
     maxfcn: usize,
     edmval: f64,
-    exact: bool,
+    user: Option<&dyn FCNGradient>,
     mut restart: impl FnMut(&MnUserTransformation) -> (Vec<MinimumState>, BuilderStatus),
 ) -> (Vec<MinimumState>, BuilderStatus) {
     // Each search starts lower than the last one ended. The number of searches is
@@ -53,7 +56,7 @@ pub(super) fn leave_wrong_limits(
     let mut searches = seed.n_variable_params().saturating_mul(2);
     while stop == BuilderStatus::Finished {
         let state = states.last().unwrap_or_else(|| seed.state());
-        let end = match lower_point(fcn, seed.trafo(), state, maxfcn, edmval, exact) {
+        let end = match lower_point(fcn, seed.trafo(), state, maxfcn, edmval, user) {
             Look::Nothing => BuilderStatus::Finished,
             Look::CallLimit => BuilderStatus::CallLimit,
             Look::Lower(_) if searches == 0 => BuilderStatus::AboveMaxEdm,
@@ -61,9 +64,19 @@ pub(super) fn leave_wrong_limits(
             Look::Lower(start) => {
                 searches = searches.saturating_sub(1);
                 let (more, end) = restart(&start);
-                states.extend(more);
-                stop = end;
-                continue;
+                // The seed can move other parameters away from their limits, and a gradient of
+                // the user can fail there. The state from before then stays the result.
+                let kept = state.fval();
+                if more.last().is_some_and(|found| found.fval() <= kept) {
+                    states.extend(more);
+                    stop = end;
+                    continue;
+                }
+                if end == BuilderStatus::CallLimit {
+                    BuilderStatus::CallLimit
+                } else {
+                    BuilderStatus::AboveMaxEdm
+                }
             }
         };
         // The result reports the calls of its last state, so that one counts the tries too.
@@ -84,21 +97,21 @@ fn lower_point(
     state: &MinimumState,
     maxfcn: usize,
     edmval: f64,
-    exact: bool,
+    user: Option<&dyn FCNGradient>,
 ) -> Look {
     let internal = state.parameters().vec();
-    let gradient = state.gradient();
     let external = trafo.transform(internal.as_slice());
-    let derivatives = gradient.grad().iter().zip(gradient.g2());
-    for (i, (&u, (&slope, &curvature))) in internal.iter().zip(derivatives).enumerate() {
+    let mut slopes = None;
+    for (i, (&u, &curvature)) in internal.iter().zip(state.gradient().g2()).enumerate() {
         let ext = trafo.ext_of_int(i);
         let Some((limit, inside)) = near_limit(trafo, ext, u) else {
             continue;
         };
-        let falls = if exact {
-            // The slope is per internal unit. A convex function gains at most this much.
-            // Right on a limit it can be 0 / 0, which tells nothing.
-            let gain = -slope / trafo.dint2ext(ext, u) * inside;
+        let falls = if let Some(user) = user {
+            // The state has the slope per internal unit, which is zero right on a limit.
+            let slopes = slopes.get_or_insert_with(|| user.gradient(&external));
+            // A convex function gains at most this much. An unknown slope tells nothing.
+            let gain = slopes.get(ext).map_or(f64::NAN, |slope| -slope * inside);
             gain > edmval || gain.is_nan()
         } else {
             curvature < 0.0
@@ -191,7 +204,7 @@ mod tests {
             BuilderStatus::Finished,
             maxfcn,
             1e-4,
-            false,
+            None,
             |_| {
                 count += 1;
                 let mut state = seed(&trafo, value, g2).state().clone();
@@ -233,6 +246,39 @@ mod tests {
         // The last call finds a lower point, and none is left for the search from there.
         assert_eq!(searches(0.0, -1.0, 1), (0, 1, BuilderStatus::CallLimit));
         assert_eq!(searches(0.0, -1.0, 2), (1, 2, BuilderStatus::CallLimit));
+    }
+
+    /// A new search cannot replace the result by a higher point, or by one without a value.
+    #[test]
+    fn a_search_that_ends_higher_is_dropped() {
+        let trafo = limited();
+        let falls = |p: &[f64]| -p[0];
+        for value in [0.5, f64::NAN] {
+            for (end, expected) in [
+                (BuilderStatus::Finished, BuilderStatus::AboveMaxEdm),
+                (BuilderStatus::AboveMaxEdm, BuilderStatus::AboveMaxEdm),
+                (BuilderStatus::CallLimit, BuilderStatus::CallLimit),
+            ] {
+                let fcn = MnFcn::new(&falls, &trafo);
+                let (states, stop) = leave_wrong_limits(
+                    &fcn,
+                    &seed(&trafo, 0.0, -1.0),
+                    Vec::new(),
+                    BuilderStatus::Finished,
+                    100,
+                    1e-4,
+                    None,
+                    |_| {
+                        fcn.add_calls(5);
+                        (vec![seed(&trafo, value, 1.0).state().clone()], end)
+                    },
+                );
+                assert_eq!(stop, expected);
+                let last: Vec<_> = states.iter().map(|s| (s.fval(), s.nfcn())).collect();
+                // One try and the five calls of the search.
+                assert_eq!(last, [(0.0, 6)]);
+            }
+        }
     }
 
     #[test]

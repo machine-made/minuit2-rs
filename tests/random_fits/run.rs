@@ -309,18 +309,27 @@ pub(super) fn list(value: &Value) -> Vec<usize> {
     indices.map(index).collect()
 }
 
-/// Run one case and describe every result. `noise` is the seed of the noise, if there is any.
-pub(super) fn run(case: &Value, noise: Option<u64>) -> Value {
-    let strategy = index(&case["strategy"]);
+fn model(case: &Value, noise: Option<u64>) -> Model<'_> {
     let constants = case["constants"].as_array().into_iter().flatten();
-    let model = Model {
+    Model {
         name: case["model"].as_str().unwrap(),
         c: constants.map(|c| c.as_f64().unwrap()).collect(),
         derivatives: case["derivatives"].as_u64().unwrap_or(0),
         up: case["up"].as_f64().unwrap(),
         noise,
         calls: Cell::new(0),
-    };
+    }
+}
+
+/// The objective of a case at a point.
+pub(super) fn value(case: &Value, point: &[f64]) -> f64 {
+    model(case, None).value(point)
+}
+
+/// Run one case and describe every result. `noise` is the seed of the noise, if there is any.
+pub(super) fn run(case: &Value, noise: Option<u64>) -> Value {
+    let strategy = index(&case["strategy"]);
+    let model = model(case, noise);
     let minimum = match case["method"].as_str().unwrap() {
         "migrad" if model.derivatives > 0 => {
             configure!(MnMigrad::new(), case).minimize_grad(&model)

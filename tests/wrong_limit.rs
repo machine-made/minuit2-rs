@@ -3,7 +3,7 @@
 //! in internal coordinates is zero there. ROOT 6.36.08 stops at the limit in each of these fits,
 //! and calls it valid.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use minuit2::{FCN, FCNGradient, FunctionMinimum, MnMigrad, MnMinos};
 
@@ -139,6 +139,106 @@ fn a_fit_that_runs_out_of_calls_at_a_wrong_limit_is_not_valid() {
         assert_eq!(minimum.nfcn(), calls, "limit {max_fcn}");
         assert_eq!(fcn.calls.get(), calls, "limit {max_fcn}");
     }
+}
+
+/// `(x - 1)^2`, which keeps the points at which it is called.
+struct Parabola {
+    has_hessian: bool,
+    points: RefCell<Vec<f64>>,
+}
+
+impl FCN for Parabola {
+    fn value(&self, p: &[f64]) -> f64 {
+        self.points.borrow_mut().push(p[0]);
+        (p[0] - 1.0) * (p[0] - 1.0)
+    }
+
+    fn has_hessian(&self) -> bool {
+        self.has_hessian
+    }
+
+    fn hessian(&self, _: &[f64]) -> Vec<f64> {
+        vec![2.0]
+    }
+}
+
+impl FCNGradient for Parabola {
+    fn gradient(&self, p: &[f64]) -> Vec<f64> {
+        vec![2.0 * (p[0] - 1.0)]
+    }
+}
+
+/// The derivative in internal coordinates is exactly zero at a single limit, on both sides.
+#[test]
+fn a_gradient_tells_a_right_limit_that_the_fit_starts_on() {
+    for strategy in 0..=2 {
+        for has_hessian in [false, true] {
+            let fcn = Parabola {
+                has_hessian,
+                points: RefCell::new(Vec::new()),
+            };
+            let minimum = MnMigrad::new()
+                .with_strategy(strategy)
+                .add_lower_limited("x", 2.0, 0.01, 2.0)
+                .minimize_grad(&fcn);
+            assert!(minimum.is_valid());
+            let points = fcn.points.take();
+            assert_eq!(minimum.nfcn(), points.len());
+            // The first try would be 0.3 away from the limit.
+            assert!(points.iter().all(|&x| x < 2.1), "{points:?}");
+        }
+    }
+}
+
+/// A gradient that fails inside the limits, beyond a given `z`.
+struct Failing {
+    fcn: Quadratic,
+    beyond: f64,
+}
+
+impl FCN for Failing {
+    fn value(&self, p: &[f64]) -> f64 {
+        self.fcn.value(p)
+    }
+
+    fn has_hessian(&self) -> bool {
+        self.fcn.has_hessian()
+    }
+
+    fn hessian(&self, p: &[f64]) -> Vec<f64> {
+        self.fcn.hessian(p)
+    }
+}
+
+impl FCNGradient for Failing {
+    fn gradient(&self, p: &[f64]) -> Vec<f64> {
+        if p[2] > self.beyond {
+            return Vec::new();
+        }
+        self.fcn.gradient(p)
+    }
+}
+
+/// The new search cannot start without a gradient. The point at the limit stays the result.
+#[test]
+fn a_gradient_that_fails_inside_the_limits_keeps_the_last_point() {
+    let fcn = Failing {
+        fcn: Quadratic::new(1.0, true),
+        beyond: 0.4996,
+    };
+    let minimum = MnMigrad::new()
+        .with_strategy(0)
+        .tolerance(1e-3)
+        .add("x", -0.83, 0.01)
+        .add("y", 2.743, 0.01)
+        .add_limited("z", 0.4935, 0.03759, 0.4736, 27.63)
+        .minimize_grad(&fcn);
+    assert!(!minimum.is_valid());
+    assert!(minimum.is_above_max_edm());
+    assert_eq!(minimum.nfcn(), fcn.fcn.calls.get());
+    let point = minimum.params();
+    assert!((point[2] - 0.4736).abs() < 1e-3, "{point:?}");
+    assert_eq!(minimum.fval(), fcn.value(&point));
 }
 
 #[test]

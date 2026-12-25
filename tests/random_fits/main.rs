@@ -11,6 +11,7 @@
 //!
 //! Fits 200 and 201 are chosen by hand. They have three parameters and a Hessian from the user.
 
+mod profile;
 mod run;
 
 use serde_json::{Map, Value};
@@ -240,6 +241,65 @@ fn random_fits_match_root() {
         cases.len(),
         report.join("\n")
     );
+}
+
+/// The results that differ from ROOT's come from this package, so this checks them without it.
+///
+/// Each MINOS error must end where the lowest value with that parameter held is on the level, and
+/// each contour point must be on the level too.
+#[test]
+fn results_that_differ_from_root_are_on_the_level() {
+    /// MINOS stops within this distance from the level, in units of the error definition.
+    const MINOS: f64 = 0.01;
+    /// `MnContours` accepts a point within this distance.
+    const CONTOUR: f64 = 0.02;
+    /// A fit stops at a much smaller EDM than this.
+    const FIT: f64 = 1e-6;
+
+    let (mut checked, mut wrong) = ([0; 3], Vec::new());
+    for case in cases() {
+        let results = expected(&case);
+        let fit = &results["fit"];
+        let mut check = |kind: usize, name: String, held: &[(usize, f64)], limit: f64| {
+            let level = if held.is_empty() { 0.0 } else { 1.0 };
+            if let Some(lowest) = profile::lowest(&case, held) {
+                checked[kind] += 1;
+                let above = (lowest - number(&fit["fval"])) / number(&case["up"]);
+                if (above - level).abs() > limit {
+                    wrong.push(format!("fit {} {name}: {above}", case["id"]));
+                }
+            }
+        };
+        if !case["ours"]["fit"].is_null() && fit["valid"] == true {
+            check(2, "fit".to_owned(), &[], FIT);
+        }
+        if !case["ours"]["minos"].is_null() {
+            let errors = results["minos"].as_array().unwrap();
+            for (parameter, result) in run::list(&case["minos"]).into_iter().zip(errors) {
+                for side in 0..2 {
+                    if result["valid"][side] == true && result["at_limit"][side] == false {
+                        let best = number(&fit["values"][parameter]);
+                        let end = best + number(&result["errors"][side]);
+                        let name = format!("MINOS {parameter} {side}");
+                        check(0, name, &[(parameter, end)], MINOS);
+                    }
+                }
+            }
+        }
+        if !case["ours"]["contour"].is_null() {
+            let pair = run::list(&case["contour"]);
+            for point in results["contour"]["points"].as_array().unwrap() {
+                let held = [0, 1].map(|i| (pair[i], number(&point[i])));
+                check(1, format!("contour {point}"), &held, CONTOUR);
+            }
+        }
+    }
+    // The formulas cover most of these results. This fails if a change loses them.
+    assert!(
+        checked[0] >= 34 && checked[1] >= 200 && checked[2] >= 1,
+        "{checked:?}"
+    );
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Another compiler or processor can round differently. The noise stands for that.

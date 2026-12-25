@@ -123,9 +123,11 @@ impl MnMigrad {
 
     /// Set maximum number of function calls. Default = 200 + 100*n + 5*n^2.
     ///
-    /// A fit at a parameter limit takes up to 8 more calls for each such parameter if the
-    /// function seems to fall towards the inside. If the calls run out first, the fit reports
-    /// its call limit and is not valid, because the parameter limit could be wrong.
+    /// A fit that ends at a parameter limit is checked if the function seems to fall towards the
+    /// inside. Each check takes up to 8 calls for each such parameter. If it finds a lower
+    /// point, the fit goes on from there with more calls, and can be checked again. If the calls
+    /// run out first, the fit reports its call limit and is not valid, because the parameter
+    /// limit could be wrong.
     #[must_use]
     pub fn max_fcn(mut self, max: usize) -> Self {
         self.max_fcn = Some(max);
