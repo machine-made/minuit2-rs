@@ -4,12 +4,15 @@
 # successful review of this commit (decision 0023). Any other CodeRabbit result then fails:
 # one bot must have reviewed the commit. On a merge-commit head cubic posts no quota check,
 # so the gate reads cubic's quota reply on the PR instead.
+# A review counts only when it belongs to this PR and started after the PR was opened and
+# after its base branch last changed: the same commit can also be the head of another PR.
 # Reads check runs only. Check titles are matched as text: update them here
 # when a vendor renames one.
 name: review-gate
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+    # edited: the base may have changed. Title edits also run the job: skipping it would pass.
 permissions:
   checks: read
   contents: read
@@ -47,15 +50,56 @@ jobs:
           CHECKOUT_OUTCOME: ${{ steps.merge_checkout.outcome }}
         run: |
           set -euo pipefail
-          # Latest check run of one app on this commit, as JSON; "null" when none or on an API error.
+          # Prints the time after which a review of this PR counts: the later of its creation and
+          # its last base change. Fails on an API error or when the base is no longer BASE_REF.
+          review_window() {
+            local info
+            # shellcheck disable=SC2016  # the $names belong to GraphQL
+            info=$(gh api graphql -F owner="${REPO%%/*}" -F name="${REPO#*/}" -F number="$PR" -f query='
+              query($owner: String!, $name: String!, $number: Int!) {
+                repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+                  createdAt baseRefName
+                  timelineItems(last: 100, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
+                    nodes {
+                      ... on BaseRefChangedEvent { createdAt }
+                      ... on AutomaticBaseChangeSucceededEvent { createdAt }
+                    }
+                  }
+                } }
+              }') || return 1
+            jq -ce --arg base "$BASE_REF" '
+              if .errors then error("GraphQL error") else .data.repository.pullRequest end
+              | if .baseRefName != $base then error("the base branch changed") else . end
+              | { created: (.createdAt | fromdateiso8601),
+                  rebased: ([.timelineItems.nodes[].createdAt | fromdateiso8601] | max) }' <<<"$info"
+          }
+          # jq filter: true when a check run is a review of this PR, started inside the window.
+          # An app links its check to the PR it reviewed; a run without a valid link or time fails.
+          # One exception: CodeRabbit's rate limit notice names no PR. It is no review, and the gate
+          # accepts it only next to a completed cubic review of this PR.
+          # shellcheck disable=SC2016  # the $names belong to jq
+          OF_THIS_PR='def of_this_pr($w; $host):
+            (try (.started_at | fromdateiso8601) catch null) as $t
+            | (.title // .output.title) as $title
+            | $w != null and $t != null and $t >= $w.created
+              and ($w.rebased == null or $t > $w.rebased)
+              and ((.details_url // "") | test("^https://([a-z0-9-]+\\.)*" + $host + "(/[^/?#]+)?/"
+                   + (env.REPO | gsub("\\."; "\\.")) + "/pull/" + env.PR + "/?([?#]|$)"; "i")
+                or ($title == "Review rate limited" and test("^https://coderabbit\\.ai/?([?#]|$)")));'
+          host_of() { if [ "$1" = 347564 ]; then echo 'coderabbit\.ai'; else echo 'cubic\.dev'; fi; }
+          # Latest check run of one app on this commit, as JSON; "null" when none, when it is not
+          # a review of this PR, or on an API error.
           # gh prints an HTTP error body to stdout, so on failure the value is replaced, not appended to;
           # the error text on stderr stays in the log. $2 (optional) is the exact check name:
           # CodeRabbit publishes other checks under the same app, for example CodeRabbit Security.
           latest() {
             local out
+            [ -n "$window" ] || { echo null; return; }
             out=$(gh api "repos/$REPO/commits/$SHA/check-runs?app_id=$1${2:+&check_name=$2}&filter=latest&per_page=100" \
-              --jq '[.check_runs[] | {id, status, conclusion, title: .output.title}] | max_by(.id)') || out=null
-            echo "$out"
+              --jq '[.check_runs[] | {id, status, conclusion, started_at, details_url, title: .output.title}] | max_by(.id)') || out=null
+            # The newest run is chosen first, so an older review cannot stand in for it.
+            jq -c --argjson w "$window" --arg host "$(host_of "$1")" \
+              "$OF_THIS_PR"' if . != null and of_this_pr($w; $host) then . else null end' <<<"$out" || echo null
           }
           # True when CodeRabbit finished a review on any commit of this PR
           # (the commits endpoint returns at most 250 commits).
@@ -66,30 +110,39 @@ jobs:
             for c in $shas; do
               # filter=all: a later failed attempt on a commit does not hide its finished review
               n=$(gh api "repos/$REPO/commits/$c/check-runs?app_id=347564&check_name=CodeRabbit&filter=all&per_page=100" \
-                    --jq '[.check_runs[] | select(.output.title=="Finished" and .conclusion=="success")] | length') || n=0
+                    | jq --argjson w "$window" --arg host "$(host_of 347564)" "$OF_THIS_PR"'
+                        [.check_runs[] | select(.output.title=="Finished" and .conclusion=="success"
+                          and of_this_pr($w; $host))] | length') || n=0
               [ "$n" != 0 ] && return 0
             done
             return 1
           }
-          # True when cubic replied on this PR, after the head commit, that its monthly
-          # review limit is reached. On a merge commit cubic only reports
+          # True when cubic replied on this PR, after the head commit and the last base change,
+          # that its monthly review limit is reached. On a merge commit cubic only reports
           # "AI review not needed for merge commit", so its check never shows the quota.
           cu_out_of_quota() {
             local since n
             since=$(gh api "repos/$REPO/commits/$SHA" --jq '.commit.committer.date') || return 1
             [[ "$since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]] || return 1
+            since=$(jq -rn --arg since "$since" --argjson w "$window" \
+              '[($since | fromdateiso8601), $w.created, ($w.rebased // 0)] | max | todate') || return 1
             n=$(gh api --paginate "repos/$REPO/issues/$PR/comments?since=$since&per_page=100" \
-                  --jq "[.[] | select(.user.login == \"cubic-dev-ai[bot]\" and .created_at >= \"$since\" and (.body | test(\"monthly review limit\")))] | length" \
+                  --jq "[.[] | select(.user.login == \"cubic-dev-ai[bot]\" and .created_at > \"$since\" and (.body | test(\"monthly review limit\")))] | length" \
                   | awk '{ s += $1 } END { print s + 0 }') || return 1
             [ "$n" != 0 ]
           }
-          cr=null; cu=null
+          cr=null; cu=null; window=""
           for i in $(seq 1 36); do                     # 36 polls, 30 s apart, the last at 17.5 min
+            window=$(review_window) || window=""       # read again: the base can change while we wait
             cr=$(latest 347564 CodeRabbit)             # CodeRabbit app, review check
             cu=$(latest 1082092)                       # cubic app
             [ "$(jq -r '.status' <<<"$cr")" = completed ] && [ "$(jq -r '.status' <<<"$cu")" = completed ] && break
             if [ "$i" -lt 36 ]; then sleep 30; fi
           done
+          # Read once more: a base change after the last poll makes these reviews too old.
+          if ! final=$(review_window) || [ "$final" != "$window" ]; then
+            echo "::error::The base branch changed, or GitHub did not answer. Run this job again."; exit 1
+          fi
           echo "CodeRabbit: $cr"; echo "cubic: $cu"
           cr_title=$(jq -r 'if .status=="completed" then .title else "missing" end' <<<"$cr")
           cr_concl=$(jq -r '.conclusion // "none"' <<<"$cr")
@@ -104,6 +157,7 @@ jobs:
             # Otherwise an unchanged merge can still pass on its parent's reviews below.
             echo "::notice::cubic is out of review quota and CodeRabbit did not review this merge commit: $cr_title ($cr_concl)."
           fi
+          export WINDOW="$window"
           # Accept an unchanged merge only with two real reviews on its parent.
           if [ "$CHECKOUT_OUTCOME" = success ] &&
              [ "$cu_title" = "AI review not needed for merge commit" ] &&
@@ -122,6 +176,7 @@ jobs:
           import subprocess
           import sys
           from collections.abc import Callable, Sequence
+          from datetime import datetime
           from typing import TypedDict, cast
 
 
@@ -133,10 +188,30 @@ jobs:
               status: str
               conclusion: str | None
               output: dict[str, object] | None
+              started_at: str | None
+              details_url: str | None
 
 
           def git(*args: str) -> bytes:
               return subprocess.check_output(["git", *args], stderr=subprocess.PIPE)
+
+
+          HOSTS = {347564: r"coderabbit\.ai", 1082092: r"cubic\.dev"}
+
+
+          def of_this_pr(check: CheckRun, app: int) -> bool:
+              """True when the check reviews this PR and started inside the review window."""
+              window = json.loads(os.environ["WINDOW"])
+              repo = re.escape(os.environ["REPO"])
+              pattern = rf"https://([a-z0-9-]+\.)*{HOSTS[app]}(/[^/?#]+)?/{repo}/pull/{os.environ['PR']}/?([?#].*)?"
+              if not re.fullmatch(pattern, check.get("details_url") or "", re.IGNORECASE):
+                  return False
+              started = datetime.strptime(
+                  check.get("started_at") or "", "%Y-%m-%dT%H:%M:%S%z"
+              ).timestamp()
+              return started >= window["created"] and (
+                  window["rebased"] is None or started > window["rebased"]
+              )
 
 
           def reviewed(
@@ -157,6 +232,7 @@ jobs:
                   newest.get("status") == "completed"
                   and newest.get("conclusion") == "success"
                   and (newest.get("output") or {}).get("title") == title
+                  and of_this_pr(newest, app)
               )
 
 
