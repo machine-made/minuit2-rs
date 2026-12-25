@@ -6,6 +6,7 @@
 use super::builder::SimplexBuilder;
 use super::seed::SimplexSeedGenerator;
 use crate::minimum::FunctionMinimum;
+use crate::minimum::seed::MinimumSeed;
 use crate::mn_fcn::MnFcn;
 use crate::strategy::MnStrategy;
 use crate::user_transformation::MnUserTransformation;
@@ -35,10 +36,23 @@ impl SimplexMinimizer {
         maxfcn: usize,
         tolerance: f64,
     ) -> FunctionMinimum {
-        let up = fcn.error_def();
-
         // Generate seed (initial point + gradient)
         let seed = SimplexSeedGenerator::generate(fcn, trafo, strategy);
+        // ROOT checks the budget before iterating (ModularFunctionMinimizer.cxx:78-85).
+        if seed.is_valid() && fcn.num_of_calls() >= maxfcn {
+            return FunctionMinimum::with_call_limit(seed, Vec::new(), fcn.error_def());
+        }
+        Self::minimize_from(fcn, seed, maxfcn, tolerance)
+    }
+
+    /// Run Nelder–Mead from a seed. The calls that `fcn` made before count against the limit.
+    pub(crate) fn minimize_from(
+        fcn: &MnFcn,
+        seed: MinimumSeed,
+        maxfcn: usize,
+        tolerance: f64,
+    ) -> FunctionMinimum {
+        let up = fcn.error_def();
 
         if !seed.is_valid() {
             return FunctionMinimum::new(seed, Vec::new(), up);
@@ -48,11 +62,6 @@ impl SimplexMinimizer {
         // (`0.001` scaling is specific to Migrad's internal criterion, not Simplex.)
         // ROOT never lets it fall below `eps2` (ModularFunctionMinimizer.cxx:73-76).
         let minedm = (tolerance * up).max(seed.precision().eps2());
-
-        // ROOT checks the budget before iterating (ModularFunctionMinimizer.cxx:78-85).
-        if fcn.num_of_calls() >= maxfcn {
-            return FunctionMinimum::with_call_limit(seed, Vec::new(), up);
-        }
 
         // Run Nelder-Mead iteration
         let states = SimplexBuilder::minimum(fcn, &seed, maxfcn, minedm);

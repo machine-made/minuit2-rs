@@ -6,6 +6,7 @@
 - Added a web page that runs the five fits in the browser. Its engine, `minuit2-astro-engine`, exports `fit_case`, `profile_param`, `contour_pair` and `model_curve`. Christoph Deil (@cdeil) showed that the curve of 51 Peg b had too few points, and this is fixed, #64
 - Added Every public type implements `Debug`
 - Changed Lints also deny fused and reordered arithmetic, and output from the library. Fit results are unchanged
+- Changed `MnMinimize` counts the calls of Migrad, Simplex and the second Migrad together, and one call limit holds for all of them, as in ROOT. Each step had its own limit, so a limit of 200 calls allowed up to 504. In 144 difficult fits with the default limit, 130 are now valid, as in ROOT, and 141 were before. A higher `max_fcn` brings the others back. `nfcn` now reports every call; it left out all steps but one
 
 ## 0.7.2
 

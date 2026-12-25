@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //! Tests combined Migrad and Simplex minimization.
-use minuit2::{MnMigrad, MnMinimize, MnSimplex};
+use std::cell::Cell;
+
+use minuit2::{MnMigrad, MnMinimize};
 
 #[test]
 fn minimize_converges_on_quadratic() {
@@ -70,22 +72,66 @@ fn minimize_respects_fixed_and_limited_parameters() {
     );
 }
 
-/// A first Migrad that did not converge never replaces the result of the fallback, as in ROOT.
+/// All steps share the call limit. A first Migrad that did not converge never replaces the result
+/// of the fallback. Both are as in ROOT 6.36.08, which gives the values here.
 #[test]
 fn minimize_returns_simplex_if_no_step_converges() {
-    let rosenbrock = |p: &[f64]| (1.0 - p[0]).powi(2) + 100.0 * (p[1] - p[0] * p[0]).powi(2);
+    let calls = Cell::new(0);
+    let rosenbrock = |p: &[f64]| {
+        calls.set(calls.get() + 1);
+        (1.0 - p[0]).powi(2) + 100.0 * (p[1] - p[0] * p[0]).powi(2)
+    };
+    let migrad = MnMigrad::new()
+        .add("x", -1.2, 0.1)
+        .add("y", 1.0, 0.1)
+        .max_fcn(40)
+        .minimize(&rosenbrock);
+
+    calls.set(0);
     let combined = MnMinimize::new()
         .add("x", -1.2, 0.1)
         .add("y", 1.0, 0.1)
         .max_fcn(40)
         .minimize(&rosenbrock);
-    let simplex = MnSimplex::new()
-        .with_strategy(2)
+    assert!(combined.reached_call_limit() && migrad.reached_call_limit());
+    // ROOT's values, written with six decimals.
+    assert!((combined.params()[0] + 1.196).abs() < 1e-6);
+    assert!((combined.params()[1] - 1.009_805).abs() < 1e-6);
+    assert!(migrad.fval() < combined.fval() - 1.0);
+    // Migrad uses the limit up, and Simplex then stops after one round.
+    assert_eq!((combined.nfcn(), calls.get()), (60, 60));
+}
+
+/// If the seed uses all calls, nothing else runs, as in ROOT.
+#[test]
+fn minimize_stops_if_the_seed_uses_all_calls() {
+    let rosenbrock = |p: &[f64]| (1.0 - p[0]).powi(2) + 100.0 * (p[1] - p[0] * p[0]).powi(2);
+    let combined = MnMinimize::new()
         .add("x", -1.2, 0.1)
         .add("y", 1.0, 0.1)
-        .max_fcn(40)
+        .max_fcn(5)
         .minimize(&rosenbrock);
-    assert!(!combined.is_valid() && !simplex.is_valid());
-    // Exact: this is the result of Simplex.
-    assert_eq!(combined.params(), simplex.params());
+    assert!(combined.reached_call_limit());
+    assert_eq!((combined.nfcn(), combined.params()), (9, vec![-1.2, 1.0]));
+}
+
+/// The second Migrad fails here, so the result is that of Simplex. The count includes both.
+/// ROOT leaves out the calls of the second Migrad.
+#[test]
+fn minimize_reports_the_calls_of_every_step() {
+    let calls = Cell::new(0);
+    let cone = |p: &[f64]| {
+        calls.set(calls.get() + 1);
+        p[0].abs() + p[1].abs()
+    };
+    let combined = MnMinimize::new()
+        .with_strategy(0)
+        .add("x", -1.2, 0.1)
+        .add("y", 1.0, 0.1)
+        .max_fcn(100)
+        .minimize(&cone);
+    assert!(combined.is_valid());
+    assert!(calls.get() > 100);
+    assert_eq!(combined.nfcn(), calls.get());
+    assert_eq!(combined.user_state().nfcn(), calls.get());
 }

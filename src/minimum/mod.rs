@@ -177,6 +177,9 @@ impl FunctionMinimum {
     }
 
     /// Return the saved iteration states, excluding the seed.
+    ///
+    /// If no step found a better point but calls were made after the seed, the last state repeats
+    /// the point of the seed with the full call count.
     #[must_use]
     pub fn states(&self) -> &[MinimumState] {
         &self.states
@@ -286,6 +289,19 @@ impl FunctionMinimum {
         self.up = up;
         let rebuilt = Self::build_user_state(&self.seed, self.state(), up);
         self.user_state = rebuilt;
+    }
+
+    /// Report the calls of a whole search that went on after this minimum.
+    #[must_use]
+    pub(crate) fn with_nfcn(mut self, nfcn: usize) -> Self {
+        if self.states.is_empty() {
+            self.states.push(self.seed.state().clone());
+        }
+        if let Some(last) = self.states.last_mut() {
+            last.set_nfcn(nfcn);
+        }
+        self.user_state.set_nfcn(nfcn);
+        self
     }
 
     /// Replace the user state (used by Hesse to inject covariance info).
