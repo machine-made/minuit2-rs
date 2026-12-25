@@ -322,6 +322,88 @@ fn results_that_differ_from_root_are_on_the_level() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Point order, start and repeated points of each contour, checked without this package.
+///
+/// A valley is mapped to the plane where its contour is a circle. A few points on a thin curved
+/// contour give a polygon that crosses itself, and there they do not.
+#[test]
+fn contour_points_are_in_order_and_there_once() {
+    /// The refits of the ends are this accurate, in widths of the contour.
+    const SAME: f64 = 1e-3;
+    /// A limit cuts the contour of fit 129 into two parts, so one line cannot follow it. The valley
+    /// of fit 192 rises 24 times the error of `y`: the search between the left and the lowest end
+    /// finds a point on the other side of the valley, in ROOT too.
+    const OUT_OF_ORDER: [u64; 2] = [129, 192];
+
+    let (mut checked, mut wrong) = (0, Vec::new());
+    for case in cases() {
+        let results = expected(&case);
+        let points: Vec<[f64; 2]> = results
+            .get("contour")
+            .and_then(|contour| contour["points"].as_array())
+            .into_iter()
+            .flatten()
+            .map(|point| [0, 1].map(|i| number(&point[i])))
+            .collect();
+        if points.is_empty() {
+            continue;
+        }
+        checked += 1;
+        let id = case["id"].as_u64().unwrap();
+        let scaled = in_widths(&points);
+        let highest = scaled.iter().map(|p| p[0]).fold(f64::MIN, f64::max);
+        if highest - scaled[0][0] > SAME {
+            wrong.push(format!("fit {id}: does not start at the highest x"));
+        }
+        for (i, a) in scaled.iter().enumerate() {
+            for b in &scaled[i + 1..] {
+                if (a[0] - b[0]).hypot(a[1] - b[1]) <= SAME {
+                    wrong.push(format!("fit {id}: {a:?} twice"));
+                }
+            }
+        }
+        let plane: Vec<[f64; 2]> = if case["model"] == "valley" {
+            let c = [0, 1, 2].map(|i| number(&case["constants"][i]));
+            let circle = |&[x, y]: &[f64; 2]| [x - c[1], c[2].sqrt() * (y - c[0] * x * x)];
+            points.iter().map(circle).collect()
+        } else {
+            points
+        };
+        if is_counterclockwise(&in_widths(&plane)) == OUT_OF_ORDER.contains(&id) {
+            wrong.push(format!("fit {id}: order of the points"));
+        }
+    }
+    assert!(checked >= 43, "{checked}");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Points in units of the width and height of their contour.
+fn in_widths(points: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let width = [0, 1].map(|i| {
+        let values = points.iter().map(|p| p[i]);
+        values.clone().fold(f64::MIN, f64::max) - values.fold(f64::MAX, f64::min)
+    });
+    let scale = |p: &[f64; 2]| [p[0] / width[0], p[1] / width[1]];
+    points.iter().map(scale).collect()
+}
+
+/// Whether the polygon goes around once, counterclockwise, and no two sides cross.
+fn is_counterclockwise(points: &[[f64; 2]]) -> bool {
+    // Twice the area of a triangle, positive if its corners are counterclockwise.
+    let turn = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| {
+        (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    };
+    let next = points.iter().cycle().skip(1);
+    let sides: Vec<_> = points.iter().copied().zip(next.copied()).collect();
+    let area: f64 = sides.iter().map(|&(a, b)| turn([0.0; 2], a, b)).sum();
+    let crosses = sides.iter().enumerate().any(|(i, &(a, b))| {
+        sides[i + 1..].iter().any(|&(c, d)| {
+            turn(a, b, c) * turn(a, b, d) < 0.0 && turn(c, d, a) * turn(c, d, b) < 0.0
+        })
+    });
+    area > 0.0 && !crosses
+}
+
 /// Another compiler or processor can round differently. The noise stands for that.
 ///
 /// A search that ends close to one of its limits can take one more step with noise. With 1,000

@@ -74,6 +74,10 @@ impl<'a> MnContours<'a> {
     /// and not a point of the result. A line through the points cuts it off. ROOT
     /// returns points there that are below the level.
     ///
+    /// A narrow contour that bends by more than its own width, such as a curved valley, can have
+    /// some points in the wrong order, and fewer points than requested, as in ROOT. Every point is
+    /// on the level, but a line through the points can then jump across the contour.
+    ///
     /// Returns an empty vector if the fit or any MINOS side is invalid, if one of
     /// the extremes is not found within the calls, or if a refit falls below the
     /// fitted minimum by more than 1 percent of the error definition.

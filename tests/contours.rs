@@ -315,7 +315,7 @@ fn contour_of_a_fit_at_a_limit_has_each_point_once() {
         }
         // The result starts at the highest x. Both contours are symmetric in y or in x and y.
         let highest = points.iter().map(|p| p.0).fold(f64::MIN, f64::max);
-        assert!((points[0].0 - highest).abs() < 1e-3, "{points:?}");
+        assert_eq!(points[0].0, highest, "{points:?}");
         // The points at the limit have its exact value.
         assert!(points.iter().any(|p| p.0 == 0.5), "{points:?}");
     }
