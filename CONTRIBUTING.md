@@ -40,6 +40,13 @@ python3 -I scripts/compare_random_starts.py PARENT HEAD
 `python3 -I scripts/refresh_random_fits.py RUNNER` writes ROOT's results again.
 A result that differs from ROOT on purpose needs a reason in `why`.
 
+A change to the search near a parameter limit, or to MINOS, needs a count of the wrong results in 15,000 random fits.
+RUNNER is the same program, and the script needs NumPy:
+
+```sh
+python3 -I verification/wrong_limits/run.py RUNNER PARENT HEAD
+```
+
 Keep the committed workload results unchanged when checking lint or documentation edits.
 The criterion benchmarks no longer run on GitHub Actions. Run on a quiet benchmark machine:
 `bash scripts/bench_x3.sh origin/main HEAD`
