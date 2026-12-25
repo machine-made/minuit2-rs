@@ -246,7 +246,8 @@ fn random_fits_match_root() {
 /// The results that differ from ROOT's come from this package, so this checks them without it.
 ///
 /// Each MINOS error must end where the lowest value with that parameter held is on the level, and
-/// each contour point must be on the level too.
+/// each contour point must be on the level too. Each MINOS error that ROOT finds must be there, and
+/// each contour: at least its four ends, and at most one point fewer than asked for.
 #[test]
 fn results_that_differ_from_root_are_on_the_level() {
     /// MINOS stops within this distance from the level, in units of the error definition.
@@ -256,11 +257,16 @@ fn results_that_differ_from_root_are_on_the_level() {
     /// A fit stops at a much smaller EDM than this.
     const FIT: f64 = 1e-6;
 
-    let (mut checked, mut wrong) = ([0; 3], Vec::new());
+    let (mut checked, mut wrong, mut lost) = ([0; 3], Vec::new(), Vec::new());
     for case in cases() {
         let results = expected(&case);
         let fit = &results["fit"];
         let mut check = |kind: usize, name: String, held: &[(usize, f64)], limit: f64| {
+            for &(parameter, value) in held {
+                if !profile::is_allowed(&case, parameter, value) {
+                    wrong.push(format!("fit {} {name}: outside the limits", case["id"]));
+                }
+            }
             let level = if held.is_empty() { 0.0 } else { 1.0 };
             if let Some(lowest) = profile::lowest(&case, held) {
                 checked[kind] += 1;
@@ -275,9 +281,14 @@ fn results_that_differ_from_root_are_on_the_level() {
         }
         if !case["ours"]["minos"].is_null() {
             let errors = results["minos"].as_array().unwrap();
-            for (parameter, result) in run::list(&case["minos"]).into_iter().zip(errors) {
+            let parameters = run::list(&case["minos"]);
+            for (place, (parameter, result)) in parameters.into_iter().zip(errors).enumerate() {
                 for side in 0..2 {
-                    if result["valid"][side] == true && result["at_limit"][side] == false {
+                    let is_valid = result["valid"][side] == true;
+                    if !is_valid && case["root"]["minos"][place]["valid"][side] == true {
+                        lost.push(format!("fit {} MINOS {parameter} {side}", case["id"]));
+                    }
+                    if is_valid && result["at_limit"][side] == false {
                         let best = number(&fit["values"][parameter]);
                         let end = best + number(&result["errors"][side]);
                         let name = format!("MINOS {parameter} {side}");
@@ -288,12 +299,20 @@ fn results_that_differ_from_root_are_on_the_level() {
         }
         if !case["ours"]["contour"].is_null() {
             let pair = run::list(&case["contour"]);
-            for point in results["contour"]["points"].as_array().unwrap() {
+            let points = results["contour"]["points"].as_array().unwrap();
+            // ROOT can give two ends that are the same point, and we give it once.
+            let in_root = case["root"]["contour"]["points"].as_array();
+            let least = (run::list(&case["contour"])[2] - 1).max(4);
+            if points.len() < least.min(in_root.map_or(0, Vec::len)) {
+                lost.push(format!("fit {} contour", case["id"]));
+            }
+            for point in points {
                 let held = [0, 1].map(|i| (pair[i], number(&point[i])));
                 check(1, format!("contour {point}"), &held, CONTOUR);
             }
         }
     }
+    assert!(lost.is_empty(), "{}", lost.join("\n"));
     // The formulas cover most of these results. This fails if a change loses them.
     assert!(
         checked[0] >= 34 && checked[1] >= 200 && checked[2] >= 1,

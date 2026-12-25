@@ -31,7 +31,8 @@ enum Look {
 /// Go on from each limit with a lower point inside, and tell how the search ended.
 ///
 /// If the user supplies the gradient, `user` holds it, and its sign shows the wrong limit;
-/// otherwise the second derivative does. A fit at a right limit costs no call of the function.
+/// otherwise the second derivative does. A fit at a right limit costs no call of the function,
+/// except eight calls where the user's gradient is close to zero.
 /// `restart` runs a new search from the given parameters, and returns its states with the seed.
 /// A new search that does not end at least as low is dropped, and the fit is not valid: a lower
 /// point is known, but no minimum there.
@@ -59,8 +60,8 @@ pub(super) fn leave_wrong_limits(
         let end = match lower_point(fcn, seed.trafo(), state, maxfcn, edmval, user) {
             Look::Nothing => BuilderStatus::Finished,
             Look::CallLimit => BuilderStatus::CallLimit,
-            Look::Lower(_) if searches == 0 => BuilderStatus::AboveMaxEdm,
             Look::Lower(_) if fcn.num_of_calls() >= maxfcn => BuilderStatus::CallLimit,
+            Look::Lower(_) if searches == 0 => BuilderStatus::AboveMaxEdm,
             Look::Lower(start) => {
                 searches = searches.saturating_sub(1);
                 let (more, end) = restart(&start);
@@ -110,9 +111,10 @@ fn lower_point(
         let falls = if let Some(user) = user {
             // The state has the slope per internal unit, which is zero right on a limit.
             let slopes = slopes.get_or_insert_with(|| user.gradient(&external));
-            // A convex function gains at most this much. An unknown slope tells nothing.
-            let gain = slopes.get(ext).map_or(f64::NAN, |slope| -slope * inside);
-            gain > edmval || gain.is_nan()
+            // A function that rises by more than the EDM goal has its limit confirmed. A flatter
+            // slope tells nothing, because the function can still fall further inside.
+            let rise = slopes.get(ext).map_or(f64::NAN, |slope| slope * inside);
+            rise <= edmval || rise.is_nan()
         } else {
             curvature < 0.0
         };
@@ -221,6 +223,8 @@ mod tests {
     fn a_fit_that_comes_back_to_the_wrong_limit_is_not_valid() {
         let end = searches(0.0, -1.0, 100);
         assert_eq!(end, (2, 3, BuilderStatus::AboveMaxEdm));
+        // The third try is the last call, and no search is left either.
+        assert_eq!(searches(0.0, -1.0, 3), (2, 3, BuilderStatus::CallLimit));
     }
 
     #[test]

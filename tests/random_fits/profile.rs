@@ -57,6 +57,12 @@ fn range(parameter: &Value) -> Range {
     ]
 }
 
+/// Whether the parameter can have this value. Both ends of a limit are allowed.
+pub(super) fn is_allowed(case: &Value, parameter: usize, value: f64) -> bool {
+    let [lower, upper] = range(&case["parameters"][parameter]);
+    value.is_finite() && (lower..=upper).contains(&value)
+}
+
 fn is_held(range: &Range) -> bool {
     range[0].to_bits() == range[1].to_bits()
 }
@@ -137,8 +143,9 @@ fn decay(ranges: &[Range], value: impl Fn(&[f64]) -> f64) -> f64 {
 }
 
 /// Three terms that are linear in `x`, so only `y` needs a scan. Its minimum is at (3, 0.5).
+/// The best `y` is far from 0.5 when `x` is held at a small value.
 fn beale(ranges: &[Range], value: impl Fn(&[f64]) -> f64) -> f64 {
-    scan(0.0, 1.0, |y| {
+    scan(-5.0, 5.0, |y| {
         let y = y.clamp(ranges[1][0], ranges[1][1]);
         let x = vertex(|x| value(&[x, y]));
         value(&[x.clamp(ranges[0][0], ranges[0][1]), y])

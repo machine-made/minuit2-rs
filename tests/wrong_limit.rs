@@ -288,3 +288,89 @@ fn minos_refits_leave_the_wrong_limit() {
     // MINOS stops within 0.01 of the level. It ends ten times closer on this quadratic.
     assert!((level - 1.0).abs() < 1e-3, "the level is {level}");
 }
+
+/// `sign * (x^2 + offset * x)`, with its gradient.
+struct Hill {
+    sign: f64,
+    offset: f64,
+}
+
+impl FCN for Hill {
+    fn value(&self, p: &[f64]) -> f64 {
+        self.sign * (p[0] * p[0] + self.offset * p[0])
+    }
+}
+
+impl FCNGradient for Hill {
+    fn gradient(&self, p: &[f64]) -> Vec<f64> {
+        vec![self.sign * (2.0 * p[0] + self.offset)]
+    }
+}
+
+/// A slope of zero at the limit does not tell whether the function falls further inside.
+#[test]
+fn a_gradient_of_zero_at_a_limit_is_not_enough() {
+    for strategy in 0..=2 {
+        for offset in [0.0, 1e-9, -1e-9] {
+            for (sign, best) in [(-1.0, 1.0), (1.0, 0.0)] {
+                let fcn = Hill { sign, offset };
+                let minimum = MnMigrad::new()
+                    .with_strategy(strategy)
+                    .add_limited("x", 0.0, 0.1, 0.0, 1.0)
+                    .minimize_grad(&fcn);
+                let name = format!("strategy {strategy}, sign {sign}, offset {offset}");
+                assert!(minimum.is_valid(), "{name}");
+                // The goal of the EDM is 2e-4, and the value has at least this curvature.
+                let above = minimum.fval() - fcn.value(&[best]);
+                assert!(above.abs() < 2e-4, "{name}: {above:e} above the minimum");
+            }
+        }
+    }
+}
+
+/// `x^2 exp(-b t) + c` against exact values. The derivative for `x` is always zero at `x = 0`,
+/// because the model depends on its square.
+struct Amplitude;
+
+impl Amplitude {
+    /// The difference from the data and the exponential, at each of six times.
+    fn terms(p: &[f64]) -> [(f64, f64, f64); 6] {
+        [0.0, 1.0, 2.0, 3.0, 4.0, 5.0_f64].map(|t| {
+            let decay = (-p[1] * t).exp();
+            let data = 1.5 * (-0.4 * t).exp() + 0.7;
+            (t, p[0] * p[0] * decay + p[2] - data, decay)
+        })
+    }
+}
+
+impl FCN for Amplitude {
+    fn value(&self, p: &[f64]) -> f64 {
+        Self::terms(p).iter().map(|(_, off, _)| off * off).sum()
+    }
+}
+
+impl FCNGradient for Amplitude {
+    fn gradient(&self, p: &[f64]) -> Vec<f64> {
+        let mut slopes = vec![0.0; 3];
+        for (t, off, decay) in Self::terms(p) {
+            slopes[0] += 4.0 * off * p[0] * decay;
+            slopes[1] -= 2.0 * off * p[0] * p[0] * t * decay;
+            slopes[2] += 2.0 * off;
+        }
+        slopes
+    }
+}
+
+#[test]
+fn a_fit_leaves_a_limit_where_the_gradient_is_zero() {
+    let minimum = MnMigrad::new()
+        .with_strategy(0)
+        .add_limited("x", 2.6, 0.19, 0.0, 3.0)
+        .add_limited("b", 1.1, 0.035, 0.0, 2.0)
+        .add("c", 2.6, 0.028)
+        .minimize_grad(&Amplitude);
+    assert!(minimum.is_valid());
+    // The data are exact, so the lowest value is 0. At the limit it is 1.2. The goal of the EDM
+    // is 2e-4, and ten times that is allowed, as in the other fits.
+    assert!(minimum.fval() < 2e-3, "{}", minimum.fval());
+}
