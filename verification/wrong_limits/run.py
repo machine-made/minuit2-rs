@@ -34,9 +34,11 @@ import tarfile
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FITS = Path("tests") / "random_fits"
@@ -44,6 +46,9 @@ TEST = ["cargo", "test", "--release", "--quiet", "--test", "random_fits", "rando
 
 Case = dict[str, Any]
 Result = dict[str, Any]
+Value = Callable[[list[float]], float]
+Gradient = Callable[[list[float]], list[float]]
+Array = NDArray[np.float64]
 
 
 def rounded(value: float) -> float:
@@ -136,10 +141,12 @@ def minos_cases(seed: int, count: int) -> list[Case]:
     return cases
 
 
-def load_refresh_script() -> Any:
+def load_refresh_script() -> ModuleType:
     """Load the script that runs ROOT for the cases of `tests/random_fits`."""
     path = REPO_ROOT / "scripts" / "refresh_random_fits.py"
     spec = importlib.util.spec_from_file_location("refresh_random_fits", path)
+    if spec is None or spec.loader is None:
+        sys.exit(f"Cannot load {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -172,34 +179,34 @@ def our_results(revision: str, cases: list[Case]) -> list[Result]:
     return results
 
 
-def objective(case: Case) -> tuple[Callable, Callable]:
+def objective(case: Case) -> tuple[Value, Gradient]:
     """Return the function of a Migrad case and its gradient."""
     if case["model"] == "quadratic":
 
-        def value(p):
+        def value(p: list[float]) -> float:
             x, y, z = p[0] - 1, p[1] + 2, p[2] - 0.5
             return 3 * x * x + 2 * y * y + z * z + x * y + 0.5 * y * z
 
-        def gradient(p):
+        def gradient(p: list[float]) -> list[float]:
             x, y, z = p[0] - 1, p[1] + 2, p[2] - 0.5
             return [6 * x + y, 4 * y + x + 0.5 * z, 2 * z + 0.5 * y]
 
     elif case["model"] == "valley":
         bend, center, wall = case["constants"]
 
-        def value(p):
+        def value(p: list[float]) -> float:
             return wall * (p[1] - bend * p[0] ** 2) ** 2 + (center - p[0]) ** 2
 
-        def gradient(p):
+        def gradient(p: list[float]) -> list[float]:
             off = p[1] - bend * p[0] ** 2
             return [-4 * wall * bend * off * p[0] - 2 * (center - p[0]), 2 * wall * off]
 
     else:
 
-        def value(p):
+        def value(p: list[float]) -> float:
             return (p[0] ** 2 - 1) ** 2 + 0.3 * p[0] + 4 * p[1] ** 2 + p[0] * p[1]
 
-        def gradient(p):
+        def gradient(p: list[float]) -> list[float]:
             return [4 * p[0] * (p[0] ** 2 - 1) + 0.3 + p[1], 8 * p[1] + p[0]]
 
     return value, gradient
@@ -237,7 +244,7 @@ def ranges(case: Case) -> list[tuple[float, float]]:
     return [(p.get("lower", -np.inf), p.get("upper", np.inf)) for p in case["parameters"]]
 
 
-def quadratic_profile(case: Case, held: int, places: np.ndarray) -> np.ndarray:
+def quadratic_profile(case: Case, held: int, places: Array) -> Array:
     """Return the lowest value of a quadratic form with one parameter held at each place."""
     size = len(case["parameters"])
     if case["model"] == "quadratic":
@@ -274,21 +281,21 @@ DATA = 2 / (1 + 0.7 * TIMES) + 0.3 + 0.05 * ((np.arange(12) * 7) % 5 - 2)
 POLE = -1 / 5.5 + 1e-8
 
 
-def decay_profile(case: Case, held: int, places: np.ndarray) -> np.ndarray:
+def decay_profile(case: Case, held: int, places: Array) -> Array:
     """Return the lowest value of the model `decay` with one of the first two parameters held.
 
     The model is `a / (1 + b t) + c`. It is linear in `a` and `c`, so only `b` needs a scan.
     """
     amplitude, rate, offset = ranges(case)
 
-    def value(a, b, c):
+    def value(a: Array, b: Array, c: Array) -> Array:
         rest = DATA - a[..., None] / (1 + b[..., None] * TIMES) - c[..., None]
         return (rest**2).sum(-1) / 0.05**2
 
-    def at_rate(b):
+    def at_rate(b: Array) -> Array:
         curve = 1 / (1 + b[..., None] * TIMES)
 
-        def best_c(a):
+        def best_c(a: Array) -> Array:
             return np.clip((DATA - a[..., None] * curve).mean(-1), *offset)
 
         if held == 0:
@@ -310,14 +317,16 @@ def decay_profile(case: Case, held: int, places: np.ndarray) -> np.ndarray:
     low, high = max(POLE, rate[0]), min(1e4, rate[1])
     steps = np.linspace(np.log(low - POLE + 1e-9), np.log(high - POLE + 1e-9), 200)
     steps = np.broadcast_to(steps, (len(places), 200))
+    lowest = np.full(len(places), np.inf)
     for _ in range(3):
         values = at_rate(np.clip(np.exp(steps) + POLE - 1e-9, low, high))
+        lowest = np.minimum(lowest, values.min(axis=1))
         best = values.argmin(axis=1)[:, None]
         # Look closer between the neighbours of the best rate.
         left = np.take_along_axis(steps, np.maximum(best - 1, 0), 1)
         right = np.take_along_axis(steps, np.minimum(best + 1, steps.shape[1] - 1), 1)
         steps = left + (right - left) * np.linspace(0, 1, 25)
-    return values.min(axis=1)
+    return lowest
 
 
 def is_right_error(case: Case, fit: Result, parameter: int, side: int, error: float) -> bool:
@@ -331,11 +340,11 @@ def is_right_error(case: Case, fit: Result, parameter: int, side: int, error: fl
     steps = np.concatenate([[0], 0.05 * np.cumsum(1.15 ** np.arange(60))]) * max(abs(error), 1e-6)
     places = start + sign * steps
     places = np.maximum(places, limit) if sign < 0 else np.minimum(places, limit)
+    # If the profile stays below the level up to the limit, the error ends there.
+    exact = limit - start
     for _ in range(3):
         above = profile(case, parameter, places) > level
         if not above.any():
-            # The profile stays below the level up to the limit, so the error ends there.
-            exact = limit - start
             break
         first = int(above.argmax())
         exact = places[first] - start
@@ -374,31 +383,29 @@ def main() -> int:
     # The fit program compares with these results.
     for case, result in zip(cases, root):
         case["root"] = result
-    programs = {
-        "ROOT": root,
-        args.old: our_results(args.old, cases),
-        args.new: our_results(args.new, cases),
-    }
+    before, after = our_results(args.old, cases), our_results(args.new, cases)
 
     print(f"{len(fits):,} fits, and {len(minos):,} with MINOS and contours")
     print("| | valid at a wrong limit | wrong MINOS errors | invalid MINOS errors | empty contours |")
     print("|---|---|---|---|---|")
-    wrong = {}
-    for name, results in programs.items():
-        wrong[name] = [
+    wrong = []
+    for name, results in (("ROOT", root), (args.old, before), (args.new, after)):
+        found = [
             is_valid(result["fit"]) and is_at_wrong_limit(case, result["fit"])
             for case, result in zip(fits, results)
         ]
-        cells = (sum(wrong[name]), *count_minos(minos, results[len(fits) :]))
+        wrong.append(found)
+        cells = (sum(found), *count_minos(minos, results[len(fits) :]))
         print(f"| {name} | " + " | ".join(f"{cell:,}" for cell in cells) + " |")
 
     right = still = failed = lost = more = most = 0
-    for i, (old, new) in enumerate(zip(programs[args.old], programs[args.new][: len(fits)])):
-        old, new = old["fit"], new["fit"]
-        if wrong[args.old][i]:
+    _, wrong_before, wrong_after = wrong
+    for i in range(len(fits)):
+        old, new = before[i]["fit"], after[i]["fit"]
+        if wrong_before[i]:
             failed += not is_valid(new)
-            still += wrong[args.new][i]
-            right += is_valid(new) and not wrong[args.new][i]
+            still += wrong_after[i]
+            right += is_valid(new) and not wrong_after[i]
         elif is_valid(old):
             lost += not is_valid(new)
             more += new["calls"] > old["calls"]
