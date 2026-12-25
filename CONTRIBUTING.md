@@ -36,6 +36,12 @@ A change that must keep every result needs a bit-for-bit comparison with its par
 python3 -I scripts/compare_random_starts.py PARENT HEAD
 ```
 
+A change to the call limit of `MnMinimize` needs a comparison of its 14,400 difficult fits with ROOT:
+
+```sh
+python3 -I verification/call_limits/run.py PARENT HEAD
+```
+
 `tests/random_fits` compares 202 fits with ROOT in the normal test run.
 `python3 -I scripts/refresh_random_fits.py RUNNER` writes ROOT's results again.
 A result that differs from ROOT on purpose needs a reason in `why`.

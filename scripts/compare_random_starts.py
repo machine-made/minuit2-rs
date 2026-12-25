@@ -41,7 +41,9 @@ minuit2 = {{ path = "{source}" }}
 """
 
 
-def results(revision: str, work: Path, program: str, toolchain: str) -> list[str]:
+def results(
+    revision: str, work: Path, program: str, toolchain: str, *arguments: str
+) -> list[str]:
     """Build the program against a revision and return its output lines."""
     source = work / "source"
     archive = subprocess.check_output(["git", "archive", "--format=tar", revision], cwd=REPO_ROOT)
@@ -52,7 +54,7 @@ def results(revision: str, work: Path, program: str, toolchain: str) -> list[str
     (crate / "src" / "main.rs").write_text(program)
     (crate / TOOLCHAIN.name).write_text(toolchain)
     (crate / "Cargo.toml").write_text(MANIFEST.format(source=source.as_posix()))
-    command = ["cargo", "run", "--release", "--quiet"]
+    command = ["cargo", "run", "--release", "--quiet", "--", *arguments]
     return subprocess.check_output(command, cwd=crate, text=True).splitlines()
 
 
