@@ -6,6 +6,7 @@
 //! Uses a builder pattern to configure parameters, then call `minimize()`.
 
 pub mod builder;
+mod limits;
 pub mod minimizer;
 pub mod seed;
 
@@ -121,6 +122,15 @@ impl MnMigrad {
     }
 
     /// Set maximum number of function calls. Default = 200 + 100*n + 5*n^2.
+    ///
+    /// A fit that ends at a parameter limit is checked if the function seems to fall towards the
+    /// inside, or if the user's gradient is close to zero there. Each check takes up to 8 calls
+    /// for each such parameter. If it finds a lower point, the fit goes on from there with more
+    /// calls, and can be checked again. If the calls run out first, the fit reports its call limit
+    /// and is not valid, because the parameter limit could be wrong.
+    ///
+    /// The limit is checked between the steps of a fit, and a step that has begun is completed. A
+    /// new start is one step, so the total can end above the limit. The result reports every call.
     #[must_use]
     pub fn max_fcn(mut self, max: usize) -> Self {
         self.max_fcn = Some(max);

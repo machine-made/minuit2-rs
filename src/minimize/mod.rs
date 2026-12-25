@@ -142,9 +142,9 @@ impl MnMinimize {
     ///    is valid, and that of Simplex if not.
     ///
     /// All steps share one call count and the limit of [`max_fcn`](Self::max_fcn), as in ROOT.
-    /// Each step checks the limit between its iterations, so the total can end a little above it.
-    /// If the start alone uses all calls, no other step runs. The result reports the calls of all
-    /// steps.
+    /// Each step checks the limit between its iterations, so the total can end above it. If the
+    /// start alone uses all calls, no other step runs. If the first Migrad uses them later, Simplex
+    /// still makes its first round. The result reports the calls of all steps.
     ///
     /// A first Migrad that converged can still be invalid, because an error is not a finite number.
     /// The combined result then replaces it only if it is valid and not clearly higher.
