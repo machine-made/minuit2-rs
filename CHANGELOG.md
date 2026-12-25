@@ -7,7 +7,7 @@
 - Added Every public type implements `Debug`
 - Changed Lints also deny fused and reordered arithmetic, and output from the library. Fit results are unchanged
 - Fixed Migrad goes on from a limit at which the function falls towards the inside. The gradient in internal coordinates is zero there too, so Migrad stopped and reported a valid fit, as ROOT does. In 12,000 random fits this happened in 109, and now 96 of them end at a lower point inside the limits, 12 stay close to the limit, and 1 is not valid. No right fit lost its validity. MINOS and `MnContours` use the same search for their refits: in 3,000 random fits, 31 MINOS errors were wrong, and now 1 is. Of the other fits, 52 take up to 8 more calls. A fit that comes back to the wrong limit is above the EDM limit, so it is not valid
-- Changed `MnMinimize` counts the calls of Migrad, Simplex and the second Migrad together, and one call limit holds for all of them, as in ROOT. Each step had its own limit, so a limit of 200 calls allowed up to 504. In 144 difficult fits with the default limit, 130 are now valid, as in ROOT, and 141 were before. A higher `max_fcn` brings the others back. `nfcn` now reports every call; it left out all steps but one
+- Changed `MnMinimize` counts the calls of Migrad, Simplex and the second Migrad together, and one call limit holds for all of them, as in ROOT. Each step had its own limit, so a limit of 200 calls allowed up to 654. In 2,400 difficult fits with the default limit, 2,150 are now valid (ROOT: 2,149), and 2,364 were before, #88. A higher `max_fcn` brings the others back. `nfcn` now reports every call; it left out all steps but one
 
 ## 0.7.2
 
