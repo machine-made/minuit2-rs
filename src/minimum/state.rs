@@ -101,7 +101,7 @@ impl MinimumState {
     }
 
     /// Set the number of calls, to include those after this state.
-    pub(super) fn set_nfcn(&mut self, nfcn: usize) {
+    pub(crate) fn set_nfcn(&mut self, nfcn: usize) {
         self.nfcn = nfcn;
     }
 
