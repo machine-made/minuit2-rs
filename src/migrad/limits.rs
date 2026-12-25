@@ -17,16 +17,33 @@ const AT_LIMIT: f64 = 0.01;
 /// Distances from the limit at which the function is tried, as shares of the range.
 const PROBES: [f64; 8] = [0.3, 0.1, 0.03, 0.01, 3e-3, 1e-3, 3e-4, 1e-4];
 
+/// What the search for a lower point inside the limits found.
+enum Look {
+    /// A start inside the limits that is lower than the state.
+    Lower(MnUserTransformation),
+    /// No limit has a lower point inside.
+    Nothing,
+    /// The calls ran out while a limit could still be wrong.
+    CallLimit,
+}
+
 /// Go on from each limit with a lower point inside, and tell how the search ended.
 ///
 /// `exact` says that the gradient comes from the user. Its sign then shows the wrong limit;
 /// otherwise the second derivative does. A fit at a right limit costs no call.
 /// `restart` runs a new search from the given parameters, and returns its states with the seed.
+/// No try and no new search starts once `maxfcn` calls are used. The fit then ends at its call
+/// limit, because the limit of the parameter could still be wrong.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "takes the result of a search and all that is needed to run the next one"
+)]
 pub(super) fn leave_wrong_limits(
     fcn: &MnFcn,
     seed: &MinimumSeed,
     mut states: Vec<MinimumState>,
     mut stop: BuilderStatus,
+    maxfcn: usize,
     edmval: f64,
     exact: bool,
     mut restart: impl FnMut(&MnUserTransformation) -> (Vec<MinimumState>, BuilderStatus),
@@ -36,21 +53,26 @@ pub(super) fn leave_wrong_limits(
     let mut searches = seed.n_variable_params().saturating_mul(2);
     while stop == BuilderStatus::Finished {
         let state = states.last().unwrap_or_else(|| seed.state());
-        let Some(lower) = lower_point(fcn, seed.trafo(), state, edmval, exact) else {
-            if fcn.num_of_calls() > state.nfcn() {
-                let mut state = state.clone();
-                state.set_nfcn(fcn.num_of_calls());
-                states.push(state);
+        let end = match lower_point(fcn, seed.trafo(), state, maxfcn, edmval, exact) {
+            Look::Nothing => BuilderStatus::Finished,
+            Look::CallLimit => BuilderStatus::CallLimit,
+            Look::Lower(_) if searches == 0 => BuilderStatus::AboveMaxEdm,
+            Look::Lower(_) if fcn.num_of_calls() >= maxfcn => BuilderStatus::CallLimit,
+            Look::Lower(start) => {
+                searches = searches.saturating_sub(1);
+                let (more, end) = restart(&start);
+                states.extend(more);
+                stop = end;
+                continue;
             }
-            break;
         };
-        if searches == 0 {
-            return (states, BuilderStatus::AboveMaxEdm);
+        // The result reports the calls of its last state, so that one counts the tries too.
+        if fcn.num_of_calls() > state.nfcn() {
+            let mut state = state.clone();
+            state.set_nfcn(fcn.num_of_calls());
+            states.push(state);
         }
-        searches = searches.saturating_sub(1);
-        let (more, end) = restart(&lower);
-        states.extend(more);
-        stop = end;
+        return (states, end);
     }
     (states, stop)
 }
@@ -60,9 +82,10 @@ fn lower_point(
     fcn: &MnFcn,
     trafo: &MnUserTransformation,
     state: &MinimumState,
+    maxfcn: usize,
     edmval: f64,
     exact: bool,
-) -> Option<MnUserTransformation> {
+) -> Look {
     let internal = state.parameters().vec();
     let gradient = state.gradient();
     let external = trafo.transform(internal.as_slice());
@@ -84,6 +107,9 @@ fn lower_point(
             continue;
         }
         for share in PROBES {
+            if fcn.num_of_calls() >= maxfcn {
+                return Look::CallLimit;
+            }
             let mut point = external.clone();
             let value = limit + share * inside;
             if let Some(entry) = point.get_mut(ext) {
@@ -94,11 +120,11 @@ fn lower_point(
                 for (index, value) in point.into_iter().enumerate() {
                     start.set_value(index, value);
                 }
-                return Some(start);
+                return Look::Lower(start);
             }
         }
     }
-    None
+    Look::Nothing
 }
 
 /// Return the limit next to the parameter, and the way to the other side of the range.
@@ -151,43 +177,62 @@ mod tests {
         trafo
     }
 
-    /// Run with a search that always comes back to the limit, and count the searches.
-    fn searches(value: f64, g2: f64) -> (usize, usize, BuilderStatus) {
+    /// Run with a search that always comes back to the limit. Return the number of searches,
+    /// the calls that the last state reports, and how the search ended.
+    fn searches(value: f64, g2: f64, maxfcn: usize) -> (usize, usize, BuilderStatus) {
         let trafo = limited();
         let falls = |p: &[f64]| -p[0];
         let fcn = MnFcn::new(&falls, &trafo);
         let mut count = 0_usize;
-        let (_, stop) = leave_wrong_limits(
+        let (states, stop) = leave_wrong_limits(
             &fcn,
             &seed(&trafo, value, g2),
             Vec::new(),
             BuilderStatus::Finished,
+            maxfcn,
             1e-4,
             false,
             |_| {
                 count += 1;
-                (
-                    vec![seed(&trafo, value, g2).state().clone()],
-                    BuilderStatus::Finished,
-                )
+                let mut state = seed(&trafo, value, g2).state().clone();
+                state.set_nfcn(fcn.num_of_calls());
+                (vec![state], BuilderStatus::Finished)
             },
         );
-        (count, fcn.num_of_calls(), stop)
+        let reported = states.last().map_or(0, MinimumState::nfcn);
+        assert_eq!(reported, fcn.num_of_calls());
+        (count, reported, stop)
     }
 
     #[test]
     fn a_fit_that_comes_back_to_the_wrong_limit_is_not_valid() {
-        assert_eq!(searches(0.0, -1.0), (2, 3, BuilderStatus::AboveMaxEdm));
+        let end = searches(0.0, -1.0, 100);
+        assert_eq!(end, (2, 3, BuilderStatus::AboveMaxEdm));
     }
 
     #[test]
     fn a_limit_without_a_lower_point_ends_the_search() {
-        assert_eq!(searches(-1.0, -1.0), (0, 8, BuilderStatus::Finished));
+        let end = searches(-1.0, -1.0, 100);
+        assert_eq!(end, (0, 8, BuilderStatus::Finished));
+        // The last try may use the last call.
+        assert_eq!(searches(-1.0, -1.0, 8), end);
     }
 
     #[test]
     fn a_right_limit_is_not_tried() {
-        assert_eq!(searches(0.0, 1.0), (0, 0, BuilderStatus::Finished));
+        let end = (0, 0, BuilderStatus::Finished);
+        assert_eq!(searches(0.0, 1.0, 100), end);
+        assert_eq!(searches(0.0, 1.0, 0), end);
+    }
+
+    #[test]
+    fn no_try_and_no_search_starts_after_the_last_call() {
+        // The tries end at the limit, before they are complete.
+        assert_eq!(searches(-1.0, -1.0, 0), (0, 0, BuilderStatus::CallLimit));
+        assert_eq!(searches(-1.0, -1.0, 3), (0, 3, BuilderStatus::CallLimit));
+        // The last call finds a lower point, and none is left for the search from there.
+        assert_eq!(searches(0.0, -1.0, 1), (0, 1, BuilderStatus::CallLimit));
+        assert_eq!(searches(0.0, -1.0, 2), (1, 2, BuilderStatus::CallLimit));
     }
 
     #[test]

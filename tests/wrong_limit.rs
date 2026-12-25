@@ -56,6 +56,7 @@ fn assert_minimum(fcn: &Quadratic, minimum: &FunctionMinimum, exact: f64, tolera
     assert!(minimum.is_valid());
     let above = minimum.fval() - exact;
     let allowed = 10.0 * 0.002 * tolerance * fcn.up;
+    // The value is a sum of rounded terms, so it can be a little below the exact minimum.
     assert!(
         (-1e-12..=allowed).contains(&above),
         "{:?} is {above:e} above the minimum",
@@ -119,6 +120,27 @@ fn a_fit_with_a_gradient_leaves_a_limit_that_it_starts_on() {
     assert_minimum(&fcn, &minimum, 0.0, 0.1);
 }
 
+/// The fit stops at the lower limit of `z` after 12 calls. ROOT calls it valid from a limit of 13
+/// calls on. The next call finds a lower point, the seed there takes 11, and the search one more.
+#[test]
+fn a_fit_that_runs_out_of_calls_at_a_wrong_limit_is_not_valid() {
+    for (max_fcn, calls) in [(12, 12), (13, 13), (14, 24), (24, 24), (25, 25)] {
+        let fcn = Quadratic::new(1.0, false);
+        let minimum = MnMigrad::new()
+            .with_strategy(0)
+            .tolerance(10.0)
+            .add_lower_limited("x", 14.2, 1.65, 14.19)
+            .add_upper_limited("y", 0.04779, 0.01, 10.86)
+            .add_limited("z", 0.7504, 1.0, 0.7331, 3.913)
+            .max_fcn(max_fcn)
+            .minimize_grad(&fcn);
+        assert!(!minimum.is_valid(), "limit {max_fcn}");
+        assert!(minimum.reached_call_limit(), "limit {max_fcn}");
+        assert_eq!(minimum.nfcn(), calls, "limit {max_fcn}");
+        assert_eq!(fcn.calls.get(), calls, "limit {max_fcn}");
+    }
+}
+
 #[test]
 fn a_right_limit_costs_no_call() {
     // Both limits are right: the function rises from each of them towards the inside.
@@ -163,5 +185,6 @@ fn minos_refits_leave_the_wrong_limit() {
     };
     let end = minimum.params()[0] + error.lower_error();
     let level = profile(end) - minimum.fval();
+    // MINOS stops within 0.01 of the level. It ends ten times closer on this quadratic.
     assert!((level - 1.0).abs() < 1e-3, "the level is {level}");
 }

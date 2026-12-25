@@ -74,13 +74,18 @@ impl VariableMetricMinimizer {
 
         // Run variable-metric iteration
         let (states, stop) = VariableMetricBuilder::run(fcn, &seed, strategy, maxfcn, edmval);
-        let (states, stop) = leave_wrong_limits(fcn, &seed, states, stop, edmval, false, |start| {
+        let restart = |start: &MnUserTransformation| {
             let seed = MigradSeedGenerator::generate(fcn, start, strategy);
             let mut states = vec![seed.state().clone()];
+            if fcn.num_of_calls() >= maxfcn {
+                return (states, BuilderStatus::CallLimit);
+            }
             let (more, stop) = VariableMetricBuilder::run(fcn, &seed, strategy, maxfcn, edmval);
             states.extend(more);
             (states, stop)
-        });
+        };
+        let (states, stop) =
+            leave_wrong_limits(fcn, &seed, states, stop, maxfcn, edmval, false, restart);
 
         with_status(seed, states, up, stop)
     }
@@ -114,20 +119,25 @@ impl VariableMetricMinimizer {
         // Run variable-metric iteration with analytical gradient calculator
         let (states, stop) =
             VariableMetricBuilder::run_with_gradient(&mn_fcn, fcn, &seed, strategy, maxfcn, edmval);
+        let restart = |start: &MnUserTransformation| {
+            let own = MigradSeedGenerator::generate_with_gradient(fcn, start, strategy);
+            // That seed counts only its own calls.
+            mn_fcn.add_calls(own.nfcn());
+            let mut state = own.state().clone();
+            state.set_nfcn(mn_fcn.num_of_calls());
+            let mut states = vec![state.clone()];
+            if mn_fcn.num_of_calls() >= maxfcn {
+                return (states, BuilderStatus::CallLimit);
+            }
+            let seed = MinimumSeed::new(state, start.clone());
+            let (more, stop) = VariableMetricBuilder::run_with_gradient(
+                &mn_fcn, fcn, &seed, strategy, maxfcn, edmval,
+            );
+            states.extend(more);
+            (states, stop)
+        };
         let (states, stop) =
-            leave_wrong_limits(&mn_fcn, &seed, states, stop, edmval, true, |start| {
-                let seed = MigradSeedGenerator::generate_with_gradient(fcn, start, strategy);
-                // This seed counts only its own calls.
-                mn_fcn.add_calls(seed.nfcn());
-                let mut state = seed.state().clone();
-                state.set_nfcn(mn_fcn.num_of_calls());
-                let mut states = vec![state];
-                let (more, stop) = VariableMetricBuilder::run_with_gradient(
-                    &mn_fcn, fcn, &seed, strategy, maxfcn, edmval,
-                );
-                states.extend(more);
-                (states, stop)
-            });
+            leave_wrong_limits(&mn_fcn, &seed, states, stop, maxfcn, edmval, true, restart);
 
         with_status(seed, states, up, stop)
     }
