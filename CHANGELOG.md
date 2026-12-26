@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added `MnScan::scan_while` ends a scan early, for example after an error in the cost function or to cancel a long scan
+- Fixed `Fit.scan` in the browser package ends at the first error of the cost function. The error did arrive, but only after a walk over the rest of the grid
+
 ## 0.8.0
 
 - Fixed Migrad goes on from a limit at which the function falls towards the inside. The gradient in internal coordinates is zero there too, so Migrad stopped and reported a valid fit, as ROOT does. In 12,000 random fits this happened in 109, and now 96 of them end at a lower point inside the limits, 12 stay close to the limit, and 1 is not valid. No right fit lost its validity. MINOS and `MnContours` use the same search for their refits: in 3,000 random fits, 31 MINOS errors were wrong, and now 1 is. Of the other fits, 68 take up to 8 more calls. A fit that comes back to the wrong limit is above the EDM limit, so it is not valid. With a gradient from the user, a slope close to zero at a limit is checked too, with up to 8 calls. A fit whose calls run out during this check reports its call limit and is not valid

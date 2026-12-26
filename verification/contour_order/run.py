@@ -89,17 +89,18 @@ def main() -> int:
     columns = [("ROOT", root), *((name, helper.our_results(name, cases)) for name in args.revisions)]
 
     print(f"{len(cases):,} contours with 12 points")
-    print("| | wrong order | no points | mean number of calls |")
-    print("|---|---|---|---|")
+    print("| | failed fits | wrong order | no points | mean number of calls |")
+    print("|---|---|---|---|---|")
     for name, results in columns:
-        contours = [result["contour"] for result in results]
-        empty = sum(not contour["points"] for contour in contours)
+        # A fit that is not valid has no contour.
+        contours = [(case, result["contour"]) for case, result in zip(cases, results) if "contour" in result]
+        empty = sum(not contour["points"] for _, contour in contours)
         wrong = sum(
             bool(contour["points"]) and not is_in_order(case, contour["points"])
-            for case, contour in zip(cases, contours)
+            for case, contour in contours
         )
-        calls = sum(contour["calls"] for contour in contours) / len(contours)
-        print(f"| {name} | {wrong:,} | {empty:,} | {calls:.0f} |")
+        calls = sum(contour["calls"] for _, contour in contours) / max(len(contours), 1)
+        print(f"| {name} | {len(results) - len(contours):,} | {wrong:,} | {empty:,} | {calls:.0f} |")
     return 0
 
 

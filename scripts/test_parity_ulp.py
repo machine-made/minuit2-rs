@@ -29,7 +29,8 @@ from scripts.parity_ulp import (
 
 
 def measured(**limits: float) -> dict[str, object]:
-    return {"kind": "measured", "reason": "test rule", **limits}
+    """Return a made-up rule. Its limits fit the made-up numbers of one test and say nothing about ROOT."""
+    return {"kind": "measured", "reason": "made-up rule for a test", **limits}
 
 
 def incomplete_fields(report: dict[str, object]) -> list[str]:
@@ -154,8 +155,8 @@ class ComparisonTests(unittest.TestCase):
             "fval": 0.75,
             "points": [[1.25, 0.75], *grid],
         }
-        self.assertEqual(without_start_point(root), ({**root, "points": grid}, 1))
-        self.assertEqual(without_start_point(rust), (rust, 0))
+        self.assertEqual(without_start_point(root, 1), ({**root, "points": grid}, 1))
+        self.assertEqual(without_start_point(rust, 1), (rust, 0))
         rules: dict[str, object] = {
             "params": measured(rtol=0.0),
             "fval": measured(rtol=0.0),
@@ -164,14 +165,17 @@ class ComparisonTests(unittest.TestCase):
         for points, passes in ((grid, True), (grid[1:], False), (grid[:2], False)):
             with self.subTest(points=points):
                 results = compare_workload(
-                    "sample", root, {**root, **rust, "points": points}, rules
+                    "sample", root, {**root, **rust, "points": points}, rules, scan_parameter=1
                 )
                 failed = any(result.first_failures for result in results)
                 self.assertEqual(not failed, passes)
         # A first point that is not the start is a difference, so it must not disappear.
-        for first in ([1.25, 0.5], [1.0, 0.75]):
+        # The value of the other parameter is not the start of this scan.
+        for first in ([1.25, 0.5], [1.0, 0.75], [0.5, 0.75]):
             with self.subTest(first=first), self.assertRaises(ValueError):
-                _ = without_start_point({**root, "points": [first, *grid]})
+                _ = without_start_point({**root, "points": [first, *grid]}, 1)
+        with self.assertRaises(ValueError):
+            _ = without_start_point(root, None)
 
     def test_absolute_tolerance_boundary(self) -> None:
         for value, failed in ((0.25, False), (math.nextafter(0.25, math.inf), True)):

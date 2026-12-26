@@ -415,7 +415,10 @@ impl Fit {
             .as_ref()
             .ok_or_else(|| JsValue::from_str("run migrad first"))?;
         self.check_index(index)?;
-        let values = MnScan::new(&self.objective, min).scan(index, count, low, high);
+        // After an error, the rest of the grid has no use.
+        let values = MnScan::new(&self.objective, min).scan_while(index, count, low, high, || {
+            self.objective.failure.borrow().is_none()
+        });
         self.objective.check()?;
         let arr = Array::new();
         for (x, y) in values {
