@@ -21,6 +21,7 @@ It needs NumPy.
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib.util
 import io
 import itertools
@@ -152,6 +153,13 @@ def load_refresh_script() -> ModuleType:
     return module
 
 
+@functools.cache
+def fit_program() -> dict[Path, bytes]:
+    """Read the fit program once, so all revisions run the same one if the working tree changes."""
+    folder = REPO_ROOT / FITS
+    return {path.relative_to(folder): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+
 def our_results(revision: str, cases: list[Case]) -> list[Result]:
     """Run the fits with a revision, but with the fit program of the working tree."""
     with tempfile.TemporaryDirectory() as folder:
@@ -161,7 +169,10 @@ def our_results(revision: str, cases: list[Case]) -> list[Result]:
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(source, filter="data")
         shutil.rmtree(source / FITS, ignore_errors=True)
-        shutil.copytree(REPO_ROOT / FITS, source / FITS)
+        for name, content in fit_program().items():
+            path = source / FITS / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
         (source / FITS / "cases.json").write_text(json.dumps({"reference": {}, "cases": cases}))
         path = work / "results.json"
         environment = {
@@ -349,6 +360,9 @@ def is_right_error(case: Case, fit: Result, parameter: int, side: int, error: fl
         first = int(above.argmax())
         exact = places[first] - start
         places = np.linspace(places[max(first - 1, 0)], places[first], 33)
+    # Without a crossing and without a limit, no error is right.
+    if not np.isfinite(exact):
+        return False
     return bool(abs(error - exact) <= 0.02 * max(abs(exact), 1e-9) + 1e-9)
 
 
