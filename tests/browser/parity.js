@@ -144,6 +144,8 @@ function checkCallbacks() {
   expectError('string cost', () => text.migrad(), 'cost function must return a number');
   answer = undefined;
   expectError('undefined cost', () => text.migrad(), 'cost function must return a number');
+  answer = 1;
+  text.migrad();
   text.free();
   const nan = new Fit(() => NaN, 1);
   nan.add('x', 1, 0.1);

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Compare all 15 reference workloads bit for bit in Chromium and native Rust."""
+from __future__ import annotations
+
 import copy
 import html.parser
 import json
