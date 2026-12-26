@@ -53,6 +53,12 @@ RUNNER is the same program, and the script needs NumPy:
 python3 -I verification/wrong_limits/run.py RUNNER PARENT HEAD
 ```
 
+A change to the order or the search of contour points needs a count of the contours in the wrong order:
+
+```sh
+python3 -I verification/contour_order/run.py RUNNER PARENT HEAD
+```
+
 Keep the committed workload results unchanged when checking lint or documentation edits.
 The criterion benchmarks no longer run on GitHub Actions. Run on a quiet benchmark machine:
 `bash scripts/bench_x3.sh origin/main HEAD`

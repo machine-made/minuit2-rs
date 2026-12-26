@@ -6,11 +6,12 @@ cargo-deny = "0.22.3"
 cargo-nextest = "0.9.154"
 
 [tasks.check]
-description = "Run the gate: source rules, formatting, clippy, tests, docs, dependency policy, WebAssembly builds, traceability"
+description = "Run the gate: source rules, formatting, clippy, tests, docs, dependency policy, WebAssembly builds, comparison with ROOT, traceability"
 env = { PYO3_USE_ABI3_FORWARD_COMPATIBILITY = "1", RUSTDOCFLAGS = "-D warnings" }
 run = [
   "python3 scripts/check_rules.py .",
   "python3 -m unittest discover -s scripts -p test_check_rules.py",
+  "python3 -I scripts/test_parity_ulp.py",
   "cargo fmt --all -- --check",
   "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
   "cargo clippy --locked --workspace --all-targets -- -D warnings",
@@ -25,6 +26,8 @@ run = [
   "cargo deny --locked check",
   "cargo build --locked --target wasm32-unknown-unknown --no-default-features",
   "cargo build --locked --target wasm32-unknown-unknown",
+  # Compares fresh output with the stored ROOT results. It needs no ROOT build.
+  "python3 -I scripts/check_root_parity.py",
   "python3 scripts/generate_traceability_matrix.py",
   "python3 scripts/check_traceability_gate.py --mode non-regression",
 ]

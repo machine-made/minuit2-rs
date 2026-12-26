@@ -145,7 +145,8 @@ impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
 
     /// Scan an external parameter, returning pairs of external values and objective values.
     ///
-    /// `nsteps` is clamped to 2 through 101 intervals; both endpoints are included.
+    /// `nsteps` is the number of intervals, at least 2. Both endpoints are included, so the result has
+    /// `nsteps + 1` points and takes as many calls. ROOT counts points and puts the start point in front.
     /// Nearly equal bounds select the current value plus or minus twice its error.
     /// Bounds are clipped to parameter limits. The best value updates this scanner.
     ///
@@ -313,7 +314,7 @@ impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
         low: f64,
         high: f64,
     ) -> (usize, f64, f64, Vec<f64>) {
-        let nsteps = nsteps.clamp(2, 101);
+        let nsteps = nsteps.max(2);
         let p = self.params.trafo().parameter(par);
         let val = p.value();
         let err = p.error();
@@ -393,7 +394,8 @@ impl<'a, F: FCN + ?Sized> MnScan<'a, F> {
 
     /// Scan an external parameter, returning pairs of external values and objective values.
     ///
-    /// `nsteps` is clamped to 2 through 101 intervals; both endpoints are included.
+    /// `nsteps` is the number of intervals, at least 2. Both endpoints are included, so the result has
+    /// `nsteps + 1` points and takes as many calls. ROOT counts points and puts the start point in front.
     /// Nearly equal bounds select the current value plus or minus twice its error.
     /// Bounds are clipped to parameter limits.
     ///

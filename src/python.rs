@@ -1280,8 +1280,8 @@ impl Minuit {
             errordef: self.errordef,
         };
         // Build the grid directly (others held at their fitted values) so the
-        // result has exactly `size` points. MnParameterScan clamps nsteps to
-        // [2, 101], so it cannot honor an arbitrary `size`.
+        // result has exactly `size` points. MnParameterScan returns at least
+        // three points, so it cannot honor a smaller `size`.
         let base_pars: Vec<f64> = self
             .names
             .iter()

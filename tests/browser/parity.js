@@ -66,8 +66,8 @@ function run(name) {
   if (name === 'quadratic2_minos_p0') minos = fit.minos(0);
   if (name === 'quadratic2_minos_p1') minos = fit.minos(1);
   if (name === 'quadratic2_contours_01') contour = fit.contours(0, 1, 12);
-  if (name === 'quadratic2_scan_p0') points = fit.scan(0, 61, 0.0, 0.0);
-  if (name === 'quadratic2_scan_p1_limited') points = fit.scan(1, 61, 0.0, 0.0);
+  if (name === 'quadratic2_scan_p0') points = fit.scan(0, 60, 0.0, 0.0);
+  if (name === 'quadratic2_scan_p1_limited') points = fit.scan(1, 60, 0.0, 0.0);
   const plain = { valid: result.valid, fval: result.fval, edm: result.edm,
     nfcn: result.nfcn, params: Array.from(result.params), errors: Array.from(result.errors),
     covariance: result.covariance?.map(row => Array.from(row)) ?? null,

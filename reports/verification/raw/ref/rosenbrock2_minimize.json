@@ -1,5 +1,6 @@
 {
   "algorithm": "minimize",
+  "contour": null,
   "covariance": [
     [
       0.9976443298901663,
@@ -24,6 +25,7 @@
     0.9941491857501228,
     0.9882721512085336
   ],
+  "points": null,
   "runner": "root-minuit2",
   "valid": true,
   "workload": "rosenbrock2_minimize"

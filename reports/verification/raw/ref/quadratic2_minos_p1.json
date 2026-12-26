@@ -1,5 +1,6 @@
 {
   "algorithm": "migrad+hesse+minos",
+  "contour": null,
   "covariance": [
     [
       1.0056568252692766,
@@ -20,6 +21,7 @@
   "has_minos": true,
   "minos": {
     "lower": -0.5022384042151457,
+    "nfcn": 16,
     "parameter": 1,
     "upper": 0.5006052561112967,
     "valid": true
@@ -29,6 +31,7 @@
     1.312746182766847,
     -2.048209238569294
   ],
+  "points": null,
   "runner": "root-minuit2",
   "valid": true,
   "workload": "quadratic2_minos_p1"
