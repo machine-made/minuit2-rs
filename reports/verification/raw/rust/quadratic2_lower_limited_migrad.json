@@ -1,5 +1,6 @@
 {
   "algorithm": "migrad",
+  "contour": null,
   "covariance": [
     [
       1.005682654855859,
@@ -10,7 +11,7 @@
       0.2513968869504156
     ]
   ],
-  "edm": 1.1903211856e-07,
+  "edm": 1.1903211855952452e-07,
   "errors": [
     0.9771509803323658,
     0.47359375238978707
@@ -24,6 +25,7 @@
     1.3070916392122118,
     -2.0489034012021934
   ],
+  "points": null,
   "runner": "minuit2-rs",
   "valid": true,
   "workload": "quadratic2_lower_limited_migrad"

@@ -80,6 +80,26 @@ def flatten(value: object) -> tuple[dict[str, Number], dict[str, str]]:
     return numbers, nodes
 
 
+def from_lowest_x(value: object) -> object:
+    """Start the ring of contour points at its lowest x, without changing the order around the ring.
+
+    ROOT starts at the lowest x and minuit2-rs at the highest, so equal rings have other indices.
+    The rule does not look at the other side, so it cannot hide a difference.
+    """
+    if not isinstance(value, dict):
+        return value
+    result = object_dict(cast("object", value))
+    contour = result.get("contour")
+    if not isinstance(contour, dict):
+        return result
+    fields = object_dict(cast("object", contour))
+    points = cast("list[list[float]]", fields.get("points"))
+    if not points:
+        return result
+    start = min(range(len(points)), key=lambda index: points[index][0])
+    return {**result, "contour": {**fields, "points": points[start:] + points[:start]}}
+
+
 def tolerance_for(
     path: str, rules: dict[str, object]
 ) -> tuple[dict[str, object] | None, str]:
@@ -259,8 +279,8 @@ def compare_workload(
     rules: dict[str, object],
     divergences: dict[str, object] | None = None,
 ) -> list[FieldResult]:
-    left, left_nodes = flatten(reference)
-    right, right_nodes = flatten(candidate)
+    left, left_nodes = flatten(from_lowest_x(reference))
+    right, right_nodes = flatten(from_lowest_x(candidate))
     changed = {
         path
         for path in left_nodes.keys() | right_nodes.keys()

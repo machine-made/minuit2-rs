@@ -1,5 +1,6 @@
 {
   "algorithm": "migrad_s2",
+  "contour": null,
   "covariance": [
     [
       1.0016011727694494,
@@ -24,6 +25,7 @@
     0.9983234976420177,
     0.9966091657559704
   ],
+  "points": null,
   "runner": "root-minuit2",
   "valid": true,
   "workload": "rosenbrock2_migrad_strategy2"

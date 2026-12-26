@@ -125,6 +125,25 @@ class ComparisonTests(unittest.TestCase):
         self.assertFalse(any(result.first_failures for result in results))
         self.assertNotIn("runner", {result.path for result in results})
 
+    def test_a_contour_ring_may_start_anywhere_but_not_differ(self) -> None:
+        ring = [[0.0, 1.0], [1.0, 2.0], [2.0, 1.0], [1.0, 0.0]]
+        moved = [[0.0, 1.0], [1.0, 2.0], [2.0, 1.0], [1.0, 0.5]]
+        for candidate, passes in (
+            (ring[2:] + ring[:2], True),
+            (ring[::-1], False),
+            (moved[2:] + moved[:2], False),
+            (ring[:3], False),
+        ):
+            with self.subTest(candidate=candidate):
+                results = compare_workload(
+                    "sample",
+                    {"contour": {"points": ring}},
+                    {"contour": {"points": candidate}},
+                    {"contour.points": measured(rtol=1e-7)},
+                )
+                failed = any(result.first_failures for result in results)
+                self.assertEqual(not failed, passes)
+
     def test_absolute_tolerance_boundary(self) -> None:
         for value, failed in ((0.25, False), (math.nextafter(0.25, math.inf), True)):
             result = compare_workload(

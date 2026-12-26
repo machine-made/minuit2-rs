@@ -89,6 +89,7 @@
         "has_covariance": "flag",
         "has_minos": "flag",
         "minos.lower": "rounding",
+        "minos.nfcn": "count",
         "minos.parameter": "flag",
         "minos.upper": "rounding",
         "minos.valid": "flag",
@@ -157,6 +158,7 @@
         "has_covariance": "flag",
         "has_minos": "flag",
         "minos.lower": "rounding",
+        "minos.nfcn": "count",
         "minos.parameter": "flag",
         "minos.upper": "rounding",
         "minos.valid": "flag",
@@ -226,6 +228,7 @@
         "has_minos": "flag",
         "nfcn": "count",
         "params": "rounding",
+        "points": "rounding",
         "valid": "flag"
       }
     },
@@ -240,6 +243,9 @@
         "nfcn_rel_warn": 0.8
       },
       "parity": {
+        "contour.points": "rounding",
+        "contour.xMinosValid": "flag",
+        "contour.yMinosValid": "flag",
         "covariance": "rounding",
         "edm": "rounding",
         "errors": "rounding",
@@ -402,6 +408,7 @@
         "has_minos": "flag",
         "nfcn": "count",
         "params": "rounding",
+        "points": "rounding",
         "valid": "flag"
       }
     }
@@ -432,7 +439,7 @@
     "rounding": {
       "kind": "measured",
       "rtol": 1e-07,
-      "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance or Minos value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
+      "reason": "Rounding. The two ROOT builds differ by at most 9.9e-8 relative in any fval, edm outside the edm_goal workloads, parameter, error, covariance, Minos value, contour coordinate or scan value (root_spread.json, covariance of quadratic2_minos_p0). minuit2-rs does not repeat ROOT's operation order (nalgebra against ROOT's own matrix code) and finite differences amplify rounding, so the spread of one field of one pair of builds is not a bound; the largest over the workload set, rounded up to one digit, is used."
     },
     "edm_goal": {
       "kind": "measured",

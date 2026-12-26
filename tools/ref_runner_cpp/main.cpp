@@ -256,6 +256,9 @@ struct RunResult {
    unsigned int minos_parameter = 0;
    double minos_lower = 0.0;
    double minos_upper = 0.0;
+   unsigned int minos_nfcn = 0;
+   bool has_scan = false;
+   std::vector<std::vector<double>> scan_points;
    bool has_contour = false;
    bool contour_x_minos_valid = false;
    bool contour_y_minos_valid = false;
@@ -315,11 +318,13 @@ std::string to_json(RunResult const &r)
       oss << "\"valid\":" << (r.minos_valid ? "true" : "false") << ",";
       oss << "\"parameter\":" << r.minos_parameter << ",";
       oss << "\"lower\":" << std::setprecision(17) << r.minos_lower << ",";
-      oss << "\"upper\":" << std::setprecision(17) << r.minos_upper;
+      oss << "\"upper\":" << std::setprecision(17) << r.minos_upper << ",";
+      oss << "\"nfcn\":" << r.minos_nfcn;
       oss << "}";
    } else {
       oss << "\"minos\":null";
    }
+   oss << ",\"points\":" << (r.has_scan ? to_json_matrix(r.scan_points) : "null");
    if (r.has_contour) {
       oss << ",\"contour\":{\"points\":" << to_json_matrix(r.contour_points);
       oss << ",\"xMinosValid\":" << (r.contour_x_minos_valid ? "true" : "false");
@@ -356,6 +361,14 @@ void fill_common(RunResult &result, FunctionMinimum const &minimum)
    if (state.HasCovariance()) {
       result.has_covariance = true;
       result.covariance = covariance_to_dense(state.Covariance());
+   }
+}
+
+void fill_scan(RunResult &result, std::vector<std::pair<double, double>> const &points)
+{
+   result.has_scan = true;
+   for (auto const &point : points) {
+      result.scan_points.push_back({point.first, point.second});
    }
 }
 
@@ -444,6 +457,7 @@ RunResult run_quadratic2_minos_p0()
    result.minos_parameter = me.Parameter();
    result.minos_lower = me.Lower();
    result.minos_upper = me.Upper();
+   result.minos_nfcn = me.NFcn();
    return result;
 }
 
@@ -471,6 +485,7 @@ RunResult run_quadratic2_minos_p1()
    result.minos_parameter = me.Parameter();
    result.minos_lower = me.Lower();
    result.minos_upper = me.Upper();
+   result.minos_nfcn = me.NFcn();
    return result;
 }
 
@@ -593,12 +608,12 @@ RunResult run_quadratic2_scan_p0()
    FunctionMinimum minimum = migrad();
    MnScan scan(fcn, minimum.UserState());
    auto points = scan.Scan(0, 61, 0.0, 0.0);
-   (void)points;
 
    RunResult result;
    result.workload = "quadratic2_scan_p0";
    result.algorithm = "migrad+scan";
    fill_common(result, minimum);
+   fill_scan(result, points);
    return result;
 }
 
@@ -613,12 +628,12 @@ RunResult run_quadratic2_scan_p1_limited()
    FunctionMinimum minimum = migrad();
    MnScan scan(fcn, minimum.UserState());
    auto points = scan.Scan(1, 61, 0.0, 0.0);
-   (void)points;
 
    RunResult result;
    result.workload = "quadratic2_scan_p1_limited";
    result.algorithm = "migrad+scan";
    fill_common(result, minimum);
+   fill_scan(result, points);
    return result;
 }
 

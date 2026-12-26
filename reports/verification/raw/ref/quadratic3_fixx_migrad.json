@@ -1,5 +1,6 @@
 {
   "algorithm": "migrad",
+  "contour": null,
   "covariance": [
     [
       0.10162601626014885,
@@ -26,6 +27,7 @@
     -0.09349593495933195,
     -0.01626016260160948
   ],
+  "points": null,
   "runner": "root-minuit2",
   "valid": true,
   "workload": "quadratic3_fixx_migrad"
