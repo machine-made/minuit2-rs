@@ -80,6 +80,25 @@ def flatten(value: object) -> tuple[dict[str, Number], dict[str, str]]:
     return numbers, nodes
 
 
+def without_start_point(value: object) -> tuple[object, int]:
+    """Leave out the first scan point of ROOT, and return how many points are left out.
+
+    ROOT puts the start point in front of the grid, and minuit2-rs returns the grid only.
+    The point repeats `fval` and one value of `params`, which have rules of their own.
+    A first point that is not the start stops the comparison, so no other point can be left out.
+    """
+    if not isinstance(value, dict):
+        return value, 0
+    result = object_dict(cast("object", value))
+    points = cast("list[list[float]] | None", result.get("points"))
+    if result.get("runner") != "root-minuit2" or points is None:
+        return result, 0
+    params = cast("list[float]", result.get("params"))
+    if not points or points[0][0] not in params or points[0][1] != result.get("fval"):
+        raise ValueError("The first scan point of ROOT is not the start point")
+    return {**result, "points": points[1:]}, 1
+
+
 def from_lowest_x(value: object) -> object:
     """Start the ring of contour points at its lowest x, without changing the order around the ring.
 
@@ -279,8 +298,8 @@ def compare_workload(
     rules: dict[str, object],
     divergences: dict[str, object] | None = None,
 ) -> list[FieldResult]:
-    left, left_nodes = flatten(from_lowest_x(reference))
-    right, right_nodes = flatten(from_lowest_x(candidate))
+    left, left_nodes = flatten(from_lowest_x(without_start_point(reference)[0]))
+    right, right_nodes = flatten(from_lowest_x(without_start_point(candidate)[0]))
     changed = {
         path
         for path in left_nodes.keys() | right_nodes.keys()
@@ -379,9 +398,10 @@ def build_report(ref_dir: Path, rust_dir: Path, manifest: Path) -> dict[str, obj
             if rule not in named_rules:
                 raise ValueError(f"Unknown rule of {name}.{output}: {rule}")
             rules[output] = named_rules[cast("str", rule)]
+        reference = read_object(ref_path)
         fields = compare_workload(
             name,
-            read_object(ref_path),
+            reference,
             read_object(rust_path),
             rules,
             object_dict(workload.get("divergences", {})),
@@ -396,6 +416,7 @@ def build_report(ref_dir: Path, rust_dir: Path, manifest: Path) -> dict[str, obj
             {
                 "id": name,
                 "pass": not any(result.first_failures for result in fields),
+                "start_points_left_out": without_start_point(reference)[1],
                 "summary": summary(fields),
                 "fields": [result.name for result in fields],
             }

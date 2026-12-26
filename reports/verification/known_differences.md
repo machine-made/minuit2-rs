@@ -69,8 +69,15 @@ This ledger records currently observed differences from differential verificatio
 
 ## Parity report
 
-`parity/parity_ulp.json` covers 15 workloads and 218 fields: 80 under exact rules, 138 under measured tolerances.
+`parity/parity_ulp.json` covers 15 workloads and 490 fields: 84 under exact rules, 406 under measured tolerances.
 No field is a registered divergence and none fails.
+Two differences in how the programs list points are taken out before the comparison:
+
+- ROOT starts a contour at the lowest x, and minuit2-rs at the highest. Both contours are compared from their lowest x.
+- ROOT puts the start point in front of the points of a scan. This one point is left out, and the report says so in `start_points_left_out`.
+  `Scan(par, 61, ...)` in ROOT means 61 points. `scan(par, 60, ...)` gives the same points here, because the argument counts steps.
+
+`mise run check` runs the same comparison on fresh output with `scripts/check_root_parity.py`, so a changed result cannot hide behind the stored files.
 To write the report:
 
 ```bash

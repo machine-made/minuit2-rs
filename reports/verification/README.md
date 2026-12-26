@@ -28,8 +28,12 @@ reference update (a tag/commit bump or an intended behavior change). Regenerate
 with `scripts/run_full_verification.sh v6-36-08` (see Reproduce below).
 
 Refresh `raw/ref` and `raw/ref_native` together, with the same runner source, and then run
-`python3 -I scripts/parity_ulp.py --write-spread`. The runner now writes a `contour` field that
-the stored files do not have, so the spread tool stops if only one folder is new.
+`python3 -I scripts/parity_ulp.py --write-spread`. The spread tool stops if the two folders
+do not have the same fields.
+
+The stored files are from Linux on x86-64. GCC 13.3 and GCC 16.2.1 give the same bits for `raw/ref`, with
+`-O3 -DNDEBUG`. `raw/ref_native` needs a build for a Zen CPU: `-march=znver4` gives its bits also on
+another x86-64 CPU that has AVX-512. On an Intel CPU, `-march=native` gives other last digits.
 
 ## What is implemented
 

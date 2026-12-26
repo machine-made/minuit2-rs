@@ -18,8 +18,8 @@
 //! The `python` feature provides Python bindings, and `trace` enables iteration tracing.
 //!
 //! Not proven: bit-identity to ROOT is not claimed.
-//! The passing report in `parity/parity_ulp.json` covers 15 workloads and 218 fields:
-//! 80 exact rules, 138 measured rules, no registered divergences and no failed fields.
+//! The passing report in `parity/parity_ulp.json` covers 15 workloads and 490 fields:
+//! 84 exact rules, 406 measured rules, no registered divergences and no failed fields.
 //! Each field has a tolerance and a reason. For four EDM stopping values, the rule
 //! checks that each result is below the stopping bound rather than comparing their difference.
 //!

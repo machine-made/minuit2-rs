@@ -24,6 +24,7 @@ from scripts.parity_ulp import (
     compare_workload,
     main,
     ulp_distance,
+    without_start_point,
 )
 
 
@@ -143,6 +144,34 @@ class ComparisonTests(unittest.TestCase):
                 )
                 failed = any(result.first_failures for result in results)
                 self.assertEqual(not failed, passes)
+
+    def test_only_the_start_point_of_a_root_scan_is_left_out(self) -> None:
+        grid = [[0.0, 2.0], [1.0, 1.0], [2.0, 2.0]]
+        rust: dict[str, object] = {"runner": "minuit2-rs", "points": grid}
+        root: dict[str, object] = {
+            "runner": "root-minuit2",
+            "params": [0.5, 1.25],
+            "fval": 0.75,
+            "points": [[1.25, 0.75], *grid],
+        }
+        self.assertEqual(without_start_point(root), ({**root, "points": grid}, 1))
+        self.assertEqual(without_start_point(rust), (rust, 0))
+        rules: dict[str, object] = {
+            "params": measured(rtol=0.0),
+            "fval": measured(rtol=0.0),
+            "points": measured(rtol=0.0),
+        }
+        for points, passes in ((grid, True), (grid[1:], False), (grid[:2], False)):
+            with self.subTest(points=points):
+                results = compare_workload(
+                    "sample", root, {**root, **rust, "points": points}, rules
+                )
+                failed = any(result.first_failures for result in results)
+                self.assertEqual(not failed, passes)
+        # A first point that is not the start is a difference, so it must not disappear.
+        for first in ([1.25, 0.5], [1.0, 0.75]):
+            with self.subTest(first=first), self.assertRaises(ValueError):
+                _ = without_start_point({**root, "points": [first, *grid]})
 
     def test_absolute_tolerance_boundary(self) -> None:
         for value, failed in ((0.25, False), (math.nextafter(0.25, math.inf), True)):
@@ -434,6 +463,17 @@ class CommittedFileTests(unittest.TestCase):
                 ROOT / "reports/verification/raw/rust",
                 MANIFEST,
             ),
+        )
+
+    def test_one_point_is_left_out_of_each_scan(self) -> None:
+        report = self.committed("parity/parity_ulp.json")
+        left_out = {
+            entry["id"]: entry["start_points_left_out"]
+            for entry in cast("list[dict[str, object]]", report["workloads"])
+            if entry["start_points_left_out"]
+        }
+        self.assertEqual(
+            left_out, {"quadratic2_scan_p0": 1, "quadratic2_scan_p1_limited": 1}
         )
 
     def test_the_two_root_builds_pass_the_rules(self) -> None:
