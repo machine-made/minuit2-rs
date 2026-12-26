@@ -109,11 +109,11 @@ fn load(name: &str, nparams: usize) -> Result<Dataset, String> {
                 }
             }
         }
-        if let Some(tail) = s.strip_prefix("Data:") {
-            if tail.trim_start().starts_with('y') {
-                in_data = true;
-                continue;
-            }
+        if let Some(tail) = s.strip_prefix("Data:")
+            && tail.trim_start().starts_with('y')
+        {
+            in_data = true;
+            continue;
         }
         if in_data {
             let nums = parse_floats(s);

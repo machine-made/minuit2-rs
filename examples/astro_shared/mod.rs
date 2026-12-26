@@ -358,10 +358,10 @@ fn occultation_table(radius_ratio: f64) -> Rc<[f64]> {
         let table: Rc<[f64]> = (0..OCCULT_TABLE)
             .map(|step| blocked_light(z_max * f64::from(step) / last, radius_ratio))
             .collect();
-        if cache.tables.len() == OCCULT_CACHE_CAPACITY {
-            if let Some(oldest) = cache.oldest.pop_front() {
-                cache.tables.remove(&oldest);
-            }
+        if cache.tables.len() == OCCULT_CACHE_CAPACITY
+            && let Some(oldest) = cache.oldest.pop_front()
+        {
+            cache.tables.remove(&oldest);
         }
         cache.oldest.push_back(key);
         cache.tables.insert(key, Rc::clone(&table));
