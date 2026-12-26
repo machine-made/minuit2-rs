@@ -296,7 +296,7 @@ let min = MnMigrad::new()
 
 let scan = MnScan::new(&fcn, &min);
 
-// Scan parameter 0 ("x") with 50 points from -5 to 10
+// Scan parameter 0 ("x") in 50 steps from -5 to 10, which gives 51 points
 let points: Vec<(f64, f64)> = scan.scan(0, 50, -5.0, 10.0);
 
 // Auto-range: pass (0.0, 0.0) to scan +/- 2*sigma around the minimum
@@ -615,7 +615,7 @@ use minuit2::MnScan;
 // After obtaining a minimum...
 let scan = MnScan::new(&fcn, &min);
 
-// Parallel scan: same API as scan(), but evaluates points in parallel
+// Parallel scan: same API as scan(), but evaluates the 1,001 points in parallel
 let points = scan.scan_parallel(0, 1000, -10.0, 10.0);
 ```
 

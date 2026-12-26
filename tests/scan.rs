@@ -92,7 +92,7 @@ fn scan_minimum_tracking() {
     );
 }
 
-/// nsteps is clamped to [2, 101], and bounded scan ranges are clamped to limits.
+/// A scan has at least two steps, and bounded scan ranges are clamped to limits.
 #[test]
 fn scan_range_and_step_clamping() {
     let result = MnMigrad::new()
@@ -158,5 +158,43 @@ fn scan_parallel_matches_serial() {
     for (a, b) in serial.iter().zip(parallel.iter()) {
         assert!((a.0 - b.0).abs() < 1e-12);
         assert!((a.1 - b.1).abs() < 1e-12);
+    }
+}
+
+/// A long scan has every point that was asked for, with the values of ROOT. It ended at 102 points.
+/// `tools/root_evidence/long_scan.cpp` writes the ROOT results.
+#[test]
+fn long_scan_matches_root_and_is_not_cut() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("reports/verification/raw/trace/long_scan.root.json");
+    let text = std::fs::read_to_string(path).expect("the ROOT results should exist");
+    let root: serde_json::Value = serde_json::from_str(&text).expect("they should be JSON");
+
+    let calls = std::cell::Cell::new(0_u64);
+    let fcn = |p: &[f64]| {
+        calls.set(calls.get() + 1);
+        let (x, y) = (p[0] - 1.0, p[1] + 2.0);
+        x * x + 4.0 * y * y + 0.3 * p[0] * p[1]
+    };
+    let mut start = minuit2::MnUserParameters::new();
+    start.add("x", 0.4, 0.1);
+    start.add("y", -1.0, 0.1);
+    let mut scan = minuit2::scan::MnParameterScan::new(&fcn, start, 0.0);
+    // ROOT counts points, and this argument counts steps.
+    let points = scan.scan(0, 1000, -3.0, 5.0);
+
+    // ROOT evaluates the start point first and returns it in front of the grid.
+    assert_eq!(points.len(), 1001);
+    assert_eq!(root["returned"], 1002);
+    assert_eq!(root["calls"], 1002);
+    assert_eq!(calls.get(), 1001);
+    let expected = root["every_25th"].as_array().expect("a list of points");
+    assert_eq!(expected.len(), 41);
+    for (point, root_point) in points.iter().step_by(25).zip(expected) {
+        // The operations are the same, so the values are too.
+        for (value, index) in [(point.0, 0), (point.1, 1)] {
+            let text = root_point[index].as_str().expect("a number as text");
+            assert_eq!(value, text.parse::<f64>().expect("a number"));
+        }
     }
 }
