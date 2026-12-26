@@ -237,6 +237,7 @@ fn a_gradient_that_fails_inside_the_limits_keeps_the_last_point() {
     assert!(minimum.is_above_max_edm());
     assert_eq!(minimum.nfcn(), fcn.fcn.calls.get());
     let point = minimum.params();
+    // The fit stops next to the limit, and the value belongs to exactly this point.
     assert!((point[2] - 0.4736).abs() < 1e-3, "{point:?}");
     assert_eq!(minimum.fval(), fcn.value(&point));
 }

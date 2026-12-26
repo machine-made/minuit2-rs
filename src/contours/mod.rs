@@ -195,14 +195,14 @@ fn trace(
     if !(x_minos.is_valid() && y_minos.is_valid()) {
         return Vec::new();
     }
-    // No contour without all four ends, whatever the reason.
-    let Ok((extremes, right)) = extremes(finder, x_minos, y_minos) else {
-        return Vec::new();
-    };
     let scale = (
         1.0 / (x_minos.upper_error() - x_minos.lower_error()),
         1.0 / (y_minos.upper_error() - y_minos.lower_error()),
     );
+    // No contour without all four ends, whatever the reason.
+    let Ok((extremes, right)) = extremes(finder, x_minos, y_minos, scale) else {
+        return Vec::new();
+    };
 
     // The caller's `npoints` has no upper bound, so the list grows with the points found.
     let mut points = extremes;
@@ -237,10 +237,14 @@ fn trace(
 /// the contour only if the two parameters are not correlated. An end at a parameter
 /// limit can have two points. All points are in counterclockwise order. An end without
 /// a point is an error.
+///
+/// Two ends can be the same point, for example if the best fit is at a limit. That point
+/// is in the list once.
 fn extremes(
     finder: &mut CrossingFinder,
     x_minos: &MinosError,
     y_minos: &MinosError,
+    scale: (f64, f64),
 ) -> Result<(Vec<Point>, Point), CrossingError> {
     let mut end = |minos: &MinosError, upper: bool| {
         let (error, crossing, capped) = if upper {
@@ -262,7 +266,45 @@ fn extremes(
     left.reverse();
     top.reverse();
     let start = *right.first().ok_or(CrossingError::NotFound)?;
-    Ok(([left, bottom, right, top].concat(), start))
+
+    let mut points: Vec<Point> = Vec::with_capacity(8);
+    for point in [left, bottom, right, top].concat() {
+        match points.last_mut() {
+            Some(last) if is_same(*last, point, scale) => {
+                // A point at a limit has the exact value of the limit.
+                if finder.on_limit(point) {
+                    *last = point;
+                }
+            }
+            _ => points.push(point),
+        }
+    }
+    // The last end is next to the first.
+    if let [first, .., last] = points.as_mut_slice() {
+        if is_same(*first, *last, scale) {
+            if finder.on_limit(*last) {
+                *first = *last;
+            }
+            points.pop();
+        }
+    }
+    // The first of the right end can be replaced by the copy at the limit.
+    let start = points
+        .iter()
+        .copied()
+        .find(|&point| is_same(point, start, scale))
+        .unwrap_or(start);
+    Ok((points, start))
+}
+
+/// Squared distance of two points, in widths of the contour.
+fn distance(from: Point, to: Point, scale: (f64, f64)) -> f64 {
+    ((from.0 - to.0) * scale.0).powi(2) + ((from.1 - to.1) * scale.1).powi(2)
+}
+
+/// Whether two ends are the same point, within the accuracy of the refits.
+fn is_same(a: Point, b: Point, scale: (f64, f64)) -> bool {
+    distance(a, b, scale) <= 1e-3_f64.powi(2)
 }
 
 /// Neighbouring points with the largest scaled distance, and the index of the first.
@@ -277,15 +319,13 @@ fn widest_gap(
 ) -> Option<(usize, Point, Point)> {
     let last = points.len().checked_sub(1)?;
     let closing = (last, *points.last()?, *points.first()?);
-    let distance = |from: Point, to: Point| {
-        ((from.0 - to.0) * scale.0).powi(2) + ((from.1 - to.1) * scale.1).powi(2)
-    };
     let neighbours = points.iter().zip(points.iter().skip(1)).enumerate();
     let mut widest: Option<(usize, Point, Point)> = None;
     for (index, from, to) in
         std::iter::once(closing).chain(neighbours.map(|(index, (&from, &to))| (index, from, to)))
     {
-        let wider = widest.is_none_or(|(_, a, b)| distance(from, to) > distance(a, b));
+        let wider =
+            widest.is_none_or(|(_, a, b)| distance(from, to, scale) > distance(a, b, scale));
         if wider && !skip(from, to) {
             widest = Some((index, from, to));
         }

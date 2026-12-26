@@ -68,7 +68,7 @@ fn is_held(range: &Range) -> bool {
 }
 
 fn is_free(range: Range) -> bool {
-    range == [f64::NEG_INFINITY, f64::INFINITY]
+    range.map(f64::to_bits) == [f64::NEG_INFINITY, f64::INFINITY].map(f64::to_bits)
 }
 
 /// `sum of y^2 - share / n * (sum of y)^2`, where `y` is the distance from the center.

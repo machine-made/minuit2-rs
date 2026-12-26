@@ -271,7 +271,8 @@ fn results_that_differ_from_root_are_on_the_level() {
             if let Some(lowest) = profile::lowest(&case, held) {
                 checked[kind] += 1;
                 let above = (lowest - number(&fit["fval"])) / number(&case["up"]);
-                if (above - level).abs() > limit {
+                // A value that is not a number is wrong too, and compares as false.
+                if !above.is_finite() || (above - level).abs() > limit {
                     wrong.push(format!("fit {} {name}: {above}", case["id"]));
                 }
             }
