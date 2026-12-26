@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from types import ModuleType
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -35,10 +36,12 @@ VALID, REPORTED, MADE = range(3)
 Fits = dict[tuple[int, int, int], tuple[int, int, int]]
 
 
-def load_revision_runner():
+def load_revision_runner() -> ModuleType:
     """Load the script that builds a program against a revision."""
     path = REPO_ROOT / "scripts" / "compare_random_starts.py"
     spec = importlib.util.spec_from_file_location("compare_random_starts", path)
+    if spec is None or spec.loader is None:
+        sys.exit(f"Cannot load {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -91,19 +94,20 @@ def main() -> int:
     program, toolchain = (HERE / "fits.rs").read_text(), runner.TOOLCHAIN.read_text()
     with tempfile.TemporaryDirectory() as work:
         root = read("ROOT", root_lines(args.starts, Path(work)), args.starts)
-    programs = {"ROOT": root}
+    programs = [("ROOT", root)]
     for revision in (args.old, args.new):
         with tempfile.TemporaryDirectory() as work:
             lines = runner.results(revision, Path(work), program, toolchain, str(args.starts))
-        programs[revision] = read(revision, lines, args.starts)
+        programs.append((revision, read(revision, lines, args.starts)))
 
     print(f"{len(root):,} fits, {FUNCTIONS * args.starts:,} with the default limit")
     print("| | validity differs from ROOT | too few calls reported "
           "| most calls at limit 200 | valid at the default limit |")
     print("|---|---|---|---|---|")
-    for name, fits in programs.items():
+    for name, fits in programs:
         print(row(name, fits, root))
-    for key, fit in programs[args.new].items():
+    _, newest = programs[-1]
+    for key, fit in newest.items():
         if fit[VALID] != root[key][VALID]:
             print("function {}, start {}, limit {}:".format(*key),
                   f"valid {fit[VALID]}, ROOT {root[key][VALID]}")
