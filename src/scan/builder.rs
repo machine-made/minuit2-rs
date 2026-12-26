@@ -46,12 +46,11 @@ impl ScanBuilder {
         for i in 0..n {
             let ext = seed.trafo().ext_of_int(i);
             if let Some((best_ext, best_fval)) = Self::scan_parameter(fcn, seed, ext, &mut external)
+                && best_fval < amin
             {
-                if best_fval < amin {
-                    amin = best_fval;
-                    external[ext] = best_ext;
-                    x[i] = seed.trafo().ext2int(ext, best_ext);
-                }
+                amin = best_fval;
+                external[ext] = best_ext;
+                x[i] = seed.trafo().ext2int(ext, best_ext);
             }
             dirin[i] = (2.0 * fcn.up() * seed.error().matrix()[(i, i)]).sqrt();
         }

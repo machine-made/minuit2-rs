@@ -284,13 +284,13 @@ fn extremes(
         }
     }
     // The last end is next to the first.
-    if let [first, .., last] = points.as_mut_slice() {
-        if is_same(*first, *last, scale) {
-            if finder.on_limit(*last) {
-                *first = *last;
-            }
-            points.pop();
+    if let [first, .., last] = points.as_mut_slice()
+        && is_same(*first, *last, scale)
+    {
+        if finder.on_limit(*last) {
+            *first = *last;
         }
+        points.pop();
     }
     // The first of the right end can be replaced by the copy at the limit.
     let start = points

@@ -687,22 +687,18 @@ impl Minuit {
             name
         } else {
             let mut introspected = Vec::new();
-            if let Ok(inspect) = py.import("inspect") {
-                if let Ok(sig) = inspect.call_method1("signature", (&fcn,)) {
-                    if let Ok(params_map) = sig.getattr("parameters") {
-                        if let Ok(keys) = params_map.call_method0("keys") {
-                            if let Ok(iter) = keys.try_iter() {
-                                for param_name in iter {
-                                    let param_name = param_name?;
-                                    let param =
-                                        params_map.call_method1("__getitem__", (&param_name,))?;
-                                    let kind = param.getattr("kind")?.extract::<u8>()?;
-                                    if kind != 2 && kind != 4 {
-                                        introspected.push(param_name.extract::<String>()?);
-                                    }
-                                }
-                            }
-                        }
+            if let Ok(inspect) = py.import("inspect")
+                && let Ok(sig) = inspect.call_method1("signature", (&fcn,))
+                && let Ok(params_map) = sig.getattr("parameters")
+                && let Ok(keys) = params_map.call_method0("keys")
+                && let Ok(iter) = keys.try_iter()
+            {
+                for param_name in iter {
+                    let param_name = param_name?;
+                    let param = params_map.call_method1("__getitem__", (&param_name,))?;
+                    let kind = param.getattr("kind")?.extract::<u8>()?;
+                    if kind != 2 && kind != 4 {
+                        introspected.push(param_name.extract::<String>()?);
                     }
                 }
             }
@@ -872,15 +868,15 @@ impl Minuit {
             }
             if value.is_none() {
                 self.limits.remove(&name);
-            } else if let Ok(tuple) = value.cast::<PyTuple>() {
-                if tuple.len() == 2 {
-                    let l = finite_or_none(tuple.get_item(0)?.extract::<Option<f64>>()?);
-                    let u = finite_or_none(tuple.get_item(1)?.extract::<Option<f64>>()?);
-                    if l.is_none() && u.is_none() {
-                        self.limits.remove(&name);
-                    } else {
-                        self.limits.insert(name, (l, u));
-                    }
+            } else if let Ok(tuple) = value.cast::<PyTuple>()
+                && tuple.len() == 2
+            {
+                let l = finite_or_none(tuple.get_item(0)?.extract::<Option<f64>>()?);
+                let u = finite_or_none(tuple.get_item(1)?.extract::<Option<f64>>()?);
+                if l.is_none() && u.is_none() {
+                    self.limits.remove(&name);
+                } else {
+                    self.limits.insert(name, (l, u));
                 }
             }
         }
@@ -929,21 +925,20 @@ impl Minuit {
     /// Return the external covariance matrix when available.
     #[getter]
     fn get_covariance(&self) -> Option<Vec<Vec<f64>>> {
-        if self.scan_fmin.is_none() {
-            if let Some(min) = &self.last_minimum {
-                if let Some(cov) = min.user_state().covariance() {
-                    let n = cov.nrow();
-                    let mut matrix = Vec::with_capacity(n);
-                    for r in 0..n {
-                        let mut row = Vec::with_capacity(n);
-                        for c in 0..n {
-                            row.push(cov.get(r, c));
-                        }
-                        matrix.push(row);
-                    }
-                    return Some(matrix);
+        if self.scan_fmin.is_none()
+            && let Some(min) = &self.last_minimum
+            && let Some(cov) = min.user_state().covariance()
+        {
+            let n = cov.nrow();
+            let mut matrix = Vec::with_capacity(n);
+            for r in 0..n {
+                let mut row = Vec::with_capacity(n);
+                for c in 0..n {
+                    row.push(cov.get(r, c));
                 }
+                matrix.push(row);
             }
+            return Some(matrix);
         }
         None
     }

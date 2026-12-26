@@ -7,6 +7,7 @@
 - Added Every public type implements `Debug`
 - Changed `MnScan` and `MnParameterScan` return every point of a long scan, as ROOT does. They ended at 101 steps without a message, so `scan(0, 1000, -10.0, 10.0)` returned 102 points. It now returns 1,001 and takes as many calls. Scans of up to 101 steps are unchanged
 - Changed `mise run check` compares fresh results with ROOT field by field. The comparison now also covers contour points, scan points and the calls of MINOS: 490 fields instead of 218
+- Changed The minimum Rust version is 1.88. It was 1.86
 - Changed Lints also deny fused and reordered arithmetic, and output from the library. Fit results are unchanged
 - Fixed `MnContours` gives a point only once if two ends of the contour are the same point or closer than a thousandth of its width, for example when the best fit is at a limit or the correlation is above 0.999. The free places go to other points of the contour, so such a contour can take more calls
 - Known limit, not new: if a narrow contour bends by more than its own width, `MnContours` can return some points in the wrong order, so a line through them jumps across the contour. Every point is on the level. In a test with 4,000 valleys, from straight to strongly bent, this happened in 474 contours, and in 522 with ROOT
