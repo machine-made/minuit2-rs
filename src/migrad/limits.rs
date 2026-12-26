@@ -279,7 +279,7 @@ mod tests {
                 );
                 assert_eq!(stop, expected);
                 let last: Vec<_> = states.iter().map(|s| (s.fval(), s.nfcn())).collect();
-                // One try and the five calls of the search.
+                // One try and the five calls of the search. The value is a copy, so it is exact.
                 assert_eq!(last, [(0.0, 6)]);
             }
         }

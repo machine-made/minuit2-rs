@@ -1378,6 +1378,9 @@ impl Minuit {
     }
 
     /// Trace a contour for two parameters using profile minimization.
+    ///
+    /// The result is a closed array with ``size + 1`` rows. It has more rows if ``size`` is below 8
+    /// and parameter limits cut the contour, and fewer rows if the search finds no further point.
     #[pyo3(signature = (x, y, *, cl=None, size=100))]
     #[expect(
         clippy::needless_pass_by_value,
