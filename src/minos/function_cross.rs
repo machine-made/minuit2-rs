@@ -140,10 +140,11 @@ fn correlated_start(minimum: &FunctionMinimum, par: usize, direction: f64) -> Ve
     for (int, &fitted) in state.parameters().vec().iter().enumerate() {
         let ext = trafo.ext_of_int(int);
         let moved = trafo.int2ext(ext, fitted + shift * covariance[(int, scanned)]);
-        if int != scanned && moved.is_finite() {
-            if let Some(value) = values.get_mut(ext) {
-                *value = moved;
-            }
+        if int != scanned
+            && moved.is_finite()
+            && let Some(value) = values.get_mut(ext)
+        {
+            *value = moved;
         }
     }
     values
@@ -225,11 +226,11 @@ impl RefitStart {
             .collect();
         let mut error = self.error.clone()?;
         for (index, _) in held {
-            if let Some(row) = free.iter().position(|i| i == index) {
-                if row < error.matrix().nrows() {
-                    error = squeeze_error(&error, row);
-                    free.remove(row);
-                }
+            if let Some(row) = free.iter().position(|i| i == index)
+                && row < error.matrix().nrows()
+            {
+                error = squeeze_error(&error, row);
+                free.remove(row);
             }
         }
         (!free.is_empty()).then(|| error.matrix().clone())

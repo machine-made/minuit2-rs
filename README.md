@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/machine-made/minuit2-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/machine-made/minuit2-rs/actions/workflows/ci.yml)
 [![Crates.io](https://img.shields.io/crates/v/minuit2.svg)](https://crates.io/crates/minuit2)
-[![MSRV](https://img.shields.io/badge/MSRV-1.86-blue.svg)](Cargo.toml)
+[![MSRV](https://img.shields.io/badge/MSRV-1.88-blue.svg)](Cargo.toml)
 [![License](https://img.shields.io/badge/license-LGPL--2.1--or--later-blue.svg)](LICENSE)
 [![Documentation](https://docs.rs/minuit2/badge.svg)](https://docs.rs/minuit2)
 
@@ -68,7 +68,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-minuit2 = "0.7"
+minuit2 = "0.8"
 ```
 
 Minimize the Rosenbrock function:
@@ -606,7 +606,7 @@ Enabled with the `parallel` feature flag. Uses [`rayon`](https://docs.rs/rayon) 
 
 ```toml
 [dependencies]
-minuit2 = { version = "0.7", features = ["parallel"] }
+minuit2 = { version = "0.8", features = ["parallel"] }
 ```
 
 ```rust
@@ -633,7 +633,7 @@ let points = scan.scan_parallel(0, 1000, -10.0, 10.0);
 ```toml
 # Enable both features
 [dependencies]
-minuit2 = { version = "0.7", features = ["python", "parallel"] }
+minuit2 = { version = "0.8", features = ["python", "parallel"] }
 ```
 
 ---
@@ -997,7 +997,7 @@ files — `cargo test --all-features`):
 This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). `scripts/compare_ref_vs_rust.py` runs the 15-workload comparison, and the full verification script calls it. The same script compares contour points with `verification/workloads/root_contours.json`. `scripts/parity_ulp.py` compares the raw output field by field, and `mise run check` runs it on fresh output through `scripts/check_root_parity.py`. CI checks the traced symbols and runs tests against stored ROOT results; it does not run the 15-workload comparison, which needs a ROOT build.
 
 **Verification snapshot in this checkout** (differential counts from
-`reports/verification/diff_summary.md`, checked again for v0.7.2; the
+`reports/verification/diff_summary.md`, checked again for v0.8.0; the
 traceability/coverage rows are from the full-run manifest of 2026-02-11):
 
 | Metric | Value |

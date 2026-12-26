@@ -32,8 +32,26 @@ Refresh `raw/ref` and `raw/ref_native` together, with the same runner source, an
 do not have the same fields.
 
 The stored files are from Linux on x86-64. GCC 13.3 and GCC 16.2.1 give the same bits for `raw/ref`, with
-`-O3 -DNDEBUG`. `raw/ref_native` needs a build for a Zen CPU: `-march=znver4` gives its bits also on
-another x86-64 CPU that has AVX-512. On an Intel CPU, `-march=native` gives other last digits.
+`-O3 -DNDEBUG`.
+
+`raw/ref_native` comes from a Zen CPU. On another CPU, `-march=native` can give other last digits. This check
+on an x86-64 CPU with AVX-512 builds for a Zen CPU and counts the equal files:
+
+```bash
+ROOT_OPT_FLAGS="-O3 -march=znver4 -DNDEBUG" \
+  ROOT_BUILD_DIR=third_party/root_ref_build/znver4/minuit2 \
+  RUNNER_BUILD_DIR=third_party/root_ref_build/znver4/ref_runner \
+  scripts/build_root_reference_runner.sh v6-36-08
+equal=0
+for f in reports/verification/raw/ref_native/*.json; do
+  third_party/root_ref_build/znver4/ref_runner/ref_runner --workload "$(basename "$f" .json)" |
+    cmp -s - "$f" && equal=$((equal + 1))
+done
+echo "$equal files are equal"
+```
+
+On 26 December 2026, with GCC 13.3 on an Intel Xeon at 2.10 GHz, 15 of 15 files were equal. With
+`-march=native` on the same CPU, 10 of 15 were.
 
 ## What is implemented
 
