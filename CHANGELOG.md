@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Fixed `MnLeastSquares` accepts a tolerance of zero, and a fit without free parameters. Both were reported as not valid. With a tolerance of zero, the fit now ends at the same smallest stopping value as Migrad
+- Fixed `MnLeastSquares` accepts a parameter that moves far from its start but stays within its own error. The result was right, but `FunctionMinimum::is_unproven` was set. You notice this if a parameter has a weak effect or a very small unit
+- Fixed `MnLeastSquares` no longer tries a very distant value for a parameter with almost no effect and no limits
+- Fixed the calls that `MnLeastSquares` takes to test a result of Migrad no longer reduce the calls of the next Migrad
+- Changed the documentation of `MnLeastSquares::max_fcn` says that each stage has this limit, so the whole fit can take several times as many calls
+
 ## 0.8.1
 
 ### Changed default results
@@ -11,7 +19,7 @@ Two corrections change results without a change in your code.
 
 ### New, and other fixes
 
-- Added `MnLeastSquares` fits a function that returns all residuals. It is opt-in. ROOT does not have it. Migrad is unchanged. It tests the second derivatives before it ends, so a start at a maximum or a saddle is not the result, for example 0 for a parameter that is only used as its square. A result that it cannot show to be a minimum is not valid, also not after `MnHesse`, and `FunctionMinimum::is_unproven` names this case. With default settings it reaches the certified values and standard deviations of all 26 committed NIST fits, where a single Migrad run reaches the values of 22. With parameter limits it usually takes more calls than Migrad. `SumOfSquares` passes the same function to Hesse, MINOS and contours. A valid result can still be wrong, as with every local search: 7 of 27,000 random fits, most from a start at 0, ended valid although a second fit, started next to the result, got clearly lower. With Migrad it was 1,852
+- Added `MnLeastSquares` fits a function that returns all residuals. It is opt-in. ROOT does not have it. Migrad is unchanged. It tests the second derivatives before it ends, so a start at a maximum or a saddle is not the result, for example 0 for a parameter that is only used as its square. A result that it cannot show to be a minimum is not valid, also not after `MnHesse`, and `FunctionMinimum::is_unproven` names this case. With default settings it reaches the certified values and standard deviations of all 26 committed NIST fits, where a single Migrad run reaches the values of 22. With parameter limits it usually takes more calls than Migrad. `SumOfSquares` passes the same function to Hesse, MINOS and contours. A valid result can still be wrong, as with every local search. The test has 27,000 random fits, most from a start at 0, and a second fit from a point next to each result. In 7 of them, the first fit was valid, but the second got clearly lower. With Migrad it was 1,852
 - Added `MnScan::scan_while` ends a scan early, for example after an error in the cost function or to cancel a long scan
 - Fixed `Fit.scan` in the browser package ends at the first error of the cost function. The error did arrive, but only after a walk over the rest of the grid
 
