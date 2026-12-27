@@ -80,11 +80,11 @@ def flatten(value: object) -> tuple[dict[str, Number], dict[str, str]]:
     return numbers, nodes
 
 
-def without_start_point(value: object) -> tuple[object, int]:
+def without_start_point(value: object, parameter: int | None) -> tuple[object, int]:
     """Leave out the first scan point of ROOT, and return how many points are left out.
 
     ROOT puts the start point in front of the grid, and minuit2-rs returns the grid only.
-    The point repeats `fval` and one value of `params`, which have rules of their own.
+    The point repeats `fval` and the value of the scanned `parameter`, which have rules of their own.
     A first point that is not the start stops the comparison, so no other point can be left out.
     """
     if not isinstance(value, dict):
@@ -94,7 +94,9 @@ def without_start_point(value: object) -> tuple[object, int]:
     if result.get("runner") != "root-minuit2" or points is None:
         return result, 0
     params = cast("list[float]", result.get("params"))
-    if not points or points[0][0] not in params or points[0][1] != result.get("fval"):
+    if parameter is None:
+        raise ValueError("The workload does not name its scan_parameter")
+    if not points or points[0] != [params[parameter], result.get("fval")]:
         raise ValueError("The first scan point of ROOT is not the start point")
     return {**result, "points": points[1:]}, 1
 
@@ -297,9 +299,10 @@ def compare_workload(
     candidate: object,
     rules: dict[str, object],
     divergences: dict[str, object] | None = None,
+    scan_parameter: int | None = None,
 ) -> list[FieldResult]:
-    left, left_nodes = flatten(from_lowest_x(without_start_point(reference)[0]))
-    right, right_nodes = flatten(from_lowest_x(without_start_point(candidate)[0]))
+    left, left_nodes = flatten(from_lowest_x(without_start_point(reference, scan_parameter)[0]))
+    right, right_nodes = flatten(from_lowest_x(without_start_point(candidate, scan_parameter)[0]))
     changed = {
         path
         for path in left_nodes.keys() | right_nodes.keys()
@@ -399,12 +402,14 @@ def build_report(ref_dir: Path, rust_dir: Path, manifest: Path) -> dict[str, obj
                 raise ValueError(f"Unknown rule of {name}.{output}: {rule}")
             rules[output] = named_rules[cast("str", rule)]
         reference = read_object(ref_path)
+        scan_parameter = cast("int | None", workload.get("scan_parameter"))
         fields = compare_workload(
             name,
             reference,
             read_object(rust_path),
             rules,
             object_dict(workload.get("divergences", {})),
+            scan_parameter,
         )
         for result in fields:
             if result.tolerance is None:
@@ -416,7 +421,7 @@ def build_report(ref_dir: Path, rust_dir: Path, manifest: Path) -> dict[str, obj
             {
                 "id": name,
                 "pass": not any(result.first_failures for result in fields),
-                "start_points_left_out": without_start_point(reference)[1],
+                "start_points_left_out": without_start_point(reference, scan_parameter)[1],
                 "summary": summary(fields),
                 "fields": [result.name for result in fields],
             }
@@ -444,13 +449,15 @@ def build_spread(manifest: Path) -> dict[str, object]:
     second = ROOT / cast("str", config["second_dir"])
     workloads: dict[str, dict[str, dict[str, float]]] = {}
     for entry in workload_entries(spec):
-        name = workload_id(object_dict(entry))
+        workload = object_dict(entry)
+        name = workload_id(workload)
         outputs: dict[str, dict[str, float]] = {}
         for result in compare_workload(
             name,
             read_object(first / f"{name}.json"),
             read_object(second / f"{name}.json"),
             {},
+            scan_parameter=cast("int | None", workload.get("scan_parameter")),
         ):
             if (
                 result.structure

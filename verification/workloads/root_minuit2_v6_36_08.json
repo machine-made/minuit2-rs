@@ -213,6 +213,7 @@
     {
       "id": "quadratic2_scan_p0",
       "description": "Migrad minimum followed by MnScan over parameter 0.",
+      "scan_parameter": 0,
       "tolerances": {
         "fval_abs": 1e-8,
         "edm_abs": 5e-5,
@@ -369,6 +370,7 @@
     {
       "id": "quadratic2_scan_p1_limited",
       "description": "Migrad with two limits per parameter, followed by a scan of parameter 1.",
+      "scan_parameter": 1,
       "function": "(x - 1)^2 + 4 * (y + 2)^2 + 0.3 * x * y",
       "start": [
         {

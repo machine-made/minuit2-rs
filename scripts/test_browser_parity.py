@@ -20,7 +20,7 @@ TARGET = Path(os.environ.get('CARGO_TARGET_DIR', 'target'))
 if not TARGET.is_absolute():
     TARGET = ROOT / TARGET
 PACKAGE = TARGET / 'wasm-pkg'
-CALLBACK_CHECKS = 8
+CALLBACK_CHECKS = 9
 NAMES = [
     'quadratic3_fixx_migrad', 'quadratic3_fixx_hesse', 'rosenbrock2_migrad',
     'quadratic2_minos_p0', 'quadratic2_minos_p1', 'quadratic2_simplex',

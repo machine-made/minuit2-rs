@@ -129,7 +129,7 @@
     ],
     "config": {
       "path": "verification/workloads/root_minuit2_v6_36_08.json",
-      "sha256": "c07b981b726ac83d1280d2f27e805d52eac14fbe86587dbbb9d40629e4f26f08"
+      "sha256": "9e9cbffac9053cd715b05e4aed8d0e8a5f4b5051a296be3e184ca80aa274cf31"
     }
   },
   "summary": {

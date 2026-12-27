@@ -1,7 +1,7 @@
 // ROOT Minuit2 tag v6-36-08: a scan with 1,001 points.
 // From the repository root, with an existing ROOT reference build:
 //   evidence=$(mktemp -d)
-//   g++ -O2 -std=c++17 -Ithird_party/root_ref/math/minuit2/inc \
+//   g++ -O2 -std=c++23 -Ithird_party/root_ref/math/minuit2/inc \
 //     tools/root_evidence/long_scan.cpp \
 //     third_party/root_ref_build/minuit2/lib/libMinuit2.a \
 //     third_party/root_ref_build/minuit2/lib/libMinuit2Math.a \

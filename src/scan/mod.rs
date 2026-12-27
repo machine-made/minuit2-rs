@@ -190,7 +190,7 @@ impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
         high: f64,
     ) -> Vec<(f64, f64)> {
         let (nsteps, low, high, values) = self.setup_scan(par, nsteps, low, high);
-        let result = self.scan_points(par, nsteps, low, high, values.as_slice());
+        let result = self.scan_points(par, nsteps, low, high, values.as_slice(), || true);
         self.update_best(par, &result);
 
         result
@@ -256,15 +256,16 @@ impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
         low: f64,
         high: f64,
         values: &[f64],
+        mut keep_going: impl FnMut() -> bool,
     ) -> Vec<(f64, f64)> {
         let step = (high - low) / nsteps as f64;
         let mut pars = values.to_vec();
         (0..=nsteps)
-            .map(|i| {
+            .map_while(|i| {
                 let x = low + i as f64 * step;
                 pars[par] = x;
                 let f = self.fcn.value(&pars);
-                (x, f)
+                keep_going().then_some((x, f))
             })
             .collect()
     }
@@ -461,6 +462,44 @@ impl<'a, F: FCN + ?Sized> MnScan<'a, F> {
         let mut scanner =
             MnParameterScan::new(self.fcn, self.build_user_parameters(), self.minimum.fval());
         scanner.scan_serial(par, nsteps, low, high)
+    }
+
+    /// Scan like [`scan`](Self::scan), but stop when `keep_going` returns false.
+    ///
+    /// `keep_going` is called after each call of the function. When it returns false, the scan ends,
+    /// and the result has the points before that call. Use it when the function can fail, or to cancel a
+    /// long scan.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use minuit2::MnMigrad;
+    /// use std::cell::Cell;
+    /// let minimum = MnMigrad::new().add("x", 0.0, 0.1).minimize(&|p: &[f64]| p[0] * p[0]);
+    /// let failed = Cell::new(false);
+    /// let f = |p: &[f64]| {
+    ///     failed.set(p[0] > 0.5);
+    ///     p[0] * p[0]
+    /// };
+    /// let points = minuit2::MnScan::new(&f, &minimum).scan_while(0, 4, 0.0, 1.0, || !failed.get());
+    /// assert_eq!(points, [(0.0, 0.0), (0.25, 0.0625), (0.5, 0.25)]);
+    /// ```
+    ///
+    /// # Panics
+    /// Panics if the external parameter index is out of range.
+    #[must_use]
+    pub fn scan_while(
+        &self,
+        par: usize,
+        nsteps: usize,
+        low: f64,
+        high: f64,
+        keep_going: impl FnMut() -> bool,
+    ) -> Vec<(f64, f64)> {
+        let scanner =
+            MnParameterScan::new(self.fcn, self.build_user_parameters(), self.minimum.fval());
+        let (nsteps, low, high, values) = scanner.setup_scan(par, nsteps, low, high);
+        scanner.scan_points(par, nsteps, low, high, &values, keep_going)
     }
 
     /// Parallel scan implementation (requires `parallel` feature).

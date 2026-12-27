@@ -299,7 +299,8 @@ impl Fit {
     /// # Errors
     ///
     /// Throws if no free parameter exists, a callback throws or returns a wrong type,
-    /// or the result cannot be converted to a JavaScript object.
+    /// the gradient or Hessian callback returns a wrong number of values, or the result
+    /// cannot be converted to a JavaScript object.
     #[wasm_bindgen(unchecked_return_type = "FitResult")]
     pub fn migrad(&mut self) -> Result<JsValue, JsValue> {
         self.validate()?;
@@ -410,7 +411,10 @@ impl Fit {
             .as_ref()
             .ok_or_else(|| JsValue::from_str("run migrad first"))?;
         self.check_index(index)?;
-        let values = MnScan::new(&self.objective, min).scan(index, count, low, high);
+        // After an error, the rest of the grid has no use.
+        let values = MnScan::new(&self.objective, min).scan_while(index, count, low, high, || {
+            self.objective.failure.borrow().is_none()
+        });
         self.objective.check()?;
         let arr = Array::new();
         for (x, y) in values {
@@ -422,8 +426,9 @@ impl Fit {
     ///
     /// # Errors
     ///
-    /// Throws if there is no saved minimum, a callback throws or returns a wrong type,
-    /// or the result cannot be converted to a JavaScript object.
+    /// Throws if there is no saved minimum, the cost or Hessian callback throws or returns
+    /// a wrong type, the Hessian callback returns a wrong number of values, or the result
+    /// cannot be converted to a JavaScript object.
     #[wasm_bindgen(unchecked_return_type = "FitResult")]
     pub fn hesse(&mut self) -> Result<JsValue, JsValue> {
         let min = self
