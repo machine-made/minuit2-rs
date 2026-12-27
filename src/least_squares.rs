@@ -54,6 +54,11 @@ const PROBE: f64 = 0.1;
 const LARGEST_BEND: f64 = 0.375;
 /// Migrad's stopping value for the expected distance to the minimum, per tolerance and `error_def`.
 const EDM_GOAL: f64 = 0.002;
+/// Distance of the last test for a lower point, relative to the same error.
+const NEARBY: f64 = 0.1;
+/// Smallest part of a derivative that the other parameters cannot replace. The derivatives have
+/// about 9 digits, so below this value the covariance has less than 2.
+const INDEPENDENT: f64 = 1e-7;
 /// Step for later numerical derivatives, relative to the error of a parameter with all others fixed.
 const STEP_PER_ERROR: f64 = 0.001;
 
@@ -233,6 +238,8 @@ impl MnLeastSquares {
     ///
     /// The residual search stops with Migrad's criterion, and the covariance is that of the
     /// residuals linearized at the minimum. `MnHesse` gives the one with second derivatives.
+    /// Before it stops, the search looks for a lower point next to its end point, one call for each
+    /// parameter, because the first derivatives are also zero at a maximum or a saddle.
     /// If the search does not converge, Migrad continues from its end point. If that gives no valid
     /// minimum either, a plain Migrad runs from the starting values, and its result is used if it
     /// is valid or lower. The call count of the result includes all stages.
@@ -248,17 +255,20 @@ impl MnLeastSquares {
         let max_fcn = self
             .max_fcn
             .unwrap_or_else(|| default_max_fcn(params.variable_parameters()));
+        let up = residuals.error_def();
+        let goal = EDM_GOAL * self.tolerance * up;
         let search = Search {
             residuals,
+            up,
+            goal,
             trafo: params.trafo().clone(),
             steps: params.trafo().initial_internal_errors(),
             calls: Cell::new(0),
             max_calls: max_fcn,
         };
         let (best, jacobian) = search.run()?;
-        let up = residuals.error_def();
         let state = jacobian.and_then(|j| minimum_state(&best, &j, search.calls.get()));
-        if let Some(state) = state.filter(|state| state.edm() <= EDM_GOAL * self.tolerance * up) {
+        if let Some(state) = state.filter(|state| state.edm() <= goal) {
             let seed = MinimumSeed::new(state, search.trafo);
             return Ok(FunctionMinimum::new(seed, Vec::new(), up));
         }
@@ -310,6 +320,10 @@ struct Point {
 /// Levenberg-Marquardt search in internal coordinates.
 struct Search<'a, R: ?Sized> {
     residuals: &'a R,
+    /// Increase of the sum for one standard deviation.
+    up: f64,
+    /// Smallest decrease of the sum that matters.
+    goal: f64,
     trafo: MnUserTransformation,
     /// Starting errors of the parameters, as a scale for derivatives near zero.
     steps: Vec<f64>,
@@ -342,9 +356,35 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
             }
             match self.step(&best, &jacobian, &scale, &mut damping, &mut growth) {
                 Some(next) => best = next,
-                None => return Ok((best, Some(jacobian))),
+                None => match self.lower_nearby(&best, &jacobian) {
+                    Some(next) => (best, damping, growth) = (next, FIRST_DAMPING, 2.0),
+                    None => return Ok((best, Some(jacobian))),
+                },
             }
         }
+    }
+
+    /// Find a lower point close to the end of the search. There is one at a maximum or a saddle,
+    /// where the first derivatives are zero as at a minimum.
+    fn lower_nearby(&self, at: &Point, jacobian: &DMatrix<f64>) -> Option<Point> {
+        let highest = at.sum - self.goal - SMALLEST_DECREASE * at.sum;
+        for (i, column) in jacobian.column_iter().enumerate() {
+            if self.exhausted() {
+                return None;
+            }
+            let step = NEARBY * self.up.sqrt() / column.norm();
+            if step.is_finite() {
+                let mut x = at.x.clone();
+                if let Some(entry) = x.get_mut(i) {
+                    *entry += step;
+                }
+                let point = self.evaluate(x, Some(at.r.len()));
+                if let Some(point) = point.filter(|point| point.sum < highest) {
+                    return Some(point);
+                }
+            }
+        }
+        None
     }
 
     /// Try steps with growing damping until one lowers the sum. `None` ends the search.
@@ -451,10 +491,15 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
 }
 
 /// Describe the end point as Migrad would, with the curvature `2 J^T J` of the residuals.
-/// `None` if the residuals do not determine all parameters.
+/// `None` if the residuals do not determine all parameters, each separately.
 fn minimum_state(at: &Point, jacobian: &DMatrix<f64>, calls: usize) -> Option<MinimumState> {
     let n = at.x.len();
     let r = jacobian.clone().qr().r();
+    let diagonal = r.diagonal();
+    let mut parts = diagonal.iter().zip(jacobian.column_iter());
+    if !parts.all(|(part, column)| part.abs() > INDEPENDENT * column.norm()) {
+        return None;
+    }
     let inverse = r.solve_upper_triangular(&DMatrix::identity(n, n))?;
     let covariance = &inverse * inverse.transpose() * 0.5;
     if !covariance.iter().all(|v| v.is_finite()) {
@@ -497,5 +542,36 @@ impl DampedSolver {
     fn solve(&self, residuals: &DVector<f64>) -> Option<DVector<f64>> {
         self.r
             .solve_upper_triangular(&-(&self.q_transposed * residuals))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Numerical derivatives of two parameters that only act together differ by rounding, so the
+    /// covariance exists but means nothing.
+    #[test]
+    fn parameters_that_only_act_together_give_no_covariance() {
+        let state = |independent: f64| {
+            let first = [1.0, 2.0, 3.0, 4.0];
+            let wave = [1.0, -1.0, -1.0, 1.0];
+            let second = first
+                .iter()
+                .zip(wave)
+                .map(|(f, w)| 0.5 * f + independent * w);
+            let columns = [
+                DVector::from_row_slice(&first),
+                DVector::from_iterator(4, second),
+            ];
+            let at = Point {
+                x: DVector::from_row_slice(&[1.0, 1.0]),
+                r: DVector::zeros(4),
+                sum: 0.0,
+            };
+            minimum_state(&at, &DMatrix::from_columns(&columns), 0)
+        };
+        assert!(state(1e-10).is_none());
+        assert!(state(1e-4).is_some());
     }
 }

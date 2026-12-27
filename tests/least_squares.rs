@@ -184,6 +184,23 @@ fn a_parameter_without_effect_does_not_stop_the_others() {
 
 type Problem = (&'static str, fn(&[f64]) -> Vec<f64>, Vec<f64>, Vec<f64>);
 
+/// The first derivatives are zero at a maximum and at a saddle too. The sum of the first two
+/// residuals is `x^4 - 3 x^2 + 4`, with minima at `x^2 = 1.5` and a maximum at 0.
+#[test]
+fn a_start_at_a_maximum_or_a_saddle_is_not_the_result() {
+    let maximum = |p: &[f64]| vec![p[0], 2.0 - p[0] * p[0]];
+    let fit = MnLeastSquares::new().add("x", 0.0, 0.1);
+    let fit = fit.minimize(&maximum).unwrap();
+    assert!(fit.is_valid());
+    assert!((fit.fval() - 1.75).abs() < 2e-4, "{}", fit.fval());
+
+    let saddle = |p: &[f64]| vec![p[0], 2.0 - p[0] * p[0], p[1] - 3.0 + p[0] * p[0]];
+    let fit = MnLeastSquares::new().add("x", 0.0, 0.1).add("y", 1.0, 0.1);
+    let fit = fit.minimize(&saddle).unwrap();
+    assert!(fit.is_valid());
+    assert!((fit.fval() - 1.75).abs() < 2e-4, "{}", fit.fval());
+}
+
 /// Test functions of More, Garbow and Hillstrom, ACM TOMS 7 (1981) 17: name, residuals, start,
 /// and the sums of squares of the known minima. The constants of the search
 /// were not tuned on them.
