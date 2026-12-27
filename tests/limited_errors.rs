@@ -391,3 +391,31 @@ fn error_without_limits_is_unchanged() {
         0.5_f64.to_bits()
     );
 }
+
+/// The external value of a parameter with two limits must not round past one of them.
+#[test]
+fn two_limits_hold_to_the_last_digit() {
+    use minuit2::transform::{ParameterTransform, SinTransform};
+    let mut old = 0;
+    for k in 0..1000 {
+        let lower = 0.137 * f64::from(k) - 70.0;
+        let upper = 0.0113 * f64::from(k) + 71.3;
+        for angle in [1.0, -1.0, 0.999_999_99, -0.999_999_99] {
+            let angle = angle * std::f64::consts::FRAC_PI_2;
+            let sum = lower + 0.5 * (upper - lower) * (angle.sin() + 1.0);
+            old += u32::from(!(lower..=upper).contains(&sum));
+            let external = SinTransform.int2ext(angle, upper, lower);
+            assert!(
+                (lower..=upper).contains(&external),
+                "{external} is not in {lower}..={upper}"
+            );
+        }
+    }
+    assert!(
+        old > 0,
+        "no sum rounds past a limit, so this test shows nothing"
+    );
+    assert!(SinTransform.int2ext(f64::NAN, 1.0, 0.0).is_nan());
+    // Swapped limits give the same range.
+    assert!((SinTransform.int2ext(0.0, 1.0, 3.0) - 2.0).abs() < 1e-15);
+}

@@ -6,6 +6,7 @@
 
 pub mod contours_error;
 mod crossing;
+mod follow;
 
 pub use contours_error::ContoursError;
 
@@ -74,9 +75,11 @@ impl<'a> MnContours<'a> {
     /// and not a point of the result. A line through the points cuts it off. ROOT
     /// returns points there that are below the level.
     ///
-    /// A narrow contour that bends by more than its own width, such as a curved valley, can have
-    /// some points in the wrong order, and fewer points than requested, as in ROOT. Every point is
-    /// on the level, but a line through the points can then jump across the contour.
+    /// The search of ROOT can miss points of a narrow contour that bends, such as a curved valley,
+    /// or give them in the wrong order. If the order is not clear, a walk around the contour sorts
+    /// the points and adds the missing ones. The walk can take twice the calls that ROOT allows for
+    /// the search. There is no walk if a parameter limit cuts the contour: a line through the
+    /// points of a bent contour can then jump across it, as in ROOT.
     ///
     /// Returns an empty vector if the fit or any MINOS side is invalid, if one of
     /// the extremes is not found within the calls, or if a refit falls below the
@@ -212,6 +215,8 @@ fn trace(
     let mut points = extremes;
     // Gaps around a corner of two limits. The contour does not pass there.
     let mut corners: Vec<(Point, Point)> = Vec::new();
+    // Points that may be on the wrong side of a bent contour, or that are missing.
+    let mut is_bent = false;
     while points.len() < npoints {
         let Some((index, from, to)) = widest_gap(&points, scale, |from, to| {
             finder.along_limit(from, to) || corners.contains(&(from, to))
@@ -219,18 +224,32 @@ fn trace(
             break;
         };
         match point_between(finder, from, to, scale) {
-            Ok(point) => points.insert(index.saturating_add(1), point),
+            Ok(point) => {
+                is_bent |= is_left_of(point, from, to, scale);
+                points.insert(index.saturating_add(1), point);
+            }
             Err(CrossingError::NewMinimum) => return Vec::new(),
             Err(CrossingError::NotFound) if finder.on_limit(from) && finder.on_limit(to) => {
                 corners.push((from, to));
             }
-            Err(CrossingError::CallLimit | CrossingError::NotFound) => break,
+            Err(CrossingError::CallLimit) => break,
+            Err(CrossingError::NotFound) => {
+                is_bent = true;
+                break;
+            }
         }
     }
 
     // The search starts at the lowest x, as in ROOT. The result starts at the highest.
     if let Some(start) = points.iter().position(|&point| point == right) {
         points.rotate_left(start);
+    }
+    if is_bent && !points.iter().any(|&point| finder.on_limit(point)) {
+        match follow::follow(finder, &points, scale, npoints) {
+            Ok(Some(ordered)) => return ordered,
+            Ok(None) => {}
+            Err(_) => return Vec::new(),
+        }
     }
     points
 }
@@ -299,6 +318,20 @@ fn extremes(
         .find(|&point| is_same(point, start, scale))
         .unwrap_or(start);
     Ok((points, start))
+}
+
+/// Whether a point is clearly on the left of the line between two neighbours. The contour bends
+/// inwards there.
+///
+/// Each point can be 2 percent of the error definition off the level, which is half a percent of
+/// the width of the contour. So a point and the line can be 1 percent of the width off together,
+/// and a smaller distance to the left does not show a bend.
+fn is_left_of(point: Point, from: Point, to: Point, scale: (f64, f64)) -> bool {
+    const ACCURACY: f64 = 0.01;
+    let length = |a: Point| a.0.hypot(a.1);
+    let of = |a: Point, b: Point| ((b.0 - a.0) * scale.0, (b.1 - a.1) * scale.1);
+    let (line, side) = (of(from, to), of(from, point));
+    line.0 * side.1 - line.1 * side.0 > ACCURACY * length(line)
 }
 
 /// Squared distance of two points, in widths of the contour.

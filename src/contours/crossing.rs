@@ -319,6 +319,85 @@ impl<'a> CrossingFinder<'a> {
         }
     }
 
+    /// Add some more times the first call budget.
+    pub(super) fn allow_more(&mut self, times: usize) {
+        self.max_calls = self.max_calls.saturating_mul(times.saturating_add(1));
+    }
+
+    /// Whether each point needs a refit of other parameters.
+    pub(super) fn has_others(&self) -> bool {
+        self.minimum.n_variable_params() > 2
+    }
+
+    /// Fitted minimum as a start for refits.
+    pub(super) fn fitted(&self) -> RefitStart {
+        RefitStart::new(self.minimum)
+    }
+
+    /// Height of the profile above the contour level at a point, in error definitions, its value, and
+    /// the refit there, exact enough to tell if the point is within `on_level` of the level.
+    pub(super) fn height(
+        &mut self,
+        point: Point,
+        from: &RefitStart,
+        on_level: f64,
+    ) -> Result<(f64, f64, RefitStart), CrossingError> {
+        if (self.inside(self.x, point.0), self.inside(self.y, point.1)) != point {
+            return Err(CrossingError::NotFound);
+        }
+        let held = [(self.x, point.0), (self.y, point.1)];
+        let fit = self.refit(from, &held, REFIT_TOLERANCE * (on_level / 1e-3).min(1.0))?;
+        let excess = (fit.fval() - self.minimum.fval()) / self.minimum.up() - 1.0;
+        Ok((excess, fit.fval(), RefitStart::new(&fit)))
+    }
+
+    /// Gradient of the profile at a point, in error definitions per `1 / scale`.
+    ///
+    /// The other parameters stay at their refitted values. The refit has no slope along them, so
+    /// the gradient of the objective is the gradient of the profile. `base` is the value at the
+    /// point, so this takes two calls. Both stay inside the limits of the parameters.
+    pub(super) fn slope(
+        &mut self,
+        point: Point,
+        base: f64,
+        fit: &RefitStart,
+        scale: Point,
+    ) -> Result<Point, CrossingError> {
+        /// Far below the width of a contour. The square root of the machine accuracy, 1.5e-8, would be
+        /// best for a one-sided difference, and this leaves room for noise in the function.
+        const STEP: f64 = 1e-7;
+        let state = self.minimum.user_state();
+        let mut values = fit.values().to_vec();
+        let mut slope = |index: usize, at: f64, scale: f64| {
+            let mut value = |at: f64| {
+                if self.calls >= self.max_calls {
+                    return Err(CrossingError::CallLimit);
+                }
+                self.calls = self.calls.saturating_add(1);
+                for (index, value) in [(self.x, point.0), (self.y, point.1), (index, at)] {
+                    if let Some(place) = values.get_mut(index) {
+                        *place = value;
+                    }
+                }
+                Ok(self.fcn.value(&values))
+            };
+            // The contour is inside the limits and much wider than the step. So a step that would go
+            // over one limit fits on the other side.
+            let (lower, upper) = limits(state.parameter(index));
+            let step = STEP / scale;
+            let next = [at + step, at - step]
+                .into_iter()
+                .find(|next| (lower..=upper).contains(next))
+                .ok_or(CrossingError::NotFound)?;
+            let rise = value(next)? - base;
+            Ok(rise / (self.minimum.up() * (next - at) * scale))
+        };
+        Ok((
+            slope(self.x, point.0, scale.0)?,
+            slope(self.y, point.1, scale.1)?,
+        ))
+    }
+
     /// Refit from `start`, with each parameter in `fixed` held at its given value.
     fn refit(
         &mut self,

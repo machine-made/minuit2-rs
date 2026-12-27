@@ -313,3 +313,116 @@ fn a_gap_without_a_point_ends_the_search() {
     }
     assert!(contour.nfcn() > extremes.nfcn(), "it has to search");
 }
+
+/// The contour of a valley is a circle in the plane of `x` and the distance from the middle line,
+/// so the angle on that circle gives the order of the points. The other parameters have their best
+/// values on a curved surface, and do not change the contour.
+#[test]
+fn points_of_a_bent_valley_are_in_order() {
+    use std::f64::consts::TAU;
+    for others in [0, 1] {
+        // The middle line rises by this many half thicknesses from its centre to its ends.
+        for bend in [2.0, 3.0, 4.0, 6.0, 10.0, 15.0] {
+            for (center, stiffness) in [(-0.38, 1.0), (-0.1, 73.0), (0.05, 11.0), (0.3, 1500.0)] {
+                let rise = bend / f64::sqrt(stiffness);
+                let off = |x: f64, y: f64| f64::sqrt(stiffness) * (y - rise * x * x);
+                let valley = |p: &[f64]| {
+                    let rest = p.get(2).map_or(0.0, |z| z - 0.5 * p[0] * p[0] - 0.3 * p[1]);
+                    off(p[0], p[1]).powi(2) + (p[0] - center).powi(2) + 2.0 * rest * rest
+                };
+                let mut migrad = MnMigrad::new().add("x", 0.3, 0.1).add("y", 0.2, 0.1);
+                if others == 1 {
+                    migrad = migrad.add("z", 0.1, 0.1);
+                }
+                let minimum = migrad.minimize(&valley);
+                // Migrad stops at an expected distance of 0.002 * 0.1 * `up` from the minimum, zero here.
+                assert!(minimum.fval() < 2e-4, "{}", minimum.fval());
+                let points = MnContours::new(&valley, &minimum).points(0, 1, 12);
+                let name = format!("{others} others, bend {bend}, center {center}: {points:?}");
+                assert_eq!(points.len(), 12, "{name}");
+                let mut angles = Vec::new();
+                for &(x, y) in &points {
+                    let radius = off(x, y).hypot(x - center);
+                    // The search accepts a point within 2 percent of the level. It counts from the
+                    // fitted minimum, which can be 2e-4 higher than the exact one.
+                    assert!((radius * radius - 1.0).abs() < 0.021, "{name}");
+                    angles.push(off(x, y).atan2(x - center));
+                }
+                let next = angles.iter().cycle().skip(1);
+                let steps: Vec<f64> = angles
+                    .iter()
+                    .zip(next)
+                    .map(|(a, b)| (b - a).rem_euclid(TAU))
+                    .collect();
+                // The sum is a whole number of turns, up to the rounding of 12 angles, which is
+                // about 1e-14. A wrong order adds at least one turn.
+                let turned: f64 = steps.iter().sum();
+                assert!((turned - TAU).abs() < 1e-6, "{name}");
+                // Points on one side only would leave half a turn empty.
+                let widest = steps.iter().copied().fold(0.0, f64::max);
+                assert!(widest < 0.5 * TAU, "{name}");
+            }
+        }
+    }
+}
+
+/// A contour that does not bend needs no walk around it, however close its points are. The
+/// accuracy of the points must not look like a bend. The numbers of calls are those of 0.8.0.
+#[test]
+fn a_contour_without_a_bend_takes_no_extra_calls() {
+    for (rho, expected) in [
+        (0.0, [300, 900]),
+        (0.5, [344, 944]),
+        (-0.9, [344, 948]),
+        (0.99, [378, 978]),
+    ] {
+        let objective = move |p: &[f64]| {
+            let (x, y) = (p[0] - 1.0, p[1] - 2.0);
+            (x * x - 2.0 * rho * x * y + y * y) / (1.0 - rho * rho)
+        };
+        let minimum = MnMigrad::new()
+            .add("x", 0.5, 0.1)
+            .add("y", 1.5, 0.1)
+            .minimize(&objective);
+        let contours = MnContours::new(&objective, &minimum);
+        let calls = [100, 400].map(|n| {
+            let contour = contours.contour(0, 1, n);
+            assert_eq!(contour.points.len(), n, "rho {rho}");
+            contour.nfcn()
+        });
+        assert_eq!(calls, expected, "rho {rho}");
+    }
+}
+
+/// The walk around a bent contour takes the slope of the function from two points. Both must be
+/// inside the limits, because the function can be undefined outside.
+#[test]
+fn the_slope_at_a_bent_contour_is_taken_inside_the_limits() {
+    let mut walked = 0;
+    for k in 0..200 {
+        let center = 0.002 * f64::from(k) - 0.2;
+        // The contour ends just inside one of these limits, by up to 2e-6 of its width.
+        let margin = 2e-8 * f64::from(k + 1);
+        let (lower, upper) = (center - 1.0 - margin, center + 1.0 + margin);
+        let outside = Cell::new(0);
+        let valley = |p: &[f64]| {
+            if !(lower..=upper).contains(&p[0]) {
+                outside.set(outside.get() + 1);
+            }
+            100.0 * (p[1] - 0.5 * p[0] * p[0]).powi(2) + (p[0] - center).powi(2)
+        };
+        let minimum = MnMigrad::new()
+            .add_limited("x", center + 0.3, 0.1, lower, upper)
+            .add("y", 0.2, 0.1)
+            .minimize(&valley);
+        let points = MnContours::new(&valley, &minimum).points(0, 1, 12);
+        assert_eq!(outside.get(), 0, "limits {lower} and {upper}");
+        // The walk only runs around a contour without a point on a limit. Without it, some of these
+        // contours miss points. The contours with a point on a limit can have fewer points.
+        if points.iter().all(|p| p.0 > lower && p.0 < upper) {
+            assert_eq!(points.len(), 12, "limits {lower} and {upper}");
+            walked += 1;
+        }
+    }
+    assert!(walked > 0, "each contour has a point on a limit");
+}
