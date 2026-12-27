@@ -54,7 +54,7 @@ impl ParameterTransform for SinTransform {
         let external = lower + 0.5 * width * (angle.sin() + 1.0);
         // Rounding of the sum can go past a limit, and the function can be undefined there.
         // ROOT computes the sum in long double and does not hold it.
-        if !external.is_finite() {
+        if external.is_nan() || !width.is_finite() {
             // The width of the limits is too large for a number. A limit would hide that.
             return external;
         }

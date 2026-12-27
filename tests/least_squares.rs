@@ -22,13 +22,17 @@ fn a_straight_line_gives_the_textbook_result() {
     let minimum = fit.minimize(&line).unwrap();
     assert!(minimum.is_valid());
     // Normal equations with sums n = 5, x = 10, x^2 = 30: the determinant is 50.
+    // The errors are 0.77 and 0.32, so 1e-6 is far below what matters in a fit.
     let (a, b) = (1.12, 1.94);
     assert!((minimum.params()[0] - a).abs() < 1e-6 && (minimum.params()[1] - b).abs() < 1e-6);
+    // The residuals are linear. Only rounding is left, about 4e-11 for central differences.
     let covariance = minimum.user_state().covariance().unwrap();
     for (i, j, expected) in [(0, 0, 0.6), (0, 1, -0.2), (1, 1, 0.1)] {
         assert!((covariance.get(i, j) - expected).abs() < 1e-9);
     }
     let sum = SumOfSquares(&line);
+    // Hesse and MINOS measure the same error with finite steps. These bounds of about 0.1 and 1
+    // percent show a wrong factor or a missing correlation.
     let hesse = MnHesse::new().calculate(&sum, &minimum);
     assert!((hesse.user_state().errors()[0] - 0.6_f64.sqrt()).abs() < 1e-3);
     let (lower, upper) = MnMinos::new(&sum, &minimum).errors(0);
@@ -102,7 +106,8 @@ fn limits_and_fixed_parameters_hold() {
         assert!((0.0..=1.5).contains(&p[1]), "b = {}", p[1]);
         line(p)
     };
-    // The best slope inside the limits is 1.5. The mean of y - 1.5 x is 2.
+    // The best slope inside the limits is 1.5. The mean of y - 1.5 x is 2. The error of the mean
+    // is 0.45, so the bounds are a few percent of an error or less.
     let minimum = MnLeastSquares::with_parameters(params.clone())
         .minimize(&inside)
         .unwrap();
@@ -123,6 +128,7 @@ fn limits_and_fixed_parameters_hold() {
         .unwrap();
     assert!(minimum.is_valid());
     assert_eq!(minimum.params()[1].to_bits(), 0.5_f64.to_bits());
+    // The error is 0.45, so 1e-6 is far below what matters in a fit.
     assert!((minimum.params()[0] - 4.0).abs() < 1e-6);
 }
 
@@ -137,6 +143,7 @@ fn a_fit_leaves_a_limit_at_which_it_starts() {
             .minimize(&line)
             .unwrap();
         assert!(minimum.is_valid());
+        // About 3 percent of the error, 0.32. A fit that stays at the limit is 6 errors away or more.
         assert!(
             (minimum.params()[1] - 1.94).abs() < 1e-2,
             "{start}: {:?}",
@@ -162,7 +169,7 @@ fn a_fit_that_cannot_start_returns_an_error() {
     assert_eq!(error, expected);
     assert_eq!(
         error.to_string(),
-        "1 residuals cannot determine 2 free parameters"
+        "1 residuals cannot determine 2 free parameters; add residuals or fix parameters"
     );
 }
 
@@ -181,6 +188,7 @@ fn a_parameter_without_effect_does_not_stop_the_others() {
         .add("a", 0.0, 0.1)
         .add("unused", 7.0, 0.1);
     let minimum = fit.minimize(&residuals).unwrap();
+    // Far below the error, 0.71.
     assert!((minimum.params()[0] - 4.0).abs() < 1e-3);
 }
 
@@ -188,6 +196,7 @@ type Problem = (&'static str, fn(&[f64]) -> Vec<f64>, Vec<f64>, Vec<f64>);
 
 /// The first derivatives are zero at a maximum and at a saddle too. The sum of squares of
 /// the first two residuals is `x^4 - 3 x^2 + 4`, with minima at `x^2 = 1.5` and a maximum at 0.
+/// The bound is the distance at which Migrad stops, 0.002 times the tolerance 0.1.
 #[test]
 fn a_start_at_a_maximum_or_a_saddle_is_not_the_result() {
     let maximum = |p: &[f64]| vec![p[0], 2.0 - p[0] * p[0]];
@@ -203,6 +212,30 @@ fn a_start_at_a_maximum_or_a_saddle_is_not_the_result() {
     let fit = fit.minimize(&saddle).unwrap();
     assert!(fit.is_valid());
     assert!((fit.fval() - 1.75).abs() < 2e-4, "{}", fit.fval());
+}
+
+/// The way down from (0, 0) needs both parameters, with equal or with opposite signs.
+/// The bound is the distance at which Migrad stops, 0.002 times the tolerance 0.1.
+#[test]
+fn a_saddle_between_two_parameters_is_not_the_result() {
+    for sign in [1.0, -1.0] {
+        for (x, y) in [
+            (0.0, 0.0),
+            (1e-9, 1e-9),
+            (1e-6, 1e-6),
+            (1e-6, 0.0),
+            (0.1, 0.1),
+        ] {
+            let saddle = |p: &[f64]| vec![p[0], p[1], 2.0 - sign * p[0] * p[1]];
+            let fit = MnLeastSquares::new()
+                .add("x", x, 0.1)
+                .add("y", y, 0.1)
+                .minimize(&saddle)
+                .unwrap();
+            assert!(fit.is_valid(), "sign {sign}, start {x} {y}");
+            assert!((fit.fval() - 3.0).abs() < 2e-4, "start {x} {y}: {fit}");
+        }
+    }
 }
 
 /// Only the sum of the two parameters matters, so the residuals give no covariance. The result is
@@ -228,6 +261,7 @@ fn parameters_that_only_act_together_go_to_migrad() {
             .minimize(&SumOfSquares(&residuals));
         assert!(fit.is_valid() && fit.has_made_pos_def_covar(), "{fit}");
         assert!(fit.edm() >= 0.0, "{fit}");
+        // Migrad makes both matrices. The errors differ only because its start is not the same.
         let errors = [&fit, &migrad].map(|fit| fit.user_state().errors()[0]);
         assert!((errors[0] / errors[1] - 1.0).abs() < 1e-3, "{errors:?}");
     };
@@ -436,6 +470,7 @@ fn hard_starting_points_are_solved_more_often_than_by_migrad() {
                 migrad = migrad.add(format!("x{i}"), value, step);
             }
             let reached = |valid: bool, sum: f64| {
+                // The values from the paper have six digits. The known minima are further apart.
                 let known = |m: &f64| (sum - m).abs() <= 1e-3 * m.max(1.0);
                 valid && minima.iter().any(known)
             };
@@ -451,5 +486,5 @@ fn hard_starting_points_are_solved_more_often_than_by_migrad() {
         }
     }
     assert!(only_migrad.is_empty(), "{only_migrad:?}");
-    assert_eq!((solved, migrad_solved), (35, 31));
+    assert_eq!((solved, migrad_solved), (36, 31));
 }

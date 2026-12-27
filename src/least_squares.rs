@@ -23,7 +23,7 @@
     clippy::float_cmp
 )]
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::error::Error;
 use std::fmt;
 
@@ -61,6 +61,20 @@ const NEARBY: f64 = 0.1;
 const INDEPENDENT: f64 = 1e-7;
 /// Step for later numerical derivatives, relative to the error of a parameter with all others fixed.
 const STEP_PER_ERROR: f64 = 0.001;
+
+/// Size of the steps that measure second derivatives, as a change of the sum relative to the sum.
+/// Migrad's stopping value is added to it. Rounding of the sum is 10 digits smaller.
+const CURVATURE_CHANGE: f64 = 1e-6;
+/// Most tries to find that step for one parameter, as in Hesse.
+const CURVATURE_TRIES: usize = 5;
+/// Largest growth of that step from one try to the next.
+const LONGER: f64 = 1e3;
+/// Largest squared error of a first derivative, relative to the curvature.
+const WRONG_SLOPE: f64 = 1e-4;
+/// A smaller negative curvature is noise. The curvature along a parameter is about 1 or -1.
+const NEGATIVE: f64 = -1e-3;
+/// Most times that Migrad starts again from a lower point next to its result.
+const REPEATS: usize = 5;
 
 /// Residuals of a fit, such as `(data - model) / sigma` for each point.
 ///
@@ -131,14 +145,19 @@ impl fmt::Display for LeastSquaresError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotFiniteAtStart => {
-                write!(f, "the sum of squares is not finite at the starting values")
+                write!(
+                    f,
+                    "the sum of squares is not finite at the starting values, so the fit cannot \
+                     start; choose starting values at which all residuals are finite"
+                )
             }
             Self::TooFewResiduals {
                 residuals,
                 parameters,
             } => write!(
                 f,
-                "{residuals} residuals cannot determine {parameters} free parameters"
+                "{residuals} residuals cannot determine {parameters} free parameters; add residuals \
+                 or fix parameters"
             ),
         }
     }
@@ -238,16 +257,14 @@ impl MnLeastSquares {
     ///
     /// The residual search stops with Migrad's criterion, and the covariance is that of the
     /// residuals linearized at the minimum. `MnHesse` gives the one with second derivatives.
-    /// Before it stops, the search looks for a lower point next to its end point, one call for each
-    /// parameter, because the first derivatives are also zero at a maximum and at a saddle. This
-    /// finds a way down along one parameter. It does not find one that needs two parameters at
-    /// once, so a fit that starts on or very close to such a saddle can end there and be valid.
-    /// `MnHesse` then still returns a valid result, but its `has_made_pos_def_covar()` is true.
-    /// The steps are a tenth of the error that the first derivatives give. For a parameter at a
-    /// limit, these derivatives are almost zero, so its step can end anywhere between the limits.
+    /// The first derivatives are zero at a maximum and at a saddle too, for example at the start 0
+    /// of a parameter that is only used as its square. So the search tests the second derivatives
+    /// before it stops, and goes on if a lower point is next to it. This takes about
+    /// `3 n + n (n - 1) / 2` calls for `n` parameters, more if the first steps have the wrong size.
     /// If the search does not converge, Migrad continues from its end point. If that gives no valid
     /// minimum either, a plain Migrad runs from the starting values, and its result is used if it
-    /// is valid or lower. The call count of the result includes all stages.
+    /// is valid or lower. The same test follows each valid result of Migrad.
+    /// The call count of the result includes all stages.
     ///
     /// # Errors
     /// Returns an error if the fit cannot start. A fit that starts but does not converge
@@ -268,8 +285,9 @@ impl MnLeastSquares {
             goal,
             trafo: params.trafo().clone(),
             steps: params.trafo().initial_internal_errors(),
+            shortest: RefCell::new(vec![0.0; params.variable_parameters()]),
             calls: Cell::new(0),
-            max_calls: max_fcn,
+            max_calls: Cell::new(max_fcn),
         };
         let (best, jacobian) = search.run()?;
         let state = jacobian.and_then(|j| minimum_state(&best, &j, search.calls.get()));
@@ -277,33 +295,39 @@ impl MnLeastSquares {
             let seed = MinimumSeed::new(state, search.trafo);
             return Ok(FunctionMinimum::new(seed, Vec::new(), up));
         }
-        for (ext, value) in search
-            .trafo
-            .transform(best.x.as_slice())
-            .into_iter()
-            .enumerate()
-        {
-            if search.trafo.int_of_ext(ext).is_some() {
-                params.set_value(ext, value);
-            }
-        }
+        set_values(&mut params, &search.trafo, &best);
 
         let objective = SumOfSquares(residuals);
-        let migrad = |params: &MnUserParameters, calls: usize| {
+        let migrad = |params: &MnUserParameters, calls: usize, limit: usize| {
             VariableMetricMinimizer::minimize(
                 &MnFcn::with_num_calls(&objective, params.trafo(), calls),
                 params.trafo(),
                 &self.strategy,
-                calls.saturating_add(max_fcn),
+                limit,
                 self.tolerance,
             )
         };
-        let minimum = migrad(&params, search.calls.get());
+        // Migrad can stop at a saddle too. It goes on from a lower point next to it.
+        let migrad = |params: &mut MnUserParameters| {
+            let limit = search.calls.get().saturating_add(max_fcn);
+            search.max_calls.set(limit);
+            let mut minimum = migrad(params, search.calls.get(), limit);
+            for _ in 0..REPEATS {
+                let Some(lower) = search.lower_than(&minimum) else {
+                    break;
+                };
+                set_values(params, &search.trafo, &lower);
+                minimum = migrad(params, search.calls.get(), limit);
+            }
+            search.calls.set(search.calls.get().max(minimum.nfcn()));
+            minimum
+        };
+        let minimum = migrad(&mut params);
         if minimum.is_valid() {
-            return Ok(minimum);
+            return Ok(minimum.with_nfcn(search.calls.get()));
         }
-        let plain = migrad(&self.params, minimum.nfcn());
-        let calls = plain.nfcn();
+        let plain = migrad(&mut self.params.clone());
+        let calls = search.calls.get();
         let better = plain.is_valid() || plain.fval() < minimum.fval();
         Ok(if better { plain } else { minimum }.with_nfcn(calls))
     }
@@ -315,11 +339,42 @@ impl Default for MnLeastSquares {
     }
 }
 
+/// Start the next fit at `point`. Fixed parameters keep their values.
+fn set_values(params: &mut MnUserParameters, trafo: &MnUserTransformation, point: &Point) {
+    let values = trafo.transform(point.x.as_slice());
+    for (ext, value) in values.into_iter().enumerate() {
+        if trafo.int_of_ext(ext).is_some() {
+            params.set_value(ext, value);
+        }
+    }
+}
+
 /// Residuals at one internal point.
+#[derive(Clone)]
 struct Point {
     x: DVector<f64>,
     r: DVector<f64>,
     sum: f64,
+}
+
+/// Half the second derivatives of the sum of squares.
+struct HalfHessian {
+    matrix: DMatrix<f64>,
+    /// Size of each diagonal element, without the cancellation of its two parts.
+    scale: DVector<f64>,
+    /// Change of the sum for the steps that measured it.
+    change: f64,
+}
+
+/// What the second derivatives say about a point without a slope.
+enum Shape {
+    Minimum,
+    /// Not a minimum, and this point is lower.
+    Lower(Point),
+    /// Not a minimum, or there were not enough calls to know.
+    Unknown,
+    /// The first derivatives were wrong. The next ones use longer steps.
+    Again,
 }
 
 /// Levenberg-Marquardt search in internal coordinates.
@@ -332,8 +387,10 @@ struct Search<'a, R: ?Sized> {
     trafo: MnUserTransformation,
     /// Starting errors of the parameters, as a scale for derivatives near zero.
     steps: Vec<f64>,
+    /// Shortest steps for the first derivatives, once the starting errors turn out too small.
+    shortest: RefCell<Vec<f64>>,
     calls: Cell<usize>,
-    max_calls: usize,
+    max_calls: Cell<usize>,
 }
 
 impl<R: Residuals + ?Sized> Search<'_, R> {
@@ -359,19 +416,22 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
             for (scale, column) in scale.iter_mut().zip(jacobian.column_iter()) {
                 *scale = scale.max(column.norm());
             }
-            match self.step(&best, &jacobian, &scale, &mut damping, &mut growth) {
-                Some(next) => best = next,
-                None => match self.lower_nearby(&best, &jacobian) {
-                    Some(next) => (best, damping, growth) = (next, FIRST_DAMPING, 2.0),
-                    None => return Ok((best, Some(jacobian))),
-                },
+            if let Some(next) = self.step(&best, &jacobian, &scale, &mut damping, &mut growth) {
+                best = next;
+                continue;
+            }
+            let lower = self.lower_nearby(&best, &jacobian);
+            match lower.map_or_else(|| self.shape(&best, &jacobian), Shape::Lower) {
+                Shape::Lower(next) => (best, damping, growth) = (next, FIRST_DAMPING, 2.0),
+                Shape::Minimum => return Ok((best, Some(jacobian))),
+                Shape::Unknown => return Ok((best, None)),
+                Shape::Again => (damping, growth) = (FIRST_DAMPING, 2.0),
             }
         }
     }
 
-    /// Find a lower point close to the end of the search, with one step along each parameter. The
-    /// first derivatives are zero at a maximum and at a saddle too. A saddle with a way down only
-    /// between the parameter directions is not found.
+    /// Find a lower point with one step along each parameter. Next to a limit, the derivative is
+    /// almost zero, and the step can go anywhere between the limits.
     fn lower_nearby(&self, at: &Point, jacobian: &DMatrix<f64>) -> Option<Point> {
         let highest = at.sum - self.goal - SMALLEST_DECREASE * at.sum;
         for (i, column) in jacobian.column_iter().enumerate() {
@@ -380,17 +440,184 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
             }
             let step = NEARBY * self.up.sqrt() / column.norm();
             if step.is_finite() {
-                let mut x = at.x.clone();
-                if let Some(entry) = x.get_mut(i) {
-                    *entry += step;
-                }
-                let point = self.evaluate(x, Some(at.r.len()));
+                let point = self.moved(at, &[(i, step)]);
                 if let Some(point) = point.filter(|point| point.sum < highest) {
                     return Some(point);
                 }
             }
         }
         None
+    }
+
+    /// Find a lower point next to a valid result of Migrad.
+    fn lower_than(&self, minimum: &FunctionMinimum) -> Option<Point> {
+        self.calls.set(minimum.nfcn());
+        if !minimum.is_valid() || self.exhausted() {
+            return None;
+        }
+        let at = self.evaluate(minimum.state().parameters().vec().clone(), None)?;
+        loop {
+            let jacobian = self.jacobian(&at)?;
+            match self.shape(&at, &jacobian) {
+                Shape::Lower(point) => return Some(point),
+                Shape::Minimum | Shape::Unknown => return None,
+                Shape::Again => {}
+            }
+        }
+    }
+
+    /// Tell a minimum from a maximum or a saddle, where the first derivatives are zero too.
+    ///
+    /// Half the matrix of second derivatives is `J^T J + B`. `J^T J` is never negative, so it does
+    /// not show the difference. `B` is the sum of each residual times its second derivatives.
+    fn shape(&self, at: &Point, jacobian: &DMatrix<f64>) -> Shape {
+        let half = match self.half_hessian(at, jacobian) {
+            Ok(half) => half,
+            Err(shape) => return shape,
+        };
+        // Along one parameter alone, the curvature is now 1 or between -1 and 1.
+        let scale = half
+            .scale
+            .map(|s| if s > 0.0 { s.sqrt().recip() } else { 0.0 });
+        let scaled = DMatrix::from_diagonal(&scale) * half.matrix * DMatrix::from_diagonal(&scale);
+        if !scaled.iter().all(|v| v.is_finite()) {
+            return Shape::Unknown;
+        }
+        let eigen = scaled.symmetric_eigen();
+        let directions = eigen
+            .eigenvalues
+            .iter()
+            .zip(eigen.eigenvectors.column_iter());
+        let Some((&lowest, direction)) = directions
+            .min_by(|(a, _), (b, _)| a.total_cmp(b))
+            .filter(|(value, _)| **value < NEGATIVE)
+        else {
+            return Shape::Minimum;
+        };
+        // Any real decrease will do: the search goes on from there. In a bent valley, a long step
+        // along a straight line goes up.
+        let highest = at.sum - 1e-4 * self.goal - SMALLEST_DECREASE * at.sum;
+        let mut step = direction.component_mul(&scale) * (4.0 * (half.change / -lowest).sqrt());
+        for _ in 0..8 {
+            for _ in 0..2 {
+                if self.exhausted() {
+                    return Shape::Unknown;
+                }
+                let point = self.evaluate(&at.x + &step, Some(at.r.len()));
+                if let Some(point) = point.filter(|point| point.sum < highest) {
+                    return Shape::Lower(point);
+                }
+                step.neg_mut();
+            }
+            step *= 0.5;
+        }
+        Shape::Unknown
+    }
+
+    /// Measure `J^T J + B` with second differences of the residuals.
+    /// The error is a lower point, or `Unknown` without calls left.
+    fn half_hessian(&self, at: &Point, jacobian: &DMatrix<f64>) -> Result<HalfHessian, Shape> {
+        let change = self.goal + CURVATURE_CHANGE * at.sum;
+        let highest = at.sum - self.goal - SMALLEST_DECREASE * at.sum;
+        let mut matrix = jacobian.tr_mul(jacobian);
+        let mut scale = matrix.diagonal();
+        let mut sides: Vec<(usize, f64, DVector<f64>)> = Vec::with_capacity(at.x.len());
+        for (i, ((value, scale), start)) in
+            at.x.iter()
+                .zip(scale.iter_mut())
+                .zip(&self.steps)
+                .enumerate()
+        {
+            let linear = *scale;
+            let shortest = 1e-7 * value.abs();
+            // The internal value of a parameter with limits is an angle or similar to one.
+            let ext = self.trafo.ext_of_int(i);
+            let longest = if self.trafo.parameter(ext).has_limits() {
+                1.0
+            } else {
+                f64::INFINITY
+            };
+            // The step that changes the sum by `change`, if the curvature is right.
+            let step_for = |curvature: f64, longest: f64| {
+                let step = (change / curvature).sqrt();
+                step.min(longest).max(shortest)
+            };
+            // A derivative of almost zero asks for a step without end, so the first one is short.
+            let first = start.abs().max(1e-3 * value.abs());
+            let mut step = step_for(linear, longest.min(first));
+            for tries in 1..=CURVATURE_TRIES {
+                if self.exhausted() {
+                    return Err(Shape::Unknown);
+                }
+                let sides_of_i = (self.moved(at, &[(i, step)]), self.moved(at, &[(i, -step)]));
+                let (Some(up), Some(down)) = sides_of_i else {
+                    step *= 0.1;
+                    continue;
+                };
+                if let Some(lower) = [&up, &down].into_iter().find(|side| side.sum < highest) {
+                    // The first derivatives were too small to measure.
+                    return Err(Shape::Lower(lower.clone()));
+                }
+                let bend = (&up.r + &down.r - &at.r * 2.0).dot(&at.r) / (step * step);
+                *scale = linear + bend.abs();
+                let better = step_for(*scale, longest.min(LONGER * step));
+                if tries == CURVATURE_TRIES || (step <= 3.0 * better && better <= 30.0 * step) {
+                    let slope = (&up.r - &down.r) / (2.0 * step);
+                    let error = (slope - jacobian.column(i)).norm_squared();
+                    if error > WRONG_SLOPE * *scale && self.lengthen(i, 0.1 * step) {
+                        return Err(Shape::Again);
+                    }
+                    if let Some(entry) = matrix.get_mut((i, i)) {
+                        *entry += bend;
+                    }
+                    sides.push((i, step, up.r));
+                    break;
+                }
+                step = better;
+            }
+        }
+        for (place, (i, step, side)) in sides.iter().enumerate() {
+            for (j, other_step, other) in sides.iter().take(place) {
+                if self.exhausted() {
+                    return Err(Shape::Unknown);
+                }
+                let Some(both) = self.moved(at, &[(*i, *step), (*j, *other_step)]) else {
+                    continue;
+                };
+                let bend = (both.r - side - other + &at.r).dot(&at.r) / (step * other_step);
+                for place in [(*i, *j), (*j, *i)] {
+                    if let Some(entry) = matrix.get_mut(place) {
+                        *entry += bend;
+                    }
+                }
+            }
+        }
+        Ok(HalfHessian {
+            matrix,
+            scale,
+            change,
+        })
+    }
+
+    /// Set a longer step for the first derivatives of a parameter. `false` if it is not longer.
+    fn lengthen(&self, i: usize, step: f64) -> bool {
+        let mut shortest = self.shortest.borrow_mut();
+        let Some(entry) = shortest.get_mut(i).filter(|entry| 2.0 * **entry < step) else {
+            return false;
+        };
+        *entry = step;
+        true
+    }
+
+    /// Evaluate the point after a step along some parameters.
+    fn moved(&self, at: &Point, steps: &[(usize, f64)]) -> Option<Point> {
+        let mut x = at.x.clone();
+        for &(i, step) in steps {
+            if let Some(entry) = x.get_mut(i) {
+                *entry += step;
+            }
+        }
+        self.evaluate(x, Some(at.r.len()))
     }
 
     /// Try steps with growing damping until one lowers the sum. `None` ends the search.
@@ -456,13 +683,8 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
             let step = self.steps.get(i).map_or(0.0, |step| step.abs());
             let size = value.abs().max(relative * step);
             let h = relative * if size > 0.0 { size } else { 1.0 };
-            let shifted = |sign: f64| {
-                let mut x = at.x.clone();
-                if let Some(entry) = x.get_mut(i) {
-                    *entry = value + sign * h;
-                }
-                self.evaluate(x, Some(at.r.len()))
-            };
+            let h = h.max(self.shortest.borrow().get(i).copied().unwrap_or(0.0));
+            let shifted = |sign: f64| self.moved(at, &[(i, sign * h)]);
             columns.push(match (shifted(1.0), shifted(-1.0)) {
                 (Some(up), Some(down)) => (up.r - down.r) / (2.0 * h),
                 (Some(up), None) => (up.r - &at.r) / h,
@@ -492,7 +714,7 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
     }
 
     fn exhausted(&self) -> bool {
-        self.calls.get() >= self.max_calls
+        self.calls.get() >= self.max_calls.get()
     }
 }
 

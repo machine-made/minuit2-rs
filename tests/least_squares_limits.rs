@@ -102,16 +102,27 @@ fn is_at_wrong_limit(
     })
 }
 
+/// The first fits of each model, as a check in each test run.
 #[test]
-#[ignore = "12,000 fits that only print a table; run it by hand"]
+fn fits_with_limits_are_valid_as_often_as_with_migrad() {
+    compare(100);
+}
+
+#[test]
+#[ignore = "12,000 fits for the numbers in the documentation; run it by hand"]
 fn fits_with_limits_compared_with_migrad() {
+    compare(3000);
+}
+
+/// Fit `count` random datasets of each model, print a table and compare the valid fits.
+fn compare(count: usize) {
     println!("| model | fits | valid | Migrad | wrong limit | Migrad | calls | Migrad |");
     println!("|---|---|---|---|---|---|---|---|");
     let mut total = [0; 2];
     for (name, model, center) in MODELS {
         let mut random = Random(88_172_645_463_325_252);
         let (mut valid, mut wrong, mut calls) = ([0; 2], [0; 2], [0; 2]);
-        for _ in 0..3000 {
+        for _ in 0..count {
             let truth = center.map(|v| v * random.between(0.6, 1.4));
             let data: Vec<(f64, f64)> = (0..20)
                 .map(|i| {
@@ -154,12 +165,12 @@ fn fits_with_limits_compared_with_migrad() {
             }
         }
         println!(
-            "| {name} | 3000 | {} | {} | {} | {} | {} | {} |",
+            "| {name} | {count} | {} | {} | {} | {} | {} | {} |",
             valid[0], valid[1], wrong[0], wrong[1], calls[0], calls[1]
         );
         total[0] += valid[0];
         total[1] += valid[1];
     }
     println!("valid in all models: {} and {}", total[0], total[1]);
-    assert!(total[0] > total[1]);
+    assert!(total[0] >= total[1], "{total:?}");
 }

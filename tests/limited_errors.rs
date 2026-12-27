@@ -418,6 +418,9 @@ fn two_limits_hold_to_the_last_digit() {
     assert!(SinTransform.int2ext(f64::NAN, 1.0, 0.0).is_nan());
     // The width of these limits is too large for a number, and the result shows it.
     assert_eq!(SinTransform.int2ext(0.0, 1e308, -1e308), f64::INFINITY);
+    // This width is a number, but the sum at the upper limit rounds to infinity.
+    let largest = SinTransform.int2ext(std::f64::consts::FRAC_PI_2, f64::MAX, 3e307);
+    assert_eq!(largest, f64::MAX);
     // Swapped limits give the same range. The sine of 0 is exact, and the bound is about two last
     // digits of the result.
     assert!((SinTransform.int2ext(0.0, 1.0, 3.0) - 2.0).abs() < 1e-15);
