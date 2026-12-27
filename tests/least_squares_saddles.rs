@@ -164,7 +164,8 @@ type IsChosen = fn(usize, usize) -> bool;
 
 /// Runs the chosen ones of the first `count` fits.
 /// Returns the number of least-squares results that are above Migrad and no minimum. In the long run
-/// a few are left. The search does not converge there, and Migrad ends far out in a valley without end.
+/// a few are left. The search does not converge there, and Migrad ends on an almost flat stretch,
+/// often far out in a valley without end.
 fn compare(count: usize, step: f64, is_chosen: IsChosen) -> usize {
     println!("First steps of {step}:");
     println!(

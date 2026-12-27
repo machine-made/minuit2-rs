@@ -269,9 +269,8 @@ impl MnLeastSquares {
     /// The default is that of Migrad. Each stage tests the limit between its steps, so it can take
     /// a few calls more, as Migrad does.
     ///
-    /// So the whole fit can take several times this limit. In 2,000 random fits with a limit of 200,
-    /// 1 of 100 took 3.9 times the limit or more, and the largest number was 4.8 times. Migrad took
-    /// up to 1.4 times. `FunctionMinimum::nfcn` reports all calls.
+    /// So the whole fit can take several times this limit. `FunctionMinimum::nfcn` reports all
+    /// calls.
     #[must_use]
     pub fn max_fcn(mut self, max: usize) -> Self {
         self.max_fcn = Some(max);
@@ -300,8 +299,9 @@ impl MnLeastSquares {
     ///
     /// A result without a complete test is not valid. If a parameter ends more than 10,000 times
     /// its start or starting error away from the start, the result is valid only if the plain
-    /// Migrad is valid too. A result that is not valid stays so after `MnHesse`, see
-    /// [`FunctionMinimum::is_unproven`].
+    /// Migrad is valid too. The exception is a parameter so weak that this move changes the
+    /// residuals by less than the error definition: it is within its own error. A result that is not
+    /// valid stays so after `MnHesse`, see [`FunctionMinimum::is_unproven`].
     ///
     /// # Errors
     /// Returns an error if the fit cannot start. A fit that starts but does not converge
@@ -1022,6 +1022,41 @@ impl DampedSolver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A search with free parameters of these values and errors, and a stopping value of 1e-4.
+    fn search<'a, R: Residuals>(residuals: &'a R, parameters: &[(f64, f64)]) -> Search<'a, R> {
+        let mut params = MnUserParameters::new();
+        for (i, &(value, error)) in parameters.iter().enumerate() {
+            params.add(format!("p{i}"), value, error);
+        }
+        Search {
+            residuals,
+            up: residuals.error_def(),
+            goal: 1e-4,
+            trafo: params.trafo().clone(),
+            start: parameters.iter().map(|p| p.0).collect(),
+            steps: parameters.iter().map(|p| p.1).collect(),
+            shortest: RefCell::new(vec![0.0; parameters.len()]),
+            calls: Cell::new(0),
+            max_calls: Cell::new(1000),
+        }
+    }
+
+    /// The start is 2, so -20,000 is far, and 20,002 away. At a slope of 1/20,002 this changes the
+    /// residuals by exactly the error definition of 1, up to rounding. A little less does not count.
+    #[test]
+    fn a_far_move_counts_from_the_error_definition() {
+        let residuals = |p: &[f64]| p.to_vec();
+        let search = search(&residuals, &[(2.0, 0.1)]);
+        let x = DVector::from_element(1, -20_000.0);
+        let is_far = |distance: f64| {
+            let jacobian = DMatrix::from_element(1, 1, 1.0 / distance);
+            search.is_far_with_effect(&x, &jacobian)
+        };
+        assert!(search.is_far(&x));
+        assert!(is_far(20_001.0));
+        assert!(!is_far(20_003.0));
+    }
 
     /// Numerical derivatives of two parameters that only act together differ by rounding, so the
     /// covariance exists but means nothing.

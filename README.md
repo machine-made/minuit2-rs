@@ -333,8 +333,8 @@ let points: Vec<(f64, f64)> = scan.scan(0, 50, -5.0, 10.0);
 // Auto-range: pass (0.0, 0.0) to scan +/- 2*sigma around the minimum
 let auto_points = scan.scan(0, 20, 0.0, 0.0);
 
-// `scan_while` asks after each call if it goes on. This scan ends after the first call that
-// finishes later than half a second.
+// `scan_while` asks after each call if it goes on. This scan returns all 51 points, or only those
+// from calls that end within half a second.
 let clock = std::time::Instant::now();
 let first_points = scan.scan_while(0, 50, -5.0, 10.0, || clock.elapsed().as_millis() < 500);
 
