@@ -292,46 +292,112 @@ function profileGap(result: FitResult): number {
   return worst;
 }
 
-/** Largest gap of the contours of all pairs of free parameters. */
-function contourGap(result: FitResult): number {
-  const values = new Float64Array(
-    result.parameters.map((param) => param.value),
-  );
-  const fixed = new Uint8Array(result.specs.map((spec) => Number(spec.fixed)));
+/** Points of the contour of two parameters, as the page gets them. */
+function trace(
+  result: FitResult,
+  x: number,
+  y: number,
+  count: number,
+): Point[] {
+  const values = result.parameters.map((param) => param.value);
+  const fixed = result.specs.map((spec) => Number(spec.fixed));
+  const contour = JSON.parse(
+    contour_pair(
+      result.case,
+      new Float64Array(values),
+      new Uint8Array(fixed),
+      2,
+      x,
+      y,
+      count,
+    ),
+  ) as ContourResult;
+  return contour.points as Point[];
+}
+
+/** All pairs of free parameters. */
+function freePairs(result: FitResult): Point[] {
   const free = result.specs.flatMap((spec, index) =>
     spec.fixed ? [] : [index],
   );
-  const trace = (x: number, y: number, count: number) =>
-    (
-      JSON.parse(
-        contour_pair(result.case, values, fixed, 2, x, y, count),
-      ) as ContourResult
-    ).points as Point[];
+  return free.flatMap((x) =>
+    free.filter((y) => y > x).map((y): Point => [x, y]),
+  );
+}
+
+/**
+ * How often the closed line goes around the point: 1 or -1 for a contour
+ * around it, 0 if the point is outside or the line goes back on itself.
+ */
+function turnsAround([px, py]: Point, line: Point[]): number {
+  let turns = 0;
+  for (const [i, [ax, ay]] of line.entries()) {
+    const [bx, by] = line[(i + 1) % line.length]!;
+    if (ay <= py === by <= py) continue;
+    const side = (bx - ax) * (py - ay) - (px - ax) * (by - ay);
+    if (by > ay && side > 0) turns += 1;
+    if (by < ay && side < 0) turns -= 1;
+  }
+  return turns;
+}
+
+/** Largest gap of the contours of all pairs of free parameters. */
+function contourGap(result: FitResult): number {
   let worst = 0;
-  for (const x of free) {
-    for (const y of free.filter((index) => index > x)) {
-      const count = contourPointCount(result.case);
-      const drawn = trace(x, y, count);
-      expect(drawn.length).toBeGreaterThan(count / 2);
-      // 256 points is the most that the engine gives. The slow cases draw 80.
-      const fineCount = count < 100 ? 120 : 256;
-      const fine = trace(x, y, fineCount);
-      expect(fine.length).toBeGreaterThan(fineCount / 2);
-      const [xs, ys] = [fine.map((p) => p[0]), fine.map((p) => p[1])];
-      // The plot area of the contour chart is 324 by 252, with a margin of 6 percent.
-      const perX = 324 / 1.12 / (Math.max(...xs) - Math.min(...xs));
-      const perY = 252 / 1.12 / (Math.max(...ys) - Math.min(...ys));
-      const place = ([px, py]: Point): Point => [px * perX, py * perY];
-      const line = drawn.map(place);
-      for (const point of fine.map(place)) {
-        const gaps = line.map((a, i) =>
-          distance(point, a, line[(i + 1) % line.length]!),
-        );
-        worst = Math.max(worst, Math.min(...gaps));
-      }
+  for (const [x, y] of freePairs(result)) {
+    const count = contourPointCount(result.case);
+    const drawn = trace(result, x, y, count);
+    expect(drawn.length).toBeGreaterThan(count / 2);
+    // 256 points is the most that the engine gives. The slow cases draw 80.
+    const fineCount = count < 100 ? 120 : 256;
+    const fine = trace(result, x, y, fineCount);
+    expect(fine.length).toBeGreaterThan(fineCount / 2);
+    const [xs, ys] = [fine.map((p) => p[0]), fine.map((p) => p[1])];
+    // The plot area of the contour chart is 324 by 252, with a margin of 6 percent.
+    const perX = 324 / 1.12 / (Math.max(...xs) - Math.min(...xs));
+    const perY = 252 / 1.12 / (Math.max(...ys) - Math.min(...ys));
+    const place = ([px, py]: Point): Point => [px * perX, py * perY];
+    const line = drawn.map(place);
+    for (const point of fine.map(place)) {
+      const gaps = line.map((a, i) =>
+        distance(point, a, line[(i + 1) % line.length]!),
+      );
+      worst = Math.max(worst, Math.min(...gaps));
     }
   }
   return worst;
+}
+
+test("the count of turns tells a contour from a line that goes back", () => {
+  const square: Point[] = [
+    [0, 0],
+    [2, 0],
+    [2, 2],
+    [0, 2],
+  ];
+  expect(turnsAround([1, 1], square)).toBe(1);
+  expect(turnsAround([1, 1], [...square].reverse())).toBe(-1);
+  expect(turnsAround([3, 1], square)).toBe(0);
+  // One side of the square twice, there and back.
+  const side = square.slice(0, 3);
+  expect(turnsAround([1.9, 0.1], [...side, ...[...side].reverse()])).toBe(0);
+});
+
+for (const { id } of CASES) {
+  test(`the best fit of ${id} is inside all of its contours`, () => {
+    const result = fit(id);
+    const pairs = freePairs(result);
+    expect(pairs.length).toBeGreaterThan(0);
+    for (const [x, y] of pairs) {
+      const best: Point = [
+        result.parameters[x]!.value,
+        result.parameters[y]!.value,
+      ];
+      const line = trace(result, x, y, contourPointCount(id));
+      const name = `${result.specs[x]!.name}, ${result.specs[y]!.name}`;
+      expect([name, Math.abs(turnsAround(best, line))]).toEqual([name, 1]);
+    }
+  }, 120_000);
 }
 
 // The default fits, and fits with one parameter held far from its best value.
