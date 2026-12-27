@@ -159,4 +159,12 @@ mod tests {
 
         assert!((reciprocal - 0.2).abs() < 1e-15);
     }
+
+    /// With limits 3 and 7, the value at `u` is `5 + 2 sin(u)` and its derivative `2 cos(u)`.
+    #[test]
+    fn dext2int_is_the_inverse_of_the_derivative() {
+        let prec = MnMachinePrecision::new();
+        let slope = SinTransform.dext2int(5.0 + 2.0 * 0.5_f64.sin(), 7.0, 3.0, &prec);
+        assert!((slope * 2.0 * 0.5_f64.cos() - 1.0).abs() < 1e-14, "{slope}");
+    }
 }

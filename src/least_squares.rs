@@ -1068,6 +1068,347 @@ mod tests {
         assert!(!is_far(20_003.0));
     }
 
+    fn point(x: &[f64], r: &[f64]) -> Point {
+        Point {
+            x: DVector::from_row_slice(x),
+            r: DVector::from_row_slice(r),
+            sum: r.iter().map(|r| r * r).sum(),
+        }
+    }
+
+    fn matrix(rows: usize, by_row: &[f64]) -> DMatrix<f64> {
+        DMatrix::from_row_slice(rows, by_row.len() / rows, by_row)
+    }
+
+    #[track_caller]
+    fn assert_close(found: &[f64], expected: &[f64], relative: f64) {
+        assert_eq!(found.len(), expected.len(), "{found:?}, not {expected:?}");
+        for (f, e) in found.iter().zip(expected) {
+            assert!(
+                (f - e).abs() <= relative * e.abs(),
+                "{found:?}, not {expected:?}"
+            );
+        }
+    }
+
+    /// Twice the residuals of a unit Gaussian, as a negative log-likelihood.
+    struct Likelihood;
+
+    impl Residuals for Likelihood {
+        fn residuals(&self, par: &[f64]) -> Vec<f64> {
+            vec![par[0]]
+        }
+
+        fn error_def(&self) -> f64 {
+            0.5
+        }
+    }
+
+    #[test]
+    fn the_sum_has_the_error_definition_of_its_residuals() {
+        let sum = SumOfSquares(&Likelihood);
+        assert_eq!(sum.error_def(), 0.5);
+        assert_eq!(sum.value(&[3.0]), 9.0);
+        assert_eq!(format!("{sum:?}"), "SumOfSquares { .. }");
+    }
+
+    #[test]
+    fn settings_keep_the_parameters() {
+        let fit = MnLeastSquares::new().add("a", 1.0, 0.1);
+        assert_eq!(fit.clone().with_strategy(2).params.len(), 1);
+        assert_eq!(fit.clone().with_strategy(2).strategy.strategy(), 2);
+        assert_eq!(fit.clone().tolerance(0.5).params.len(), 1);
+        assert_eq!(fit.tolerance(0.5).tolerance, 0.5);
+    }
+
+    /// The first parameter has a scale. The second one gets 6 * 6 / 4 from the first, more than the
+    /// 3 of its pair with the third. The third gets 3, more than 1 * 1 / 4.
+    #[test]
+    fn a_parameter_without_effect_gets_the_scale_of_its_largest_pair() {
+        let half = HalfHessian {
+            matrix: matrix(3, &[4.0, 6.0, 1.0, 6.0, 0.0, 3.0, 1.0, 3.0, 0.0]),
+            scale: DVector::from_row_slice(&[4.0, 0.0, 0.0]),
+            change: 1.0,
+        };
+        assert_eq!(half.scale_with_pairs().as_slice(), [4.0, 9.0, 3.0]);
+    }
+
+    /// The step is a tenth of the error of the parameter, `sqrt(up)` over the length of its
+    /// derivatives, and at most 10 times its value.
+    #[test]
+    fn the_test_for_a_lower_point_takes_a_tenth_of_an_error() {
+        let residuals = |p: &[f64]| vec![1.0 - p[0]];
+        let mut search = search(&residuals, &[(2.0, 0.1)]);
+        search.up = 4.0;
+        let at = point(&[2.0], &[1e3]);
+        let next = |slope: f64| search.lower_nearby(&at, &matrix(1, &[slope])).unwrap();
+        assert_eq!(next(8.0).x[0], 2.025);
+        assert_eq!(next(1e-3).x[0], 22.0);
+    }
+
+    /// The sum is 1e6, so a decrease counts from 1e-4 + 1e-12 * 1e6 = 1.01e-4.
+    #[test]
+    fn a_decrease_below_the_stopping_value_is_no_lower_point() {
+        for (decrease, is_lower) in [(1.005e-4, false), (1.02e-4, true)] {
+            let residuals = |_: &[f64]| vec![(1e6_f64 - decrease).sqrt()];
+            let search = search(&residuals, &[(2.0, 0.1)]);
+            let next = search.lower_nearby(&point(&[2.0], &[1e3]), &matrix(1, &[1.0]));
+            assert_eq!(next.is_some(), is_lower, "{decrease}");
+        }
+    }
+
+    /// With independent derivatives, the distance is the squared length of the residuals that they
+    /// can remove: 3 and 5 here, but not 1.
+    #[test]
+    fn the_distance_leaves_out_what_the_derivatives_do_not_show() {
+        type Fit = Search<'static, Likelihood>;
+        let at = point(&[0.0, 0.0], &[3.0, 5.0, 1.0]);
+        let edm = |jacobian: &[f64], scale: &[f64]| {
+            Fit::edm(&at, &matrix(3, jacobian), &DVector::from_row_slice(scale))
+        };
+        let independent = [2.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+        assert_close(&[edm(&independent, &[4.0, 1.0])], &[34.0], 1e-14);
+        // Half the curvature of the second parameter does not come from its first derivatives.
+        assert_close(&[edm(&independent, &[4.0, 2.0])], &[9.0], 1e-14);
+        // Only 5e-8 of the second column differs from the first.
+        let parallel = [2.0, 1e4, 0.0, 5e-4, 0.0, 0.0];
+        assert_close(&[edm(&parallel, &[4.0, 1e8])], &[9.0], 1e-14);
+    }
+
+    #[test]
+    fn far_is_ten_thousand_times_the_start_or_its_error() {
+        let search = search(&Likelihood, &[(2.0, 0.1), (0.1, -3.0)]);
+        let is_far = |x: &[f64]| search.is_far(&DVector::from_row_slice(x));
+        assert!(!is_far(&[20_002.0, 0.1]));
+        assert!(is_far(&[20_002.5, 0.1]));
+        assert!(!is_far(&[2.0, -29_999.0]));
+        assert!(is_far(&[2.0, -30_000.0]));
+        assert_eq!(search.longest(0, -3.0), 30.0);
+        assert_eq!(search.longest(1, 0.1), 30.0);
+    }
+
+    /// `(c + x y)^2` has a saddle at 0. Half its second derivatives are 0 and `c`, so the direction
+    /// down is (1, -1), and the step is 4 times the one that changes the sum by `1e-4 + 1e-6 c^2`.
+    #[test]
+    fn the_step_down_from_a_saddle_has_the_right_length() {
+        let residuals = |p: &[f64]| vec![3.0 + p[0] * p[1]];
+        let step = |error: f64| {
+            let search = search(&residuals, &[(0.0, error); 2]);
+            let at = point(&[0.0, 0.0], &[3.0]);
+            let Shape::Lower(next) = search.shape(&at, &matrix(1, &[0.0, 0.0])) else {
+                panic!("no lower point");
+            };
+            assert_close(&[next.x[0]], &[-next.x[1]], 1e-12);
+            next.x[0].abs()
+        };
+        // The mixed derivative has 11 digits after a change of the residual by 1e-2.
+        assert_close(&[step(0.1)], &[4.0 * (1.09e-4_f64 / 6.0).sqrt()], 1e-9);
+        // No parameter moves by more than 10 times its error.
+        assert_close(&[step(1e-4)], &[1e-3], 1e-6);
+    }
+
+    /// Next to a saddle, a decrease of 1e-4 of the stopping value plus 1e-12 of the sum is enough.
+    /// The sum falls by `2 (10 error)^2` here.
+    #[test]
+    fn a_step_down_must_lower_the_sum_by_more_than_rounding() {
+        let is_lower = |goal: f64, other: f64, error: f64| {
+            let residuals = move |p: &[f64]| vec![1.0 + p[0] * p[1], other];
+            let mut search = search(&residuals, &[(0.0, error); 2]);
+            search.goal = goal;
+            let at = point(&[0.0, 0.0], &[1.0, other]);
+            matches!(search.shape(&at, &matrix(2, &[0.0; 4])), Shape::Lower(_))
+        };
+        // From 1e-4 for a stopping value of 1.
+        assert!(!is_lower(1.0, 0.0, 6e-4));
+        assert!(is_lower(1.0, 0.0, 8e-4));
+        // From 1.01e-6 for a sum of 1e6.
+        assert!(!is_lower(1e-4, 1e3, 6e-5));
+        assert!(is_lower(1e-4, 1e3, 8e-5));
+    }
+
+    /// The first derivatives alone give a distance of 1. The second ones bring it down to
+    /// 0.964 / 1.54 = 0.626. A valid result has at most 10 times the stopping value.
+    #[test]
+    fn second_derivatives_correct_the_distance_to_the_minimum() {
+        let residuals = |p: &[f64]| vec![1.0 + p[0] + 0.6 * p[1] + 0.45 * p[0] * p[0], 0.8 * p[1]];
+        let shape = |goal: f64| {
+            let mut search = search(&residuals, &[(0.0, 1e-4); 2]);
+            search.goal = goal;
+            let at = point(&[0.0, 0.0], &[1.0, 0.0]);
+            search.shape(&at, &matrix(2, &[1.0, 0.6, 0.0, 0.8]))
+        };
+        assert!(matches!(shape(0.07), Shape::Minimum));
+        assert!(matches!(shape(0.05), Shape::Unknown));
+    }
+
+    #[test]
+    fn a_parameter_without_any_effect_does_not_hide_a_minimum() {
+        let residuals = |p: &[f64]| vec![p[0], 1.0];
+        let search = search(&residuals, &[(0.0, 0.1); 2]);
+        let at = point(&[0.0, 0.0], &[0.0, 1.0]);
+        let jacobian = matrix(2, &[1.0, 0.0, 0.0, 0.0]);
+        assert!(matches!(search.shape(&at, &jacobian), Shape::Minimum));
+    }
+
+    /// Runs `half_hessian` for one parameter at 5. Returns the result, the distances from 5 that it
+    /// tried upwards, and the step that it set for the next first derivatives.
+    fn curvature(
+        residuals: impl Fn(f64) -> Vec<f64>,
+        slope: f64,
+        error: f64,
+        goal: f64,
+    ) -> (Result<HalfHessian, Shape>, Vec<f64>, f64) {
+        let tried = RefCell::new(Vec::new());
+        let recorded = |p: &[f64]| {
+            tried.borrow_mut().push(p[0] - 5.0);
+            residuals(p[0] - 5.0)
+        };
+        let mut search = search(&recorded, &[(5.0, error)]);
+        search.goal = goal;
+        let at = point(&[5.0], &residuals(0.0));
+        let mut jacobian = DMatrix::zeros(at.r.len(), 1);
+        jacobian[(0, 0)] = slope;
+        let result = search.half_hessian(&at, &jacobian);
+        let shortest = search.shortest.borrow()[0];
+        let mut up = tried.into_inner();
+        up.retain(|d| *d > 0.0);
+        (result, up, shortest)
+    }
+
+    /// The step changes the sum by the stopping value plus 1e-6 of the sum, if nothing limits it.
+    #[test]
+    fn the_steps_for_the_curvature_follow_the_planned_change() {
+        // Rounding of 5 + d is 1e-15.
+        let close = |found: &[f64], expected: &[f64]| assert_close(found, expected, 1e-9);
+        let with = |other: f64| move |d: f64| vec![2.0 * d, other];
+
+        let (half, tried, _) = curvature(with(0.0), 2.0, 0.1, 1e-4);
+        let half = half.ok().unwrap();
+        close(&tried, &[0.005]);
+        close(&[half.change], &[1e-4]);
+        close(&[half.matrix[(0, 0)], half.scale[0]], &[4.0, 4.0]);
+
+        // The planned step is sqrt(1.0001 / 4) = 0.5, the first one is the starting error.
+        close(&curvature(with(1e3), 2.0, 0.1, 1e-4).1, &[0.1]);
+        // The first step is at least 1e-3 of the value. The second one is as planned.
+        let planned = (1.0001_f64 / 4.0).sqrt();
+        close(&curvature(with(1e3), 2.0, 1e-6, 1e-4).1, &[0.005, planned]);
+        // The planned step is 500. A step grows by at most 1,000 from one try to the next.
+        close(&curvature(with(1e6), 2.0, 1e-6, 1e-4).1, &[0.005, 5.0]);
+    }
+
+    /// A step that changes the sum by more than 10 times the plan is made shorter, at once to the
+    /// planned change, or half way in digits to a step that was short enough.
+    #[test]
+    fn a_step_that_changes_too_much_is_made_shorter() {
+        // With a slope of 0.1 instead of 2, the first step is 0.1, which changes the sum by 0.04.
+        let (half, tried, shortest) = curvature(|d| vec![2.0 * d], 0.1, 0.1, 1e-4);
+        assert!(matches!(half, Err(Shape::Again)));
+        assert_close(&tried, &[0.1, 0.005], 1e-9);
+        assert_close(&[shortest], &[5e-4], 1e-9);
+
+        let wall = |d: f64| vec![if d.abs() > 0.3 { 100.0 } else { 1e-3 * d }];
+        let (half, tried, _) = curvature(wall, 1e-3, 0.1, 1e-4);
+        assert!(half.is_ok());
+        let root = 0.1_f64.sqrt();
+        assert_close(&tried, &[0.1, 10.0, 1.0, root, (0.1 * root).sqrt()], 1e-9);
+
+        // A jump at the point itself has no curvature.
+        let jump = |d: f64| vec![if d == 0.0 { 0.0 } else { 1.0 }];
+        let (half, tried, _) = curvature(jump, 2.0, 0.1, 1e-4);
+        assert!(matches!(half, Err(Shape::Unknown)));
+        assert_eq!(tried.len(), CURVATURE_TRIES);
+    }
+
+    #[test]
+    fn a_step_out_of_the_domain_is_made_ten_times_shorter() {
+        let domain = |d: f64| vec![if d > 0.05 { f64::NAN } else { 2.0 * d }];
+        let (half, tried, _) = curvature(domain, 2.0, 0.1, 0.04);
+        assert!(half.is_ok());
+        assert_close(&tried, &[0.1, 0.01], 1e-9);
+    }
+
+    /// The limit is a squared error of 1e-4 of the curvature, which is 0.02 for a slope of 2.
+    #[test]
+    fn a_wrong_first_derivative_is_measured_again() {
+        let again = |slope: f64| {
+            let (half, ..) = curvature(|d| vec![2.0 * d], slope, 0.1, 1e-4);
+            matches!(half, Err(Shape::Again))
+        };
+        assert!(!again(2.01));
+        assert!(again(2.03));
+    }
+
+    /// The sum is 1e6, so a decrease counts from 1.01e-4, on both sides. The next test of the
+    /// second derivatives finds the smaller one.
+    #[test]
+    fn a_lower_point_next_to_the_minimum_ends_the_test_of_the_curvature() {
+        for (decrease, is_lower) in [(1.005e-4, false), (1.02e-4, true)] {
+            for side in [-1.0, 1.0] {
+                let residuals = |d: f64| {
+                    let is_there = d * side > 0.0;
+                    vec![(1e6_f64 - if is_there { decrease } else { 0.0 }).sqrt()]
+                };
+                let (half, ..) = curvature(residuals, 2.0, 0.1, 1e-4);
+                let found = matches!(half, Err(Shape::Lower(_)));
+                assert_eq!(found, is_lower, "{decrease}, side {side}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_step_for_first_derivatives_at_least_doubles() {
+        let search = search(&Likelihood, &[(0.0, 0.1)]);
+        search.shortest.replace(vec![0.125]);
+        assert!(search.lengthen(0, 0.5));
+        assert!(!search.lengthen(0, 0.75));
+        assert!(!search.lengthen(0, 1.0));
+        assert_eq!(*search.shortest.borrow(), [0.5]);
+    }
+
+    #[test]
+    fn first_derivatives_use_the_side_that_is_finite() {
+        for side in [-1.0, 1.0] {
+            let residuals = |p: &[f64]| {
+                let is_outside = (p[0] - 1.0) * side > 0.0;
+                vec![if is_outside { f64::NAN } else { p[0] * p[0] }]
+            };
+            let search = search(&residuals, &[(1.0, 0.1)]);
+            let jacobian = search.jacobian(&point(&[1.0], &[1.0])).unwrap();
+            // The step is 6e-6, and so is the error of a derivative from one side.
+            assert!((jacobian[(0, 0)] - 2.0).abs() < 1e-5, "{jacobian}");
+        }
+        // Without a value and an error, the step is that of a parameter of 1.
+        let residuals = |p: &[f64]| vec![2.0 * p[0]];
+        let mut search = search(&residuals, &[(0.0, 0.1)]);
+        search.steps = vec![0.0];
+        let jacobian = search.jacobian(&point(&[0.0], &[0.0])).unwrap();
+        assert_eq!(jacobian[(0, 0)], 2.0);
+    }
+
+    #[test]
+    fn dependent_derivatives_give_no_triangle() {
+        assert!(triangular(&matrix(3, &[2.0, 1e4, 0.0, 5e-4, 0.0, 0.0])).is_none());
+        assert!(triangular(&matrix(3, &[2.0, 1e4, 0.0, 5e-3, 0.0, 0.0])).is_some());
+        assert!(triangular(&matrix(2, &[1.0, 0.0, 0.0, 0.0])).is_none());
+    }
+
+    /// The sum is `(3 + 2 x)^2 + (1 + y / 2)^2`, with the gradient (12, 1) and second derivatives
+    /// of 8 and 0.5. It can fall by 10.
+    #[test]
+    fn the_result_describes_the_sum_as_migrad_does() {
+        let at = point(&[0.0, 0.0], &[3.0, 1.0]);
+        let state = minimum_state(&at, &matrix(2, &[2.0, 0.0, 0.0, 0.5]), 7).unwrap();
+        let close = |found: &[f64], expected: &[f64]| assert_close(found, expected, 1e-14);
+        close(state.gradient().grad().as_slice(), &[12.0, 1.0]);
+        close(state.gradient().g2().as_slice(), &[8.0, 0.5]);
+        let steps = [1e-3 / 8.0_f64.sqrt(), 1e-3 / 0.5_f64.sqrt()];
+        close(state.gradient().gstep().as_slice(), &steps);
+        close(state.error().matrix().as_slice(), &[0.125, 0.0, 0.0, 2.0]);
+        close(&[state.edm()], &[10.0]);
+        assert_eq!(state.nfcn(), 7);
+    }
+
     /// Numerical derivatives of two parameters that only act together differ by rounding, so the
     /// covariance exists but means nothing.
     #[test]

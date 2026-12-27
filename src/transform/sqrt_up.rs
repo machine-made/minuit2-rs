@@ -131,4 +131,13 @@ mod tests {
         }
         assert_eq!(SqrtUpTransform.dext2int(5.0, 5.0, 5.0, &prec), 0.0);
     }
+
+    /// The distance from the limit is `sqrt(1 + u^2) - 1`, or `u^2 / 2` for a small `u`.
+    #[test]
+    fn values_next_to_the_limit_are_below_it() {
+        for value in [1e-7_f64, 1e-5] {
+            let distance = -SqrtUpTransform.int2ext(value, 0.0, 0.0);
+            assert!((distance / (value * value / 2.0) - 1.0).abs() < 1e-9);
+        }
+    }
 }
