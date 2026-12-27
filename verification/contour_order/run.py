@@ -14,6 +14,7 @@ go around this circle once.
 
 With two or more revisions, a second table compares the last one with the first. It splits the
 contours by the result of the first revision: complete, missing points, wrong order, or no points.
+The last table has the calls by the strength of the bend, the values of BENDS.
 
 The script builds and runs the code of the revisions. Use only revisions that you trust.
 It needs NumPy.
@@ -113,6 +114,20 @@ def print_kinds(
         print(f"| {name} | {len(group):,} | {complete:,} | {same:,} | {before:,.0f} | {after:,.0f} |")
 
 
+def print_bends(cases: list[dict[str, Any]], columns: list[tuple[str, list[dict[str, Any]]]]) -> None:
+    """Print the mean number of calls for each strength of the bend."""
+    print()
+    print("| bend | " + " | ".join(f"mean calls {name}" for name, _ in columns) + " |")
+    print("|---" * (len(columns) + 1) + "|")
+    each = len(cases) // len(BENDS)
+    for i, bend in enumerate(BENDS):
+        means = []
+        for _, results in columns:
+            calls = [r["contour"]["calls"] for r in results[i * each : (i + 1) * each] if "contour" in r]
+            means.append(f"{sum(calls) / len(calls):,.0f}" if calls else "n/a")
+        print(f"| {bend} | " + " | ".join(means) + " |")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Count contours with points in the wrong order.")
     parser.add_argument("runner", type=Path)
@@ -143,6 +158,7 @@ def main() -> int:
         print(f"| {name} | {len(results) - len(contours):,} | {wrong:,} | {empty:,} | {mean} |")
     if len(args.revisions) > 1:
         print_kinds(cases, columns[1], columns[-1])
+    print_bends(cases, columns)
     return 0
 
 
