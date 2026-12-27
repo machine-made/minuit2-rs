@@ -8,6 +8,7 @@ use minuit2::{
     LeastSquaresError, MnContours, MnHesse, MnLeastSquares, MnMigrad, MnMinos, MnUserParameters,
     SumOfSquares,
 };
+use nalgebra::DMatrix;
 
 /// `y = a + b x` at `x` = 0 to 4 with unit errors.
 fn line(p: &[f64]) -> Vec<f64> {
@@ -670,4 +671,19 @@ fn a_parameter_without_a_scale_gets_a_long_step() {
     let result = fit.minimize(&|p: &[f64]| far_step(p[0])).unwrap();
     // The distance at which Migrad stops, 0.002 times the tolerance 0.1.
     assert!(result.fval() < 2e-4, "{result}");
+}
+
+/// The fit uses eigenvectors of the scaled second derivatives. nalgebra 0.33 loses digits there if
+/// the parameters are strongly correlated: this matrix came back with an error of 5e-4.
+#[test]
+fn eigenvectors_are_right_for_strongly_correlated_parameters() {
+    #[rustfmt::skip]
+    let matrix = DMatrix::from_row_slice(4, 4, &[
+        1.0,    0.9996, 1.0,    1.0,
+        0.9996, 1.0,    1.0,    0.9999,
+        1.0,    1.0,    1.0,    0.9997,
+        1.0,    0.9999, 0.9997, 1.0,
+    ]);
+    let error = matrix.clone().symmetric_eigen().recompose() - matrix;
+    assert!(error.amax() < 1e-14, "{error}");
 }

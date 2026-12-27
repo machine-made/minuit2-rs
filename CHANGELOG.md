@@ -9,6 +9,7 @@
 - Changed the documentation of `MnLeastSquares::max_fcn` says that each stage has this limit, so the whole fit can take several times as many calls
 - Fixed the example `cern_dimuon` finds the J/psi peak at 3.097 GeV. Its background was measured from 91 GeV, so the fit left the peak for a broad bump. iminuit gives the same result for both versions. The stored results and figures of the four data examples are new. The parameter errors for the NIST data set Hahn1 were too small there, by up to 3.8 times, #67
 - Changed `mise run check` also runs the checks of the web page. A new test there makes sure that the best fit lies inside each of its contours, in all five examples
+- Fixed `MnLeastSquares` finds the directions for its test of a minimum more exactly if parameters are strongly correlated. nalgebra 0.33 lost digits in the eigenvectors, and 0.34.2 fixes it. The other results do not change. The crate now needs nalgebra 0.34.2
 
 ## 0.8.1
 
