@@ -231,7 +231,7 @@ jobs:
       - name: Install cargo-mutants
         run: cargo install cargo-mutants --locked
 
-      # The library has about 4,000 mutants, so the job is sharded into 24
+      # The library has about 4,400 mutants, so the job is sharded into 24
       # parallel runs. With 16, some shards reached the limit of 60 minutes.
       # Round-robin spreads the slow mutants over all shards.
       #
