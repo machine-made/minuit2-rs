@@ -31,7 +31,7 @@ use nalgebra::{DMatrix, DVector};
 
 use crate::application::{DEFAULT_TOLERANCE, default_max_fcn};
 use crate::fcn::FCN;
-use crate::migrad::minimizer::VariableMetricMinimizer;
+use crate::migrad::minimizer::{VariableMetricMinimizer, edm_goal};
 use crate::minimum::FunctionMinimum;
 use crate::minimum::error::MinimumError;
 use crate::minimum::gradient::FunctionGradient;
@@ -52,8 +52,6 @@ const SMALLEST_DECREASE: f64 = 1e-12;
 const PROBE: f64 = 0.1;
 /// Largest bend of an accepted step, relative to its length.
 const LARGEST_BEND: f64 = 0.375;
-/// Migrad's stopping value for the expected distance to the minimum, per tolerance and `error_def`.
-const EDM_GOAL: f64 = 0.002;
 /// Distance of the last test for a lower point, relative to the same error.
 const NEARBY: f64 = 0.1;
 /// Smallest part of a derivative that the other parameters cannot replace. The derivatives have
@@ -326,7 +324,7 @@ impl MnLeastSquares {
             .max_fcn
             .unwrap_or_else(|| default_max_fcn(params.variable_parameters()));
         let up = residuals.error_def();
-        let goal = EDM_GOAL * self.tolerance * up;
+        let goal = edm_goal(self.tolerance, up, params.trafo().precision());
         let search = Search {
             residuals,
             up,
@@ -362,7 +360,7 @@ impl MnLeastSquares {
         };
         // Migrad can stop at a saddle too. It goes on from a lower point next to it.
         let migrad = |params: &mut MnUserParameters| {
-            let limit = search.calls.get().saturating_add(max_fcn);
+            let mut limit = search.calls.get().saturating_add(max_fcn);
             search.max_calls.set(limit);
             let mut minimum = migrad(params, search.calls.get(), limit);
             for repeat in 0..=REPEATS {
@@ -372,6 +370,8 @@ impl MnLeastSquares {
                 match search.test(&minimum) {
                     Shape::Lower(lower) if repeat < REPEATS => {
                         set_values(params, &search.trafo, &lower);
+                        // The calls of the test do not count for Migrad.
+                        limit = limit.saturating_add(search.calls.get().saturating_sub(calls));
                     }
                     Shape::Lower(_) => {
                         minimum = minimum.with_failed_test();
@@ -537,14 +537,20 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
     }
 
     /// Find a lower point with one step along each parameter. Next to a limit, the derivative is
-    /// almost zero, and the step can go anywhere between the limits.
+    /// almost zero, and the step can go anywhere between the limits. Without limits, a parameter
+    /// with almost no effect gets a step no longer than the other test steps.
     fn lower_nearby(&self, at: &Point, jacobian: &DMatrix<f64>) -> Option<Point> {
         let highest = at.sum - self.goal - SMALLEST_DECREASE * at.sum;
         for (i, column) in jacobian.column_iter().enumerate() {
             if self.exhausted() {
                 return None;
             }
-            let step = NEARBY * self.up.sqrt() / column.norm();
+            let mut step = NEARBY * self.up.sqrt() / column.norm();
+            let parameter = self.trafo.parameter(self.trafo.ext_of_int(i));
+            let longest = self.longest(i, at.x.get(i).copied().unwrap_or(0.0));
+            if !parameter.has_lower_limit() && !parameter.has_upper_limit() && longest > 0.0 {
+                step = step.min(longest);
+            }
             if step.is_finite() {
                 let point = self.moved(at, &[(i, step)]);
                 if let Some(point) = point.filter(|point| point.sum < highest) {
@@ -596,7 +602,13 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
     /// Test the second derivatives at a valid result of Migrad.
     fn test(&self, minimum: &FunctionMinimum) -> Shape {
         self.calls.set(minimum.nfcn());
-        if !minimum.is_valid() || self.exhausted() {
+        if !minimum.is_valid() {
+            return Shape::Unknown;
+        }
+        if self.trafo.variable_parameters() == 0 {
+            return Shape::Minimum;
+        }
+        if self.exhausted() {
             return Shape::Unknown;
         }
         let Some(at) = self.evaluate(minimum.state().parameters().vec().clone(), None) else {

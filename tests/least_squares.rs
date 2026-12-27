@@ -526,3 +526,42 @@ fn hard_starting_points_are_solved_more_often_than_by_migrad() {
     assert!(only_migrad.is_empty(), "{only_migrad:?}");
     assert_eq!((solved, migrad_solved), (36, 31));
 }
+
+/// ROOT gives the stopping value a floor, so a tolerance of zero is allowed.
+#[test]
+fn a_tolerance_of_zero_gives_a_valid_result() {
+    for start in [1.0, 0.5, 3.0] {
+        let fit = MnLeastSquares::new().add("x", start, 0.1).tolerance(0.0);
+        let min = fit.minimize(&|p: &[f64]| vec![p[0] - 1.0]).unwrap();
+        assert!(min.is_valid(), "start {start}");
+        assert!((min.params()[0] - 1.0).abs() < 1e-9, "start {start}");
+    }
+}
+
+/// Migrad gives the only possible point as the result, and there is no direction to test.
+#[test]
+fn a_fit_with_all_parameters_fixed_is_valid() {
+    let mut params = MnUserParameters::new();
+    params.add("x", 1.5, 0.1);
+    params.fix(0);
+    let fit = MnLeastSquares::with_parameters(params);
+    let min = fit.minimize(&|p: &[f64]| vec![p[0] - 1.0]).unwrap();
+    assert!(min.is_valid());
+    assert_eq!(min.fval(), 0.25);
+}
+
+/// The first residual hardly changes, and the second one overflows far away.
+#[test]
+fn a_parameter_with_almost_no_effect_gets_no_long_step() {
+    let farthest = Cell::new(0.0_f64);
+    let residuals = |p: &[f64]| {
+        farthest.set(farthest.get().max(p[0].abs()));
+        vec![1e-12 * p[0], (p[0] * p[0]).exp()]
+    };
+    let fit = MnLeastSquares::new().add("x", 0.0, 0.1);
+    let min = fit.minimize(&residuals).unwrap();
+    assert!(min.is_valid());
+    assert_eq!(min.params(), [0.0]);
+    // Ten times the first step.
+    assert!(farthest.get() <= 1.0, "{}", farthest.get());
+}
