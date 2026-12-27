@@ -119,3 +119,37 @@ impl ScanBuilder {
         best
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::parameter::MinuitParameter;
+    use crate::simplex::seed::SimplexSeedGenerator;
+    use crate::strategy::MnStrategy;
+    use crate::user_transformation::MnUserTransformation;
+
+    /// The value of `x` at the end of a scan from `start`, with an error of 1.
+    fn end_of_scan(function: &dyn crate::fcn::FCN, start: f64) -> f64 {
+        let trafo = MnUserTransformation::new(vec![MinuitParameter::new(0, "x", start, 1.0)]);
+        let fcn = MnFcn::new(function, &trafo);
+        let seed = SimplexSeedGenerator::generate(&fcn, &trafo, &MnStrategy::new(1));
+        ScanBuilder::minimum(&fcn, &seed)
+            .last()
+            .unwrap()
+            .parameters()
+            .vec()[0]
+    }
+
+    #[test]
+    fn a_scan_moves_only_to_a_lower_point() {
+        assert_eq!(end_of_scan(&|_: &[f64]| 7.0, 0.5), 0.5);
+        assert_eq!(end_of_scan(&|p: &[f64]| (p[0] - 1.0).powi(2), 0.0), 1.0);
+    }
+
+    /// Both ends of the range are lowest. The first one stays, as in ROOT.
+    #[test]
+    fn the_first_of_two_equal_points_wins() {
+        assert_eq!(end_of_scan(&|p: &[f64]| -p[0] * p[0], 0.0), -2.0);
+    }
+}

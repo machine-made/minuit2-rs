@@ -140,4 +140,11 @@ mod tests {
         let cov = MnUserCovariance::new(4);
         assert_eq!(cov.data().len(), 10); // 4*5/2
     }
+
+    #[test]
+    fn scale_multiplies_each_entry() {
+        let mut cov = MnUserCovariance::from_vec(vec![1.0, -2.0, 8.0], 2);
+        cov.scale(0.25);
+        assert_eq!(cov.data(), [0.25, -0.5, 2.0]);
+    }
 }

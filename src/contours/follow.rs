@@ -384,3 +384,184 @@ impl Walk<'_, '_> {
         (at.0 / self.scale.0, at.1 / self.scale.1)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::MnMigrad;
+    use crate::fcn::FCN;
+    use crate::minimum::FunctionMinimum;
+    use crate::strategy::MnStrategy;
+
+    /// The contour of this function is a circle with a radius of 1, half of its width.
+    fn circle(p: &[f64]) -> f64 {
+        p[0] * p[0] + p[1] * p[1]
+    }
+
+    fn fit(function: &dyn FCN) -> FunctionMinimum {
+        MnMigrad::new()
+            .add("x", 0.0, 0.5)
+            .add("y", 0.0, 0.5)
+            .minimize(function)
+    }
+
+    fn with_walk<T>(calls: usize, test: impl FnOnce(&mut Walk) -> T) -> T {
+        let minimum = fit(&circle);
+        let mut finder = CrossingFinder::new(&circle, &minimum, (0, 1), &MnStrategy::new(1), calls);
+        test(&mut Walk {
+            finder: &mut finder,
+            scale: (0.5, 0.5),
+            on_level: ON_LEVEL,
+        })
+    }
+
+    /// Walk around the circle, with the length of the walk at each place.
+    fn go_around(walk: &mut Walk) -> (Vec<Place>, Vec<f64>) {
+        let from = walk.finder.fitted();
+        let start = walk.near((0.5, 0.0), &from, 1e-3).unwrap();
+        let path = walk.around(start).unwrap();
+        let mut lengths = vec![0.0];
+        for pair in path.windows(2) {
+            lengths.push(lengths.last().unwrap() + length(minus(pair[1].at, pair[0].at)));
+        }
+        (path, lengths)
+    }
+
+    fn at_angles(degrees: &[f64]) -> Vec<Point> {
+        degrees
+            .iter()
+            .map(|angle| (angle.to_radians().cos(), angle.to_radians().sin()))
+            .collect()
+    }
+
+    #[test]
+    fn a_walk_goes_once_around_a_circle() {
+        with_walk(100_000, |walk| {
+            let (path, _) = go_around(walk);
+            let mut angle = 0.0;
+            for (index, pair) in path.windows(2).enumerate() {
+                assert!(
+                    (length(pair[0].at) - 0.5).abs() <= ON_LEVEL,
+                    "place {index}"
+                );
+                // The contour runs at right angles to the line from the centre.
+                assert!(
+                    dot(pair[0].at, pair[0].direction).abs() < 1e-6,
+                    "place {index}"
+                );
+                let step = turn(pair[0].at, pair[1].at);
+                assert!(step > 0.0 && step < MAX_TURN, "place {index}: {step}");
+                angle += step;
+            }
+            assert!((angle - TAU).abs() < 1e-12, "{angle}");
+            assert_eq!(path.first().unwrap().at, path.last().unwrap().at);
+            // The steps get longer from 0.01 to 0.16, and then the direction changes by more than
+            // SMALL_TURN: 5 steps, and 19 for the rest of the circumference of pi.
+            assert!(path.len() <= 25, "{} places", path.len());
+            // A place takes 3 calls. With the bend of the last step, the next step ends on the circle at
+            // once. Only the start and the first steps need more than one try.
+            assert!(
+                walk.finder.calls() <= 3 * (path.len() + 5),
+                "{} calls",
+                walk.finder.calls()
+            );
+        });
+    }
+
+    /// The length of the walk grows with the angle, and leads back to the same point.
+    #[test]
+    fn a_length_of_the_walk_stands_for_a_point() {
+        with_walk(100_000, |walk| {
+            let (path, lengths) = go_around(walk);
+            for degrees in (3_u32..360).step_by(9) {
+                let angle = f64::from(degrees).to_radians();
+                let place = walk
+                    .position((angle.cos(), angle.sin()), &path, &lengths)
+                    .unwrap();
+                // A chord of a circle with a radius of 0.5 is at most 0.5 percent shorter than its arc.
+                assert!(
+                    (0.995..1.000_001).contains(&(place / (0.5 * angle))),
+                    "{degrees}: {place}"
+                );
+                let (x, y) = walk.between(place, &path, &lengths).unwrap();
+                let back = turn((angle.cos(), angle.sin()), (x, y));
+                // Both places between two others are good to the third order of the step of 0.32 radians.
+                assert!(back.abs() < 0.32_f64.powi(3) / 32.0, "{degrees}: {back}");
+                assert!((x.hypot(y) - 1.0).abs() <= 2.0 * ON_LEVEL, "{degrees}");
+            }
+        });
+    }
+
+    #[test]
+    fn points_in_order_go_once_around() {
+        with_walk(100_000, |walk| {
+            for (degrees, expected) in [
+                (vec![0.0, 90.0, 180.0, 270.0], true),
+                (vec![0.0, 100.0, 200.0], true),
+                (vec![0.0, 270.0, 180.0, 90.0], false),
+                (vec![0.0, 180.0, 90.0, 270.0], false),
+                (
+                    vec![0.0, 90.0, 180.0, 270.0, 0.0, 90.0, 180.0, 270.0],
+                    false,
+                ),
+                // The contour turns by 240 degrees from the first point to the second, so the order is
+                // not clear.
+                (vec![0.0, 240.0], false),
+            ] {
+                assert_eq!(
+                    walk.are_in_order(&at_angles(&degrees)),
+                    Ok(expected),
+                    "{degrees:?}"
+                );
+            }
+        });
+    }
+
+    /// The points that the search found stay, in order, and the new ones fill the widest gaps.
+    #[test]
+    fn follow_keeps_the_points_and_fills_the_gaps() {
+        with_walk(100_000, |walk| {
+            let points = at_angles(&[0.0, 180.0, 90.0, 270.0]);
+            let result = walk.follow(&points, 8).unwrap();
+            assert_eq!(result.len(), 8);
+            for (index, &(x, y)) in result.iter().enumerate() {
+                let angle = f64::from(u32::try_from(index).unwrap()) * PI / 4.0;
+                // Halfway on the walk is not exactly halfway on the circle, as in the test above.
+                assert!(
+                    turn((angle.cos(), angle.sin()), (x, y)).abs() < 0.01,
+                    "{index}: {x}, {y}"
+                );
+            }
+            for point in points {
+                assert!(result.contains(&point), "{point:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn two_equal_points_are_kept_once() {
+        with_walk(100_000, |walk| {
+            let points = at_angles(&[0.0, 120.0, 120.05, 240.0]);
+            let result = walk.follow(&points, 6).unwrap();
+            assert_eq!(result.len(), 6);
+            assert!(result.contains(&points[1]) && !result.contains(&points[2]));
+        });
+    }
+
+    #[test]
+    fn a_place_is_not_looked_for_beyond_the_reach() {
+        with_walk(100_000, |walk| {
+            let from = walk.finder.fitted();
+            for guess in [(0.6, 0.0), (0.4, 0.0)] {
+                assert!(walk.near(guess, &from, 0.05).is_err());
+                let place = walk.near(guess, &from, 0.2).unwrap().at;
+                assert!(
+                    (place.0 - 0.5).abs() <= ON_LEVEL && place.1.abs() < 1e-6,
+                    "{place:?}"
+                );
+            }
+            // There is no direction at the minimum itself.
+            assert!(walk.near((0.0, 0.0), &from, 10.0).is_err());
+        });
+    }
+}

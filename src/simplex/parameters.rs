@@ -239,4 +239,40 @@ mod tests {
             Vec::<f64>::new()
         );
     }
+
+    /// The values of the vertices, their index of the second worst, and the reason for the case.
+    #[test]
+    fn second_worst_vertex() {
+        for (values, expected) in [
+            (vec![5.0, 1.0, 3.0, 4.0], 3),
+            (vec![4.0, 1.0, 5.0, 3.0], 0),
+            (vec![1.0, 5.0, 3.0, 2.0], 2),
+            // The first of two equal vertices.
+            (vec![1.0, 5.0, 3.0, 3.0], 2),
+            (vec![5.0, 2.0], 1),
+        ] {
+            let sp = SimplexParameters::new(values.iter().map(|&f| (f, vec![f])).collect());
+            assert_eq!(sp.jsecond_high(), expected, "{values:?}");
+        }
+    }
+
+    #[test]
+    fn short_names_and_size() {
+        let sp = SimplexParameters::new([4.0, 3.0, 1.0, 9.0].map(|f| (f, vec![f])).to_vec());
+        assert_eq!((sp.jl(), sp.jh()), (2, 3));
+        assert_eq!((sp.len(), sp.is_empty()), (4, false));
+        let empty = SimplexParameters::new(Vec::new());
+        assert_eq!((empty.len(), empty.is_empty()), (0, true));
+    }
+
+    /// The earlier of two equal best vertices stays the best one, as in ROOT.
+    #[test]
+    fn update_with_an_equal_value_keeps_the_best_vertex() {
+        let mut sp = SimplexParameters::new([3.0, 5.0, 1.0].map(|f| (f, vec![f])).to_vec());
+        sp.update(1, 1.0, vec![7.0]);
+        assert_eq!(sp.jlow(), 2);
+        // The best vertex itself gets worse, so the next best one takes its place.
+        sp.update(2, 4.0, vec![8.0]);
+        assert_eq!((sp.jlow(), sp.jhigh()), (1, 2));
+    }
 }

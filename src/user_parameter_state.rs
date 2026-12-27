@@ -390,4 +390,71 @@ mod tests {
         assert!((state.ext2int(0, 3.0) - 3.0).abs() < 1e-15);
         assert!((state.int2ext(0, 3.0) - 3.0).abs() < 1e-15);
     }
+
+    /// Each setter changes the value that its getter returns.
+    #[test]
+    fn values_of_the_state_itself() {
+        let mut state = MnUserParameterState::new(MnUserParameters::new());
+        assert!(state.is_empty());
+        state.set_fval(2.5);
+        state.set_edm(0.25);
+        state.set_global_cc(vec![0.5]);
+        assert_eq!((state.fval(), state.edm()), (2.5, 0.25));
+        assert_eq!(state.global_cc(), Some([0.5].as_slice()));
+    }
+
+    #[test]
+    fn covariance_starts_at_zero_and_adds_up() {
+        let mut params = MnUserParameters::new();
+        params.add("x", 1.0, 0.1);
+        params.add("y", 1.0, 0.1);
+        let mut state = MnUserParameterState::new(params);
+        assert_eq!(state.covariance_status(), 0);
+        assert!(state.hessian().is_none());
+        state.add_covariance(1, 0, 0.75);
+        state.add_covariance(0, 1, 0.5);
+        state.add_covariance(1, 1, 3.0);
+        assert_eq!(state.covariance_status(), 1);
+        // The lower triangle, row by row.
+        assert_eq!(state.hessian().unwrap().data(), [0.0, 1.25, 3.0]);
+    }
+
+    #[test]
+    fn parameters_can_be_added_and_changed() {
+        let mut state = MnUserParameterState::new(MnUserParameters::new());
+        assert_eq!(state.add("x", 1.0, 0.1), 0);
+        assert_eq!(state.add_limited("y", 1.0, 0.1, 0.0, 4.0), 1);
+        assert_eq!(state.add("z", 1.0, 0.1), 2);
+        assert_eq!(state.add_limited("w", 1.0, 0.1, 0.0, 4.0), 3);
+        assert!(!state.is_empty());
+
+        state.fix(1);
+        assert!(state.parameter(1).is_fixed());
+        assert_eq!(state.variable_parameters(), 3);
+        // Without `y`, the internal order is x, z, w.
+        assert_eq!(
+            [0, 1, 2, 3].map(|i| state.int_of_ext(i)),
+            [Some(0), None, Some(1), Some(2)]
+        );
+        assert_eq!([0, 1, 2].map(|i| state.ext_of_int(i)), [0, 2, 3]);
+        state.release(1);
+        assert_eq!(state.variable_parameters(), 4);
+
+        state.set_value(2, 3.0);
+        assert_eq!(state.value("z"), Some(3.0));
+        state.set_limits(2, 1.0, 5.0);
+        assert_eq!(
+            (
+                state.parameter(2).lower_limit(),
+                state.parameter(2).upper_limit()
+            ),
+            (1.0, 5.0)
+        );
+        state.remove_limits(2);
+        assert!(!state.parameter(2).has_limits());
+        state.params_mut().set_value(0, 6.0);
+        assert_eq!(state.value("x"), Some(6.0));
+        state.set_precision(1e-6);
+        assert_eq!(state.params().trafo().precision().eps(), 1e-6);
+    }
 }

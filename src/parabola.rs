@@ -211,4 +211,28 @@ mod tests {
         assert!((p.min() - 1.0).abs() < 1e-12);
         assert!((p.y_min() - 3.0).abs() < 1e-12);
     }
+
+    /// f(x) = 2x² - 12x + 23 = 2(x - 3)² + 5. All numbers here are exact in binary.
+    #[test]
+    fn values_and_roots_of_a_shifted_parabola() {
+        let p = MnParabola::new(2.0, -12.0, 23.0);
+        assert_eq!([p.y(0.0), p.y(3.0), p.y(5.0)], [23.0, 5.0, 13.0]);
+        assert_eq!([p.x_neg(13.0), p.x_pos(13.0)], [1.0, 5.0]);
+        assert_eq!([p.x_neg(5.0), p.x_pos(5.0)], [3.0, 3.0]);
+    }
+
+    /// The same parabola from two points away from zero, and the slope at one of them.
+    #[test]
+    fn from_2_points_with_gradient_away_from_zero() {
+        for (x1, x2) in [(5.0, 1.0), (1.0, 5.0), (2.0, 6.0)] {
+            let y = |x: f64| 2.0 * (x - 3.0) * (x - 3.0) + 5.0;
+            let slope = 4.0 * (x1 - 3.0);
+            let p = from_2_points_gradient(
+                MnParabolaPoint::new(x1, y(x1)),
+                MnParabolaPoint::new(x2, y(x2)),
+                slope,
+            );
+            assert_eq!([p.a(), p.b(), p.c()], [2.0, -12.0, 23.0], "{x1}, {x2}");
+        }
+    }
 }

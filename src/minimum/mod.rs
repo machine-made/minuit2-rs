@@ -368,4 +368,22 @@ mod tests {
         // The numerical second derivative of a parabola is good to about 1e-6.
         assert!((error - 3.0).abs() < 1e-3, "error = {error}");
     }
+
+    /// The value of a parameter with one error unit of 1 has the variance 2 up / f'' = 9.
+    #[test]
+    fn the_covariance_scales_with_the_error_definition() {
+        let minimum = MnMigrad::new().add("x", 0.0, 1.0).minimize(&Likelihood);
+        let variance = minimum.user_state().covariance().unwrap().get(0, 0);
+        assert!((variance - 9.0).abs() < 1e-2, "variance = {variance}");
+        assert!(minimum.has_valid_parameters());
+    }
+
+    #[test]
+    fn set_user_state_replaces_the_state() {
+        let mut minimum = MnMigrad::new().add("x", 0.0, 1.0).minimize(&Likelihood);
+        let mut state = minimum.user_state().clone();
+        state.set_fval(42.0);
+        minimum.set_user_state(state);
+        assert_eq!(minimum.user_state().fval(), 42.0);
+    }
 }

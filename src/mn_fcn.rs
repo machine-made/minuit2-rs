@@ -128,4 +128,13 @@ mod tests {
         assert_eq!(fcn.call_without_doing_trafo(&[4.0]), 12.0);
         assert_eq!(fcn.num_of_calls(), 2);
     }
+
+    #[test]
+    fn debug_shows_the_number_of_calls() {
+        let trafo = MnUserTransformation::new(vec![MinuitParameter::new(0, "x", 1.0, 0.1)]);
+        let square = |p: &[f64]| p[0] * p[0];
+        let fcn = MnFcn::new(&square, &trafo);
+        fcn.call(&[1.0]);
+        assert!(format!("{fcn:?}").contains("num_calls: Cell { value: 1 }"));
+    }
 }

@@ -97,4 +97,10 @@ mod tests {
         let (_, valid) = global_correlation_coefficients(&cov);
         assert!(!valid);
     }
+
+    #[test]
+    fn is_valid_needs_an_inverse() {
+        assert!(is_valid(&DMatrix::identity(2, 2)));
+        assert!(!is_valid(&DMatrix::zeros(2, 2)));
+    }
 }
