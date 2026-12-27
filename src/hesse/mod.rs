@@ -78,7 +78,9 @@ impl MnHesse {
 
     /// Run Hesse on a minimization result.
     ///
-    /// Returns a new `FunctionMinimum` with updated covariance and validity flags.
+    /// Returns a new `FunctionMinimum` with updated covariance and validity flags. A result that
+    /// [`MnLeastSquares`](crate::MnLeastSquares) rejected stays rejected, see
+    /// [`FunctionMinimum::is_unproven`].
     ///
     /// The call limit includes calls already made by the minimum. The default is
     /// `200 + 100n + 5n²`, where `n` is the number of variable parameters.
@@ -94,6 +96,15 @@ impl MnHesse {
     /// assert!((result.user_state().errors()[0] - 1.0).abs() < 1e-3);
     /// ```
     pub fn calculate(&self, fcn: &dyn FCN, minimum: &FunctionMinimum) -> FunctionMinimum {
+        let result = self.with_new_errors(fcn, minimum);
+        if minimum.is_unproven() {
+            result.with_failed_test()
+        } else {
+            result
+        }
+    }
+
+    fn with_new_errors(&self, fcn: &dyn FCN, minimum: &FunctionMinimum) -> FunctionMinimum {
         let trafo = minimum.seed().trafo();
         let n = trafo.variable_parameters();
         let maxcalls = self.max_calls.unwrap_or_else(|| default_max_fcn(n));
@@ -234,7 +245,8 @@ fn build_user_state_with_covariance(
     // Set covariance
     user_state.set_covariance(ext_cov.clone());
     // The errors are new, so an old error that is not finite no longer counts.
-    user_state.set_valid(minimum.state().is_valid() && user_state.has_finite_errors());
+    let is_valid = minimum.state().is_valid() && !minimum.is_unproven();
+    user_state.set_valid(is_valid && user_state.has_finite_errors());
 
     // Compute and set global correlation coefficients
     let (gcc, _) = global_correlation_coefficients(&ext_cov.to_matrix());

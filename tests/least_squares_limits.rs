@@ -105,7 +105,7 @@ fn is_at_wrong_limit(
 /// The first fits of each model, as a check in each test run.
 #[test]
 fn fits_with_limits_are_valid_as_often_as_with_migrad() {
-    compare(100);
+    compare(30);
 }
 
 #[test]

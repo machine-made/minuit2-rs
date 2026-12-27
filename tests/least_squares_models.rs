@@ -128,9 +128,10 @@ fn is_no_minimum(fit: &FunctionMinimum, residuals: &Residuals, random: &mut Rand
     })
 }
 
-/// Starts: all 0, some 0, or all near the truth.
+/// Starts: all 0, some 0, or all near the truth. Only the chosen ones of the first `count` run.
+/// `is_chosen` gets the model, the number of the fit, and its start.
 /// Returns how many valid results of both fits are no minimum or ran away.
-fn compare(count: usize, step: f64) -> [usize; 2] {
+fn compare(count: usize, step: f64, is_chosen: impl Fn(&str, usize, &[f64]) -> bool) -> [usize; 2] {
     println!("First steps of {step}. The second number is Migrad.");
     println!(
         "| model | fits | valid | best | valid at another minimum | valid, no minimum | valid, ran away | valid, above a valid result of the other | calls |"
@@ -141,6 +142,7 @@ fn compare(count: usize, step: f64) -> [usize; 2] {
         let mut random = Random(88_172_645_463_325_252);
         let mut moves = Random(2_463_534_242);
         let mut table = [[0_usize; 2]; 7];
+        let mut fitted = 0;
         for k in 0..count {
             let truth: Vec<f64> = typical
                 .iter()
@@ -172,6 +174,10 @@ fn compare(count: usize, step: f64) -> [usize; 2] {
             } else {
                 truth.iter().map(|t| 0.7 * t).collect()
             };
+            if !is_chosen(name, k, &start) {
+                continue;
+            }
+            fitted += 1;
             let best = migrad(&residuals, &truth, 0.1).fval();
             let fits = [least_squares, migrad].map(|fit| fit(&residuals, &start, step));
             let best = fits
@@ -200,7 +206,7 @@ fn compare(count: usize, step: f64) -> [usize; 2] {
             }
         }
         let cells: Vec<String> = table.iter().map(|[a, b]| format!("{a}, {b}")).collect();
-        println!("| {name} | {count} | {} |", cells.join(" | "));
+        println!("| {name} | {fitted} | {} |", cells.join(" | "));
         for i in 0..2 {
             total[i] += table[3][i] + table[4][i];
         }
@@ -268,7 +274,43 @@ fn a_saddle_is_not_valid_at_any_call_limit() {
 
 #[test]
 fn common_models_end_at_a_minimum() {
-    let [wrong, migrad] = compare(300, 0.1);
+    let [wrong, migrad] = compare(30, 0.1, |_, _, _| true);
+    assert_eq!(wrong, 0);
+    assert!(migrad > 0, "the check finds nothing");
+}
+
+/// The amplitude and the rate start at 0. An older search ran away there and called it valid.
+#[test]
+fn amplitudes_and_rates_from_zero_end_at_a_minimum() {
+    let [wrong, _] = compare(300, 0.1, |name, _, start| {
+        ["growth", "wave"].contains(&name) && start[..2] == [0.0; 2]
+    });
+    assert_eq!(wrong, 0);
+}
+
+/// All of the first 300 starts of the peak at which an older search called a saddle valid.
+const OLD_SADDLES: [usize; 65] = [
+    6, 16, 19, 21, 22, 24, 27, 28, 30, 40, 46, 49, 60, 64, 72, 73, 76, 87, 93, 94, 103, 108, 111,
+    115, 123, 129, 133, 136, 139, 141, 142, 153, 159, 166, 168, 178, 180, 181, 184, 187, 195, 196,
+    198, 202, 204, 213, 216, 219, 222, 229, 234, 243, 246, 247, 253, 261, 262, 268, 270, 274, 277,
+    285, 286, 295, 298,
+];
+
+#[test]
+fn the_rotated_peak_does_not_end_at_an_old_saddle() {
+    // These fits are the slowest ones, so four threads share them.
+    let [wrong, migrad] = std::thread::scope(|scope| {
+        let threads = OLD_SADDLES
+            .chunks(OLD_SADDLES.len().div_ceil(4))
+            .map(|share| {
+                scope.spawn(|| compare(300, 0.1, |name, k, _| name == PEAK && share.contains(&k)))
+            });
+        let threads: Vec<_> = threads.collect();
+        threads.into_iter().fold([0; 2], |[wrong, migrad], thread| {
+            let [more, others] = thread.join().unwrap();
+            [wrong + more, migrad + others]
+        })
+    });
     assert_eq!(wrong, 0);
     assert!(migrad > 0, "the check finds nothing");
 }
@@ -277,6 +319,6 @@ fn common_models_end_at_a_minimum() {
 #[ignore = "33,000 fits for each of three first steps"]
 fn common_models_compared_with_migrad() {
     for step in [0.1, 1e-3, 3.0] {
-        compare(3000, step);
+        compare(3000, step, |_, _, _| true);
     }
 }

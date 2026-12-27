@@ -416,6 +416,8 @@ fn two_limits_hold_to_the_last_digit() {
         "no sum rounds past a limit, so this test shows nothing"
     );
     assert!(SinTransform.int2ext(f64::NAN, 1.0, 0.0).is_nan());
+    // The comparisons are exact, because infinity and the largest number are the expected results,
+    // and no rounding is allowed.
     // The width of these limits is too large for a number, and the result shows it.
     assert_eq!(SinTransform.int2ext(0.0, 1e308, -1e308), f64::INFINITY);
     // This width is a number, but the sum at the upper limit rounds to infinity.

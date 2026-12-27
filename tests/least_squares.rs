@@ -181,6 +181,44 @@ fn a_fit_without_free_parameters_or_calls_does_not_panic() {
     assert!(!fit.minimize(&line).unwrap().is_valid());
 }
 
+/// The start is a saddle. With few calls, some results are rejected at it or next to it.
+/// New errors are no proof of a minimum, so nothing that starts from such a result makes it valid.
+#[test]
+fn a_rejected_result_stays_rejected_after_hesse() {
+    let saddle = |p: &[f64]| vec![p[0] * p[1] - 1.0, p[0] * p[0] - p[1] * p[1]];
+    let sum = SumOfSquares(&saddle);
+    let mut rejected = 0;
+    for limit in 0..200 {
+        let fit = MnLeastSquares::new().add("x", 0.0, 0.1).add("y", 0.0, 0.1);
+        let mut fit = fit.max_fcn(limit).minimize(&saddle).unwrap();
+        assert_eq!(fit.is_unproven(), !fit.is_valid(), "limit {limit}: {fit}");
+        assert_eq!(fit.user_state().is_valid(), fit.is_valid(), "limit {limit}");
+        if fit.is_valid() {
+            continue;
+        }
+        rejected += 1;
+        for hesse in [
+            MnHesse::new(),
+            MnHesse::new().with_max_calls(1_000_000),
+            MnHesse::new().with_strategy(2),
+        ] {
+            let result = hesse.calculate(&sum, &fit);
+            assert!(result.is_unproven(), "limit {limit}: {result}");
+            assert!(!result.is_valid(), "limit {limit}: {result}");
+            assert!(!result.user_state().is_valid(), "limit {limit}: {result}");
+            assert!(!hesse.calculate_errors(&sum, &fit).is_valid());
+            assert!(!MnMinos::new(&sum, &result).minos_error(0).is_valid());
+            assert_eq!(MnContours::new(&sum, &result).points(0, 1, 8).len(), 0);
+        }
+        fit.set_error_def(4.0);
+        assert!(!fit.is_valid() && !fit.user_state().is_valid());
+    }
+    assert!(
+        rejected > 0,
+        "no result is rejected, so this test shows nothing"
+    );
+}
+
 #[test]
 fn a_parameter_without_effect_does_not_stop_the_others() {
     let residuals = |p: &[f64]| vec![p[0] - 3.0, p[0] - 5.0, 1.0];

@@ -201,6 +201,10 @@ fn every_dataset_reaches_the_certified_values_and_errors_from_both_starts() {
                 error_distance(&plain, &data.deviations),
                 plain.nfcn()
             );
+            // Values off by 1e-4 of their error, and errors off by 1e-5, change nothing in a fit.
+            // The stopping rule alone allows sqrt(0.002 * 0.1) = 0.014 of an error, so the first
+            // bound shows that the last steps converge faster than the rule needs. A second
+            // derivative in place of the linearized model misses the second bound.
             assert!(error < 1e-4, "{name} start {number}: values {error:e}");
             assert!(
                 sigma_error < 1e-5,

@@ -275,6 +275,8 @@ impl FunctionMinimum {
     }
 
     /// Whether `MnLeastSquares` could not show that the result is a minimum. Then it is not valid.
+    ///
+    /// `MnHesse` does not change this: it gives errors, but it does not look for a lower point.
     #[must_use]
     pub fn is_unproven(&self) -> bool {
         self.is_unproven
@@ -301,7 +303,8 @@ impl FunctionMinimum {
     /// Set the objective error definition and rebuild external errors and covariance.
     pub fn set_error_def(&mut self, up: f64) {
         self.up = up;
-        let rebuilt = Self::build_user_state(&self.seed, self.state(), up);
+        let mut rebuilt = Self::build_user_state(&self.seed, self.state(), up);
+        rebuilt.set_valid(rebuilt.is_valid() && !self.is_unproven);
         self.user_state = rebuilt;
     }
 
@@ -316,6 +319,7 @@ impl FunctionMinimum {
     #[must_use]
     pub(crate) fn with_failed_test(mut self) -> Self {
         self.is_unproven = true;
+        self.user_state.set_valid(false);
         self
     }
 

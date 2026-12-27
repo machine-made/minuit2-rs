@@ -296,14 +296,28 @@ impl MnLeastSquares {
     /// is valid or lower. The same test follows each valid result of Migrad.
     /// The call count of the result includes all stages.
     ///
-    /// A result without a complete test is not valid, see [`FunctionMinimum::is_unproven`]. If a
-    /// parameter ends more than 10,000 times its start or starting error away from the start, the
-    /// result is valid only if the plain Migrad is valid too.
+    /// A result without a complete test is not valid. If a parameter ends more than 10,000 times
+    /// its start or starting error away from the start, the result is valid only if the plain
+    /// Migrad is valid too. A result that is not valid stays so after `MnHesse`, see
+    /// [`FunctionMinimum::is_unproven`].
     ///
     /// # Errors
     /// Returns an error if the fit cannot start. A fit that starts but does not converge
     /// returns a minimum that is not valid, as Migrad does.
     pub fn minimize<R: Residuals + ?Sized>(
+        &self,
+        residuals: &R,
+    ) -> Result<FunctionMinimum, LeastSquaresError> {
+        let minimum = self.search(residuals)?;
+        // The mark stays when `MnHesse` gives the result new errors, also after a call limit.
+        Ok(if minimum.is_valid() {
+            minimum
+        } else {
+            minimum.with_failed_test()
+        })
+    }
+
+    fn search<R: Residuals + ?Sized>(
         &self,
         residuals: &R,
     ) -> Result<FunctionMinimum, LeastSquaresError> {
