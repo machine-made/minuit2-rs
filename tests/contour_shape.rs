@@ -356,3 +356,60 @@ fn points_of_a_bent_valley_are_in_order() {
         }
     }
 }
+
+/// A contour that does not bend needs no walk around it, however close its points are. The
+/// accuracy of the points must not look like a bend. The numbers of calls are those of 0.8.0.
+#[test]
+fn a_contour_without_a_bend_takes_no_extra_calls() {
+    for (rho, expected) in [
+        (0.0, [300, 900]),
+        (0.5, [344, 944]),
+        (-0.9, [344, 948]),
+        (0.99, [378, 978]),
+    ] {
+        let objective = move |p: &[f64]| {
+            let (x, y) = (p[0] - 1.0, p[1] - 2.0);
+            (x * x - 2.0 * rho * x * y + y * y) / (1.0 - rho * rho)
+        };
+        let minimum = MnMigrad::new()
+            .add("x", 0.5, 0.1)
+            .add("y", 1.5, 0.1)
+            .minimize(&objective);
+        let contours = MnContours::new(&objective, &minimum);
+        let calls = [100, 400].map(|n| {
+            let contour = contours.contour(0, 1, n);
+            assert_eq!(contour.points.len(), n, "rho {rho}");
+            contour.nfcn()
+        });
+        assert_eq!(calls, expected, "rho {rho}");
+    }
+}
+
+/// The walk around a bent contour takes the slope of the function from two points. Both must be
+/// inside the limits, because the function can be undefined outside.
+#[test]
+fn the_slope_at_a_bent_contour_is_taken_inside_the_limits() {
+    let mut walked = 0;
+    for k in 0..200 {
+        let center = 0.002 * f64::from(k) - 0.2;
+        // The contour ends just inside one of these limits, by up to 2e-6 of its width.
+        let margin = 2e-8 * f64::from(k + 1);
+        let (lower, upper) = (center - 1.0 - margin, center + 1.0 + margin);
+        let outside = Cell::new(0);
+        let valley = |p: &[f64]| {
+            if !(lower..=upper).contains(&p[0]) {
+                outside.set(outside.get() + 1);
+            }
+            100.0 * (p[1] - 0.5 * p[0] * p[0]).powi(2) + (p[0] - center).powi(2)
+        };
+        let minimum = MnMigrad::new()
+            .add_limited("x", center + 0.3, 0.1, lower, upper)
+            .add("y", 0.2, 0.1)
+            .minimize(&valley);
+        let points = MnContours::new(&valley, &minimum).points(0, 1, 12);
+        assert_eq!(outside.get(), 0, "limits {lower} and {upper}");
+        // The walk only runs around a contour without a point on a limit.
+        walked += u32::from(points.iter().all(|p| p.0 > lower && p.0 < upper));
+    }
+    assert!(walked > 0, "each contour has a point on a limit");
+}

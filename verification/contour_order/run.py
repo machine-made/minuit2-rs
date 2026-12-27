@@ -12,6 +12,9 @@ a valley, from almost straight to strongly bent. In the coordinates `x - center`
 `sqrt(wall) (y - bend x^2)`, the contour is a circle with radius 1. The points are in order if they
 go around this circle once.
 
+With two or more revisions, a second table compares the last one with the first. It splits the
+contours by the result of the first revision: complete, missing points, wrong order, or no points.
+
 The script builds and runs the code of the revisions. Use only revisions that you trust.
 It needs NumPy.
 """
@@ -74,6 +77,41 @@ def is_in_order(case: dict[str, Any], points: list[list[float]]) -> bool:
     return abs(turns / math.tau - 1) < 1e-3
 
 
+def kind(case: dict[str, Any], points: list[list[float]]) -> str:
+    """Name what a revision found."""
+    if not points:
+        return "no points"
+    if not is_in_order(case, points):
+        return "wrong order"
+    return "complete" if len(points) == case["contour"][2] else "missing points"
+
+
+def print_kinds(
+    cases: list[dict[str, Any]],
+    old: tuple[str, list[dict[str, Any]]],
+    new: tuple[str, list[dict[str, Any]]],
+) -> None:
+    """Compare two revisions, split by what the old one found."""
+    groups: dict[str, list[tuple[dict[str, Any], dict[str, Any], str]]] = {
+        name: [] for name in ("complete", "missing points", "wrong order", "no points")
+    }
+    for case, before, after in zip(cases, old[1], new[1]):
+        if "contour" in before and "contour" in after:
+            a, b = before["contour"], after["contour"]
+            groups[kind(case, a["points"])].append((a, b, kind(case, b["points"])))
+    print()
+    print(f"| {old[0]} | contours | complete in {new[0]} | same points | mean calls {old[0]} | {new[0]} |")
+    print("|---|---|---|---|---|---|")
+    for name, group in groups.items():
+        if not group:
+            continue
+        complete = sum(now == "complete" for _, _, now in group)
+        same = sum(a["points"] == b["points"] for a, b, _ in group)
+        before = sum(a["calls"] for a, _, _ in group) / len(group)
+        after = sum(b["calls"] for _, b, _ in group) / len(group)
+        print(f"| {name} | {len(group):,} | {complete:,} | {same:,} | {before:,.0f} | {after:,.0f} |")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Count contours with points in the wrong order.")
     parser.add_argument("runner", type=Path)
@@ -102,6 +140,8 @@ def main() -> int:
         calls = [contour["calls"] for _, contour in contours]
         mean = f"{sum(calls) / len(calls):.0f}" if calls else "n/a"
         print(f"| {name} | {len(results) - len(contours):,} | {wrong:,} | {empty:,} | {mean} |")
+    if len(args.revisions) > 1:
+        print_kinds(cases, columns[1], columns[-1])
     return 0
 
 

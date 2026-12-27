@@ -320,12 +320,18 @@ fn extremes(
     Ok((points, start))
 }
 
-/// Whether a point is on the left of the line between two neighbours. The contour bends inwards
-/// there.
+/// Whether a point is clearly on the left of the line between two neighbours. The contour bends
+/// inwards there.
+///
+/// Each point can be 2 percent of the error definition off the level, which is half a percent of
+/// the width of the contour. So a point and the line can be 1 percent of the width off together,
+/// and a smaller distance to the left does not show a bend.
 fn is_left_of(point: Point, from: Point, to: Point, scale: (f64, f64)) -> bool {
+    const ACCURACY: f64 = 0.01;
+    let length = |a: Point| a.0.hypot(a.1);
     let of = |a: Point, b: Point| ((b.0 - a.0) * scale.0, (b.1 - a.1) * scale.1);
     let (line, side) = (of(from, to), of(from, point));
-    line.0 * side.1 - line.1 * side.0 > 0.0
+    line.0 * side.1 - line.1 * side.0 > ACCURACY * length(line)
 }
 
 /// Squared distance of two points, in widths of the contour.

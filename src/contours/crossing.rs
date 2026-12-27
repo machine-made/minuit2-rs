@@ -355,7 +355,7 @@ impl<'a> CrossingFinder<'a> {
     ///
     /// The other parameters stay at their refitted values. The refit has no slope along them, so
     /// the gradient of the objective is the gradient of the profile. `base` is the value at the
-    /// point, so this takes two calls.
+    /// point, so this takes two calls. Both stay inside the limits of the parameters.
     pub(super) fn slope(
         &mut self,
         point: Point,
@@ -366,6 +366,7 @@ impl<'a> CrossingFinder<'a> {
         /// Far below the width of a contour. The square root of the machine accuracy, 1.5e-8, would be
         /// best for a one-sided difference, and this leaves room for noise in the function.
         const STEP: f64 = 1e-7;
+        let state = self.minimum.user_state();
         let mut slope = |index: usize, at: f64, scale: f64| {
             let mut value = |at: f64| {
                 if self.calls >= self.max_calls {
@@ -380,9 +381,16 @@ impl<'a> CrossingFinder<'a> {
                 }
                 Ok(self.fcn.value(&values))
             };
-            let high = at + STEP / scale;
-            let rise = value(high)? - base;
-            Ok(rise / (self.minimum.up() * (high - at) * scale))
+            // The contour is inside the limits and much wider than the step. So a step that would go
+            // over one limit fits on the other side.
+            let (lower, upper) = limits(state.parameter(index));
+            let step = STEP / scale;
+            let next = [at + step, at - step]
+                .into_iter()
+                .find(|next| (lower..=upper).contains(next))
+                .ok_or(CrossingError::NotFound)?;
+            let rise = value(next)? - base;
+            Ok(rise / (self.minimum.up() * (next - at) * scale))
         };
         Ok((
             slope(self.x, point.0, scale.0)?,
