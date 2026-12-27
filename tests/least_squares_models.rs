@@ -8,8 +8,11 @@ use minuit2::{FunctionMinimum, MnLeastSquares, MnMigrad, SumOfSquares};
 
 type Model = fn(&[f64], f64) -> f64;
 
-/// Name, function of `x` from 0 to 3, and typical values.
-const MODELS: [(&str, Model, &[f64]); 10] = [
+const PEAK: &str = "rotated peak in 2D";
+
+/// Name, function of `x`, and typical values. `x` goes from 0 to 3. For the peak in two dimensions,
+/// it is the number of a point on a grid of 7 times 7.
+const MODELS: [(&str, Model, &[f64]); 11] = [
     (
         "growth",
         |p, x| p[0] * (p[1] * x).exp_m1() + p[2],
@@ -59,6 +62,15 @@ const MODELS: [(&str, Model, &[f64]); 10] = [
         "two decays",
         |p, x| p[0] * (-p[1] * x).exp() + p[2] * (-p[3] * x).exp(),
         &[3.0, 3.0, 2.0, 0.4],
+    ),
+    (
+        PEAK,
+        |p, x| {
+            let (a, b) = (x % 7.0 - 3.0 - p[1], (x / 7.0).floor() - 3.0 - p[2]);
+            let widths = (p[3] * a).powi(2) + (p[4] * b).powi(2);
+            p[0] * (-0.5 * widths - p[5] * a * b).exp()
+        },
+        &[2.5, 0.5, -0.5, 0.8, 0.8, 0.15],
     ),
 ];
 
@@ -135,8 +147,9 @@ fn compare(count: usize, step: f64) -> [usize; 2] {
                 .map(|t| t * random.between(0.6, 1.5))
                 .collect();
             let error = 10_f64.powf(random.between(-3.0, -0.5));
-            let data: Vec<(f64, f64)> = (0..16)
-                .map(|i| 0.2 * f64::from(i))
+            let (points, spacing) = if name == PEAK { (49, 1.0) } else { (16, 0.2) };
+            let data: Vec<(f64, f64)> = (0..points)
+                .map(|i| spacing * f64::from(i))
                 .map(|x| (x, model(&truth, x) + error * random.between(-1.5, 1.5)))
                 .collect();
             let residuals = move |p: &[f64]| -> Vec<f64> {
@@ -261,7 +274,7 @@ fn common_models_end_at_a_minimum() {
 }
 
 #[test]
-#[ignore = "30,000 fits for each of three first steps"]
+#[ignore = "33,000 fits for each of three first steps"]
 fn common_models_compared_with_migrad() {
     for step in [0.1, 1e-3, 3.0] {
         compare(3000, step);

@@ -69,6 +69,8 @@ const CURVATURE_CHANGE: f64 = 1e-6;
 const CURVATURE_TRIES: usize = 5;
 /// Largest growth of that step from one try to the next.
 const LONGER: f64 = 1e3;
+/// Largest change of the sum in such a step, relative to the planned one.
+const TOO_LARGE: f64 = 10.0;
 /// A smaller part of the change that a step should give is rounding.
 const WITHOUT_EFFECT: f64 = 1e-6;
 /// Longest test step, relative to the value and the starting error of a parameter.
@@ -186,6 +188,12 @@ impl Error for LeastSquaresError {}
 /// First steps that are much too short make fewer results valid. With first steps of 1e-6 for
 /// parameters of about 1, 10,375 of 12,000 random fits in `tests/least_squares_saddles.rs` are valid.
 /// Migrad has 11,550, but 1,612 of these are no minimum.
+///
+/// # Valid results
+/// A valid result passed a test of the second derivatives, and it can still be no minimum. In the
+/// random fits of the two files, this happened in none of 99,000 with eleven common models and in 1
+/// of 48,000 from starts at or near 0. Other models can do worse. If in doubt, compare with Migrad
+/// or start from other values.
 ///
 /// # Examples
 ///
@@ -343,12 +351,18 @@ impl MnLeastSquares {
             let limit = search.calls.get().saturating_add(max_fcn);
             search.max_calls.set(limit);
             let mut minimum = migrad(params, search.calls.get(), limit);
-            for _ in 0..REPEATS {
+            for repeat in 0..=REPEATS {
                 // The test is a stage of its own.
                 let calls = minimum.nfcn();
                 search.max_calls.set(calls.saturating_add(max_fcn));
                 match search.test(&minimum) {
-                    Shape::Lower(lower) => set_values(params, &search.trafo, &lower),
+                    Shape::Lower(lower) if repeat < REPEATS => {
+                        set_values(params, &search.trafo, &lower);
+                    }
+                    Shape::Lower(_) => {
+                        minimum = minimum.with_failed_test();
+                        break;
+                    }
                     Shape::Unknown if minimum.is_valid() => {
                         // Without a complete test, the result can be a saddle.
                         minimum = if search.exhausted() {
@@ -685,6 +699,7 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
             let first = start.abs().max(1e-3 * value.abs());
             let mut step = step_for(linear, longest.min(first));
             let mut without_effect = None;
+            let mut short_enough = 0.0;
             for tries in 1..=CURVATURE_TRIES {
                 if self.exhausted() {
                     return Err(Shape::Unknown);
@@ -698,6 +713,17 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
                     // The first derivatives were too small to measure.
                     return Err(Shape::Lower(lower.clone()));
                 }
+                // A sum that changes far more than planned is that of another place, and its
+                // residuals no longer show the curvature here.
+                let changed = (up.sum - at.sum).abs().max((down.sum - at.sum).abs());
+                if changed > TOO_LARGE * change {
+                    if tries == CURVATURE_TRIES {
+                        return Err(Shape::Unknown);
+                    }
+                    step = (step * (change / changed).sqrt()).max((step * short_enough).sqrt());
+                    continue;
+                }
+                short_enough = step;
                 let bend = (&up.r + &down.r - &at.r * 2.0).dot(&at.r) / (step * step);
                 *scale = linear + bend.abs();
                 if *scale * step * step <= WITHOUT_EFFECT * change {
@@ -727,14 +753,33 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
                 }
                 step = better;
             }
+            if sides.len() <= i {
+                // No try had finite neighbours.
+                return Err(Shape::Unknown);
+            }
         }
+        self.add_pairs(at, &sides, &mut matrix)?;
+        Ok(HalfHessian {
+            matrix,
+            scale,
+            change,
+        })
+    }
+
+    /// Add the mixed second derivatives of each pair, from the steps along single parameters.
+    fn add_pairs(
+        &self,
+        at: &Point,
+        sides: &[(usize, f64, DVector<f64>)],
+        matrix: &mut DMatrix<f64>,
+    ) -> Result<(), Shape> {
         for (place, (i, step, side)) in sides.iter().enumerate() {
             for (j, other_step, other) in sides.iter().take(place) {
                 if self.exhausted() {
                     return Err(Shape::Unknown);
                 }
                 let Some(both) = self.moved(at, &[(*i, *step), (*j, *other_step)]) else {
-                    continue;
+                    return Err(Shape::Unknown);
                 };
                 let bend = (both.r - side - other + &at.r).dot(&at.r) / (step * other_step);
                 for place in [(*i, *j), (*j, *i)] {
@@ -744,11 +789,7 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
                 }
             }
         }
-        Ok(HalfHessian {
-            matrix,
-            scale,
-            change,
-        })
+        Ok(())
     }
 
     /// Set a longer step for the first derivatives of a parameter. `false` if it is not longer.
