@@ -35,14 +35,14 @@ name = "minuit2"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-nalgebra = "0.33"
+nalgebra = "0.34"
 rayon = { version = "1.10", optional = true }
 pyo3 = { version = "0.29", optional = true, features = ["extension-module", "abi3-py39"] }
 numpy = { version = "0.29", optional = true }
 
 [dev-dependencies]
-criterion = "0.7"
-proptest = "1.11"
+criterion = "0.8"
+proptest = "1.12"
 serde_json = "1.0"
 libm = "0.2"
 
