@@ -454,10 +454,10 @@ fn a_lower_minimum_in_any_refit_leaves_no_contour() {
     assert_eq!(points(usize::MAX).len(), 12);
     // A refit keeps x and y, and takes more than 8 calls for z.
     let all = calls.take();
-    // The walk comes back to its start before it has used up its calls. For 12 points and three
-    // parameters ROOT allows 100 * (12 + 5) * (3 + 1) calls, and the walk can take twice as many
-    // on top. Without this check, a walk that never ends makes the loop below very slow.
-    let allowed = 3 * 100 * (12 + 5) * (3 + 1);
+    // For 12 points and three parameters ROOT allows 100 * (12 + 5) * (3 + 1) calls, and the walk can
+    // take twice as many on top. It must come back to its start with half of them left. A walk that
+    // never ends stops at most one refit before the limit, and makes the loop below very slow.
+    let allowed = 2 * 100 * (12 + 5) * (3 + 1);
     assert!(all.len() < allowed, "{} calls", all.len());
     let mut refits = 0;
     let mut first = 1;
