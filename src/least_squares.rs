@@ -239,8 +239,10 @@ impl MnLeastSquares {
     /// The residual search stops with Migrad's criterion, and the covariance is that of the
     /// residuals linearized at the minimum. `MnHesse` gives the one with second derivatives.
     /// Before it stops, the search looks for a lower point next to its end point, one call for each
-    /// parameter, because the first derivatives are also zero at a maximum or a saddle. It does not
-    /// find a way down that needs two parameters at once. `MnHesse` shows such a point.
+    /// parameter, because the first derivatives are also zero at a maximum and at a saddle. This
+    /// finds a way down along one parameter. It does not find one that needs two parameters at
+    /// once, so a fit that starts on or very close to such a saddle can end there and be valid.
+    /// `MnHesse` then still returns a valid result, but its `has_made_pos_def_covar()` is true.
     /// If the search does not converge, Migrad continues from its end point. If that gives no valid
     /// minimum either, a plain Migrad runs from the starting values, and its result is used if it
     /// is valid or lower. The call count of the result includes all stages.
@@ -365,8 +367,9 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
         }
     }
 
-    /// Find a lower point close to the end of the search. There is one at a maximum or a saddle,
-    /// where the first derivatives are zero as at a minimum.
+    /// Find a lower point close to the end of the search, with one step along each parameter. The
+    /// first derivatives are zero at a maximum and at a saddle too. A saddle with a way down only
+    /// between the parameter directions is not found.
     fn lower_nearby(&self, at: &Point, jacobian: &DMatrix<f64>) -> Option<Point> {
         let highest = at.sum - self.goal - SMALLEST_DECREASE * at.sum;
         for (i, column) in jacobian.column_iter().enumerate() {
