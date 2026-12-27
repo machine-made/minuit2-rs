@@ -212,7 +212,10 @@ impl MnLeastSquares {
         self
     }
 
-    /// Set the maximum number of residual evaluations of each stage. The default is that of Migrad.
+    /// Set the call limit of each stage: the residual search and up to two runs of Migrad.
+    ///
+    /// The default is that of Migrad. Each stage tests the limit between its steps, so it can take
+    /// a few calls more, as Migrad does.
     #[must_use]
     pub fn max_fcn(mut self, max: usize) -> Self {
         self.max_fcn = Some(max);
@@ -285,8 +288,9 @@ impl MnLeastSquares {
             return Ok(minimum);
         }
         let plain = migrad(&self.params, minimum.nfcn());
+        let calls = plain.nfcn();
         let better = plain.is_valid() || plain.fval() < minimum.fval();
-        Ok(if better { plain } else { minimum })
+        Ok(if better { plain } else { minimum }.with_nfcn(calls))
     }
 }
 

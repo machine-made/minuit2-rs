@@ -168,7 +168,7 @@ fn error_distance(minimum: &FunctionMinimum, certified: &[f64]) -> f64 {
 /// Default settings, residuals divided by the certified residual standard deviation.
 #[test]
 fn every_dataset_reaches_the_certified_values_and_errors_from_both_starts() {
-    let mut migrad_solved = 0;
+    let mut migrad_missed = Vec::new();
     for (name, model) in SUITE {
         let data = load(name);
         assert_eq!(data.certified.len(), data.starts[0].len());
@@ -191,7 +191,9 @@ fn every_dataset_reaches_the_certified_values_and_errors_from_both_starts() {
             let sigma_error = error_distance(&minimum, &data.deviations);
             let plain = migrad.minimize(&SumOfSquares(&residuals));
             let plain_error = distance(&plain, &data);
-            migrad_solved += usize::from(plain_error < 0.1);
+            if plain_error >= 0.1 {
+                migrad_missed.push((name, number));
+            }
             println!(
                 "{name:9} start {number}: values {error:7.1e}, errors {sigma_error:7.1e}, {:3} calls; \
                  Migrad: values {plain_error:7.1e}, errors {:7.1e}, {:4} calls",
@@ -206,5 +208,12 @@ fn every_dataset_reaches_the_certified_values_and_errors_from_both_starts() {
             );
         }
     }
-    println!("Migrad within 0.1: {migrad_solved} of {}", 2 * SUITE.len());
+    // The numbers in the README and the changelog.
+    let missed = [
+        ("Lanczos3", 1),
+        ("Lanczos3", 2),
+        ("MGH09", 1),
+        ("Thurber", 1),
+    ];
+    assert_eq!(migrad_missed, missed);
 }

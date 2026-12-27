@@ -47,6 +47,50 @@ fn every_call_is_counted() {
     assert_eq!(fit.minimize(&counted).unwrap().nfcn(), calls.get());
 }
 
+/// With a low call limit, the search stops early and Migrad goes on from its end point. If that
+/// fails too, Migrad starts again from the starting values.
+#[test]
+fn migrad_takes_over_and_the_calls_of_all_stages_count() {
+    let valley = |p: &[f64]| vec![10.0 * (p[1] - p[0] * p[0]), 1.0 - p[0]];
+    let decay = |p: &[f64]| -> Vec<f64> {
+        (0..8)
+            .map(f64::from)
+            .map(|x| p[1] * (-p[0] * x).exp() - 3.0 * (-0.5 * x).exp())
+            .collect()
+    };
+    // Calls of the whole fit, and whether it and Migrad alone are valid with this limit.
+    let run = |residuals: &dyn Fn(&[f64]) -> Vec<f64>, start: [f64; 2], limit| {
+        let calls = Cell::new(0);
+        let counted = |p: &[f64]| {
+            calls.set(calls.get() + 1);
+            residuals(p)
+        };
+        let fit = MnLeastSquares::new()
+            .add("a", start[0], 0.1)
+            .add("b", start[1], 0.1)
+            .max_fcn(limit)
+            .minimize(&counted)
+            .unwrap();
+        assert_eq!(fit.nfcn(), calls.get(), "limit {limit}");
+        assert_eq!(fit.user_state().nfcn(), calls.get(), "limit {limit}");
+        let migrad = MnMigrad::new()
+            .add("a", start[0], 0.1)
+            .add("b", start[1], 0.1)
+            .max_fcn(limit)
+            .minimize(&SumOfSquares(&residuals));
+        (calls.get(), fit.is_valid(), migrad.is_valid())
+    };
+    // Neither run of Migrad ends in time, and the first one is the better one.
+    let (_, valid, _) = run(&valley, [-1.2, 1.0], 5);
+    assert!(!valid);
+    // The limit is too low for Migrad alone, so the end point of the search helped.
+    let (calls, valid, alone) = run(&valley, [-1.2, 1.0], 20);
+    assert!(valid && !alone && calls > 20, "{calls} calls");
+    // Only the run from the starting values ends in time. The calls show three stages.
+    let (calls, valid, alone) = run(&decay, [5.0, -1.0], 55);
+    assert!(valid && alone && calls > 2 * 55, "{calls} calls");
+}
+
 #[test]
 fn limits_and_fixed_parameters_hold() {
     let mut params = MnUserParameters::new();
