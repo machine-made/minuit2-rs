@@ -10,6 +10,8 @@ mise run check
 python3 -I scripts/check_rust_baseline.py
 ```
 
+The second command compares with stored files from Linux on x86-64. On another platform, last digits can differ.
+
 [mise](https://mise.jdx.dev) installs cargo-nextest and cargo-deny, and `mise.toml` lists every step of the check.
 The WebAssembly builds need `rustup target add wasm32-unknown-unknown`.
 Add `--profile quick` to a Cargo command for optimized builds while you work. Use `--release` for timings.

@@ -757,9 +757,12 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
                     step *= 0.1;
                     continue;
                 };
-                if let Some(lower) = [&up, &down].into_iter().find(|side| side.sum < highest) {
-                    // The first derivatives were too small to measure.
-                    return Err(Shape::Lower(lower.clone()));
+                // At a lower point, the first derivatives were too small to measure.
+                if up.sum < highest {
+                    return Err(Shape::Lower(up));
+                }
+                if down.sum < highest {
+                    return Err(Shape::Lower(down));
                 }
                 // A sum that changes far more than planned is that of another place, and its
                 // residuals no longer show the curvature here.

@@ -7,6 +7,7 @@
 - Fixed `MnLeastSquares` no longer tries a very distant value for a parameter with almost no effect and no limits
 - Fixed the calls that `MnLeastSquares` takes to test a result of Migrad no longer reduce the calls of the next Migrad
 - Changed the documentation of `MnLeastSquares::max_fcn` says that each stage has this limit, so the whole fit can take several times as many calls
+- Fixed the example `cern_dimuon` finds the J/psi peak at 3.097 GeV. Its background was measured from 91 GeV, so the fit left the peak for a broad bump. iminuit gives the same result for both versions. The stored results and figures of the four data examples are new. The parameter errors for the NIST data set Hahn1 were too small there, by up to 3.8 times, #67
 
 ## 0.8.1
 
