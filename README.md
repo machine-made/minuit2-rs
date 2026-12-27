@@ -20,6 +20,7 @@ No hand-written `unsafe`. No ROOT, GSL, C, or C++ dependency.
   - [MnMigrad (Variable Metric)](#mnmigrad-variable-metric)
   - [MnSimplex (Derivative-Free)](#mnsimplex-derivative-free)
   - [MnMinimize (Combined Strategy)](#mnminimize-combined-strategy)
+  - [MnLeastSquares (Fits from Residuals)](#mnleastsquares-fits-from-residuals)
 - [Analytical Gradients](#analytical-gradients)
 - [Error Analysis](#error-analysis)
   - [MnHesse (Exact Covariance)](#mnhesse-exact-covariance)
@@ -169,6 +170,36 @@ assert!(result.is_valid());
 
 One call limit, `max_fcn`, holds for all steps together, as in ROOT. If a difficult fit ends at the limit, raise it.
 
+### MnLeastSquares (Fits from Residuals)
+
+For a chi-square fit, return all residuals instead of their sum. A Levenberg-Marquardt search uses them, and Migrad takes over if it does not converge. ROOT does not have this fit. The result works with Hesse, Minos and contours like any other.
+
+```rust
+use minuit2::{MnHesse, MnLeastSquares, SumOfSquares};
+
+let x = [0.0, 1.0, 2.0, 3.0];
+let y = [2.1, 3.9, 6.1, 7.9];
+let residuals = |p: &[f64]| -> Vec<f64> {
+    x.iter().zip(&y).map(|(x, y)| (y - p[0] - p[1] * x) / 0.1).collect()
+};
+
+let result = MnLeastSquares::new()
+    .add("offset", 0.0, 0.1)
+    .add("slope", 1.0, 0.1)
+    .minimize(&residuals)
+    .unwrap();
+assert!(result.is_valid());
+
+// Hesse, Minos and contours take the sum of the squares.
+let result = MnHesse::new().calculate(&SumOfSquares(&residuals), &result);
+assert!(result.is_valid());
+```
+
+- **Use case:** data with errors that are independent of each other, also with a poor start or parameters of very different size.
+- **Avoid for:** likelihoods and other functions that are not a sum of squares. With parameter limits it usually takes more calls than Migrad.
+- **Validity is strict:** a result that it cannot show to be a minimum is not valid, and `is_unproven()` returns `true`. As with Migrad, a valid result can still be wrong, so look at the fit.
+
+
 ---
 
 ## Analytical Gradients
@@ -301,6 +332,10 @@ let points: Vec<(f64, f64)> = scan.scan(0, 50, -5.0, 10.0);
 
 // Auto-range: pass (0.0, 0.0) to scan +/- 2*sigma around the minimum
 let auto_points = scan.scan(0, 20, 0.0, 0.0);
+
+// `scan_while` asks after each call if it goes on. This scan ends after half a second.
+let clock = std::time::Instant::now();
+let first_points = scan.scan_while(0, 50, -5.0, 10.0, || clock.elapsed().as_millis() < 500);
 
 for (x_val, f_val) in &points {
     println!("x = {:.4}, f = {:.4}", x_val, f_val);
@@ -1002,7 +1037,7 @@ files — `cargo test --all-features`):
 This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). `scripts/compare_ref_vs_rust.py` runs the 15-workload comparison, and the full verification script calls it. The same script compares contour points with `verification/workloads/root_contours.json`. `scripts/parity_ulp.py` compares the raw output field by field, and `mise run check` runs it on fresh output through `scripts/check_root_parity.py`. CI checks the traced symbols and runs tests against stored ROOT results; it does not run the 15-workload comparison, which needs a ROOT build.
 
 **Verification snapshot in this checkout** (differential counts from
-`reports/verification/diff_summary.md`, checked again for v0.8.0; the
+`reports/verification/diff_summary.md`, checked again for v0.8.1; the
 traceability/coverage rows are from the full-run manifest of 2026-02-11):
 
 | Metric | Value |
