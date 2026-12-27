@@ -51,7 +51,17 @@ impl SinTransform {
 impl ParameterTransform for SinTransform {
     fn int2ext(&self, angle: f64, upper: f64, lower: f64) -> f64 {
         let width = upper - lower;
-        lower + 0.5 * width * (angle.sin() + 1.0)
+        let external = lower + 0.5 * width * (angle.sin() + 1.0);
+        // Rounding of the sum can go past a limit, and the function can be undefined there.
+        // ROOT computes the sum in long double and does not hold it. A NaN stays a NaN.
+        let (lowest, highest) = (lower.min(upper), lower.max(upper));
+        if external > highest {
+            highest
+        } else if external < lowest {
+            lowest
+        } else {
+            external
+        }
     }
 
     fn ext2int(&self, value: f64, upper: f64, lower: f64, prec: &MnMachinePrecision) -> f64 {

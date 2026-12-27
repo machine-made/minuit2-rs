@@ -367,13 +367,13 @@ impl<'a> CrossingFinder<'a> {
         /// best for a one-sided difference, and this leaves room for noise in the function.
         const STEP: f64 = 1e-7;
         let state = self.minimum.user_state();
+        let mut values = fit.values().to_vec();
         let mut slope = |index: usize, at: f64, scale: f64| {
             let mut value = |at: f64| {
                 if self.calls >= self.max_calls {
                     return Err(CrossingError::CallLimit);
                 }
                 self.calls = self.calls.saturating_add(1);
-                let mut values = fit.values().to_vec();
                 for (index, value) in [(self.x, point.0), (self.y, point.1), (index, at)] {
                     if let Some(place) = values.get_mut(index) {
                         *place = value;

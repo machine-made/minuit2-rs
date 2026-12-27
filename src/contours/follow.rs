@@ -136,7 +136,7 @@ impl Walk<'_, '_> {
         for &point in points.iter().skip(1) {
             match self.position(point, &path, &lengths) {
                 Ok(length) => found.push(Found { point, length }),
-                // The next loop finds another point there.
+                // The walk does not pass this point. The next loop finds others.
                 Err(CrossingError::NotFound) => {}
                 Err(error) => return Err(error),
             }
@@ -222,12 +222,18 @@ impl Walk<'_, '_> {
                 if self.on_level > ON_LEVEL {
                     // At a sharp end, only a start closer to the level has the right direction.
                     self.on_level = (0.1 * self.on_level).max(ON_LEVEL);
-                    if let Ok(closer) = self.near(here.at, &here.fit, step) {
-                        turned += turn(here.direction, closer.direction);
-                        here = closer;
-                        if let Some(last) = path.last_mut() {
-                            *last = here.clone();
+                    match self.near(here.at, &here.fit, step) {
+                        Ok(closer) => {
+                            turned += turn(here.direction, closer.direction);
+                            here = closer;
+                            // The start stays, because the walk ends there.
+                            if path.len() > 1 {
+                                path.pop();
+                            }
+                            path.push(here.clone());
                         }
+                        Err(CrossingError::NotFound | CrossingError::CallLimit) => {}
+                        Err(error @ CrossingError::NewMinimum) => return Err(error),
                     }
                 }
                 if step < MIN_STEP {
