@@ -179,6 +179,11 @@ impl RefitStart {
         }
     }
 
+    /// External values of all parameters.
+    pub(crate) fn values(&self) -> &[f64] {
+        &self.values
+    }
+
     /// Start from other parameter values.
     pub(crate) fn with_values(mut self, values: Vec<f64>) -> Self {
         self.values = values;

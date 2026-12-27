@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed `MnContours` gives all requested points in the right order on narrow contours that bend, such as a curved valley. The search of ROOT can jump to the other side of the valley there. In a test with 4,000 valleys, from straight to strongly bent, the order was wrong in 474 contours, and in 522 with ROOT, and many had fewer points than requested. Now 3,998 contours are complete and in order, and 2 have no points because MINOS fails. Such a contour takes more calls: 214 instead of 174 for a slight bend, and about 2,000 instead of 440 for the strongest. A contour that does not bend inwards takes the same calls as before, unless the search finds no more points. With more fitted parameters, a few contours can still have points in the wrong order. A contour that a parameter limit cuts keeps the old search
 - Added `MnScan::scan_while` ends a scan early, for example after an error in the cost function or to cancel a long scan
 - Fixed `Fit.scan` in the browser package ends at the first error of the cost function. The error did arrive, but only after a walk over the rest of the grid
 
