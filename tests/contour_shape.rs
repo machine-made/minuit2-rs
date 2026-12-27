@@ -426,3 +426,43 @@ fn the_slope_at_a_bent_contour_is_taken_inside_the_limits() {
     }
     assert!(walked > 0, "each contour has a point on a limit");
 }
+
+/// A lower minimum ends the search without a contour, in each refit of the walk. That includes the
+/// refit at a sharp end, closer to the level.
+#[test]
+fn a_lower_minimum_in_any_refit_leaves_no_contour() {
+    let calls = std::cell::RefCell::new(Vec::new());
+    let lower_at = std::cell::Cell::new(usize::MAX);
+    let valley = |p: &[f64]| {
+        let mut calls = calls.borrow_mut();
+        calls.push((p[0], p[1]));
+        if calls.len() == lower_at.get() {
+            return -1.0;
+        }
+        100.0 * (p[1] - p[0] * p[0]).powi(2) + (p[0] - 1.0).powi(2) + p[2] * p[2]
+    };
+    let minimum = MnMigrad::new()
+        .add("x", 1.0, 0.1)
+        .add("y", 1.0, 0.1)
+        .add("z", 0.1, 0.1)
+        .minimize(&valley);
+    let points = |call| {
+        lower_at.set(call);
+        calls.borrow_mut().clear();
+        MnContours::new(&valley, &minimum).points(0, 1, 12)
+    };
+    assert_eq!(points(usize::MAX).len(), 12);
+    // A refit keeps x and y, and takes more than 8 calls for z.
+    let all = calls.take();
+    let mut refits = 0;
+    let mut first = 1;
+    for refit in all.chunk_by(|a, b| a == b) {
+        if refit.len() > 8 {
+            let found = points(first);
+            assert!(found.is_empty(), "lower in call {first}: {found:?}");
+            refits += 1;
+        }
+        first += refit.len();
+    }
+    assert!(refits > 100, "only {refits} refits");
+}
