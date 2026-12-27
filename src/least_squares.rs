@@ -243,6 +243,8 @@ impl MnLeastSquares {
     /// finds a way down along one parameter. It does not find one that needs two parameters at
     /// once, so a fit that starts on or very close to such a saddle can end there and be valid.
     /// `MnHesse` then still returns a valid result, but its `has_made_pos_def_covar()` is true.
+    /// The steps are a tenth of the error that the first derivatives give. For a parameter at a
+    /// limit, these derivatives are almost zero, so its step can end anywhere between the limits.
     /// If the search does not converge, Migrad continues from its end point. If that gives no valid
     /// minimum either, a plain Migrad runs from the starting values, and its result is used if it
     /// is valid or lower. The call count of the result includes all stages.
