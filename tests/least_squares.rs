@@ -80,9 +80,11 @@ fn migrad_takes_over_and_the_calls_of_all_stages_count() {
             .minimize(&SumOfSquares(&residuals));
         (calls.get(), fit.is_valid(), migrad.is_valid())
     };
-    // Neither run of Migrad ends in time, and the first one is the better one.
-    let (_, valid, _) = run(&valley, [-1.2, 1.0], 5);
-    assert!(!valid);
+    // Neither run of Migrad ends in time.
+    for limit in [1, 2, 5, 8] {
+        let (_, valid, _) = run(&valley, [-1.2, 1.0], limit);
+        assert!(!valid, "limit {limit}");
+    }
     // The limit is too low for Migrad alone, so the end point of the search helped.
     let (calls, valid, alone) = run(&valley, [-1.2, 1.0], 20);
     assert!(valid && !alone && calls > 20, "{calls} calls");
@@ -189,16 +191,49 @@ type Problem = (&'static str, fn(&[f64]) -> Vec<f64>, Vec<f64>, Vec<f64>);
 #[test]
 fn a_start_at_a_maximum_or_a_saddle_is_not_the_result() {
     let maximum = |p: &[f64]| vec![p[0], 2.0 - p[0] * p[0]];
-    let fit = MnLeastSquares::new().add("x", 0.0, 0.1);
-    let fit = fit.minimize(&maximum).unwrap();
-    assert!(fit.is_valid());
-    assert!((fit.fval() - 1.75).abs() < 2e-4, "{}", fit.fval());
+    for start in [0.0, 1e-12, 1e-9, -1e-9, 1e-6, 1e-4, 0.01, 1.0] {
+        let fit = MnLeastSquares::new().add("x", start, 0.1);
+        let fit = fit.minimize(&maximum).unwrap();
+        assert!(fit.is_valid(), "start {start}");
+        assert!((fit.fval() - 1.75).abs() < 2e-4, "start {start}: {fit}");
+    }
 
     let saddle = |p: &[f64]| vec![p[0], 2.0 - p[0] * p[0], p[1] - 3.0 + p[0] * p[0]];
     let fit = MnLeastSquares::new().add("x", 0.0, 0.1).add("y", 1.0, 0.1);
     let fit = fit.minimize(&saddle).unwrap();
     assert!(fit.is_valid());
     assert!((fit.fval() - 1.75).abs() < 2e-4, "{}", fit.fval());
+}
+
+/// Only the sum of the two parameters matters, so the residuals give no covariance. The result is
+/// that of Migrad, which makes its matrix positive definite and says so.
+#[test]
+fn parameters_that_only_act_together_go_to_migrad() {
+    let three = |p: &[f64]| vec![p[0] + p[1] - 1.0; 3];
+    let five = |p: &[f64]| -> Vec<f64> {
+        (0..5)
+            .map(f64::from)
+            .map(|x| (p[0] + p[1]) * (0.1 + x) - 1.3 * x)
+            .collect()
+    };
+    let check = |residuals: &dyn Fn(&[f64]) -> Vec<f64>, start: [f64; 2]| {
+        let fit = MnLeastSquares::new()
+            .add("a", start[0], 0.1)
+            .add("b", start[1], 0.1)
+            .minimize(&residuals)
+            .unwrap();
+        let migrad = MnMigrad::new()
+            .add("a", start[0], 0.1)
+            .add("b", start[1], 0.1)
+            .minimize(&SumOfSquares(&residuals));
+        assert!(fit.is_valid() && fit.has_made_pos_def_covar(), "{fit}");
+        assert!(fit.edm() >= 0.0, "{fit}");
+        let errors = [&fit, &migrad].map(|fit| fit.user_state().errors()[0]);
+        assert!((errors[0] / errors[1] - 1.0).abs() < 1e-3, "{errors:?}");
+    };
+    check(&three, [2.0, 5.0]);
+    check(&three, [0.3, 0.1]);
+    check(&five, [0.0, 0.0]);
 }
 
 /// Test functions of More, Garbow and Hillstrom, ACM TOMS 7 (1981) 17: name, residuals, start,

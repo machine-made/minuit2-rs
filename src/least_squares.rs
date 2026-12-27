@@ -268,7 +268,7 @@ impl MnLeastSquares {
         };
         let (best, jacobian) = search.run()?;
         let state = jacobian.and_then(|j| minimum_state(&best, &j, search.calls.get()));
-        if let Some(state) = state.filter(|state| state.edm() <= goal) {
+        if let Some(state) = state.filter(|state| (0.0..=goal).contains(&state.edm())) {
             let seed = MinimumSeed::new(state, search.trafo);
             return Ok(FunctionMinimum::new(seed, Vec::new(), up));
         }
