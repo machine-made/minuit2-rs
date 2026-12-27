@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Hard-mode NIST `StRD` recipe for Lanczos3, MGH09, and Hahn1.
 //!
 //! Operator strategy, intentionally outside core Minuit2 numerics:
@@ -14,6 +15,7 @@
 //!
 //! Run:
 //!   `cargo run --example nist_strd_hard`
+#![expect(clippy::print_stdout, reason = "the example prints its results")]
 
 use std::fs::File;
 use std::io::{BufRead, BufReader};
@@ -107,11 +109,11 @@ fn load(name: &str, nparams: usize) -> Result<Dataset, String> {
                 }
             }
         }
-        if let Some(tail) = s.strip_prefix("Data:") {
-            if tail.trim_start().starts_with('y') {
-                in_data = true;
-                continue;
-            }
+        if let Some(tail) = s.strip_prefix("Data:")
+            && tail.trim_start().starts_with('y')
+        {
+            in_data = true;
+            continue;
         }
         if in_data {
             let nums = parse_floats(s);

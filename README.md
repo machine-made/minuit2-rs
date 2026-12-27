@@ -2,13 +2,15 @@
 
 [![CI](https://github.com/machine-made/minuit2-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/machine-made/minuit2-rs/actions/workflows/ci.yml)
 [![Crates.io](https://img.shields.io/crates/v/minuit2.svg)](https://crates.io/crates/minuit2)
-[![MSRV](https://img.shields.io/badge/MSRV-1.86-blue.svg)](Cargo.toml)
+[![MSRV](https://img.shields.io/badge/MSRV-1.88-blue.svg)](Cargo.toml)
 [![License](https://img.shields.io/badge/license-LGPL--2.1--or--later-blue.svg)](LICENSE)
 [![Documentation](https://docs.rs/minuit2/badge.svg)](https://docs.rs/minuit2)
 
 `minuit2-rs` is a pure Rust implementation of Minuit-style parameter optimization algorithms, tested against [ROOT Minuit2](https://github.com/root-project/root/tree/master/math/minuit2) as a numerical reference.
 
 No hand-written `unsafe`. No ROOT, GSL, C, or C++ dependency.
+
+**Live demo:** [Fit the sky](https://fit-the-sky.vercel.app) fits real telescope photos and measurements in your browser.
 
 ## Table of Contents
 
@@ -66,7 +68,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-minuit2 = "0.7"
+minuit2 = "0.8"
 ```
 
 Minimize the Rosenbrock function:
@@ -152,7 +154,7 @@ println!("Simplex found minimum: fval = {:.6}", result.fval());
 
 ### MnMinimize (Combined Strategy)
 
-Runs Simplex first to find a good starting region (broad exploration), then refines with Migrad (fast local convergence). Reach for this when you don't trust the starting point or the landscape is complicated.
+Runs Migrad first. If that fit is not valid, it runs Simplex from the point where Migrad started, then Migrad again from Simplex's minimum. Reach for this when you don't trust the starting point or the landscape is complicated.
 
 ```rust
 use minuit2::MnMinimize;
@@ -165,7 +167,7 @@ let result = MnMinimize::new()
 assert!(result.is_valid());
 ```
 
-The Simplex phase uses a configurable fraction of the total function call budget before handing off to Migrad for the final refinement.
+One call limit, `max_fcn`, holds for all steps together, as in ROOT. If a difficult fit ends at the limit, raise it.
 
 ---
 
@@ -294,7 +296,7 @@ let min = MnMigrad::new()
 
 let scan = MnScan::new(&fcn, &min);
 
-// Scan parameter 0 ("x") with 50 points from -5 to 10
+// Scan parameter 0 ("x") in 50 steps from -5 to 10, which gives 51 points
 let points: Vec<(f64, f64)> = scan.scan(0, 50, -5.0, 10.0);
 
 // Auto-range: pass (0.0, 0.0) to scan +/- 2*sigma around the minimum
@@ -378,7 +380,7 @@ let result = MnMigrad::new()
 | Scenario | Recommended Approach | Why |
 |----------|---------------------|-----|
 | Smooth chi-square/likelihood fit | `MnMigrad` | Quadratic convergence, produces covariance |
-| Unknown landscape, bad starting point | `MnMinimize` (Simplex + Migrad) | Simplex finds the basin, Migrad refines |
+| Unknown landscape, bad starting point | `MnMinimize` (Migrad, then Simplex + Migrad) | If Migrad fails, Simplex finds the basin and Migrad refines |
 | Noisy or discontinuous function | `MnSimplex` | No derivatives needed, tolerant of rough landscapes |
 | High-dimensional (>20 params) | `MnMigrad` + analytical gradients | Saves 2N evaluations per gradient step |
 | Need asymmetric errors | `MnMigrad` → `MnHesse` → `MnMinos` | Full error pipeline |
@@ -604,7 +606,7 @@ Enabled with the `parallel` feature flag. Uses [`rayon`](https://docs.rs/rayon) 
 
 ```toml
 [dependencies]
-minuit2 = { version = "0.7", features = ["parallel"] }
+minuit2 = { version = "0.8", features = ["parallel"] }
 ```
 
 ```rust
@@ -613,7 +615,7 @@ use minuit2::MnScan;
 // After obtaining a minimum...
 let scan = MnScan::new(&fcn, &min);
 
-// Parallel scan: same API as scan(), but evaluates points in parallel
+// Parallel scan: same API as scan(), but evaluates the 1,001 points in parallel
 let points = scan.scan_parallel(0, 1000, -10.0, 10.0);
 ```
 
@@ -631,7 +633,7 @@ let points = scan.scan_parallel(0, 1000, -10.0, 10.0);
 ```toml
 # Enable both features
 [dependencies]
-minuit2 = { version = "0.7", features = ["python", "parallel"] }
+minuit2 = { version = "0.8", features = ["python", "parallel"] }
 ```
 
 ---
@@ -941,7 +943,7 @@ dependency-free, memory-safe, easy-to-embed pure-Rust library.
 |-----------|--------|-------------|
 | **MnMigrad** | Done | Quasi-Newton (DFP), recommended for smooth functions |
 | **MnSimplex** | Done | Nelder-Mead (Minuit variant), derivative-free |
-| **MnMinimize** | Done | Simplex → Migrad combined strategy |
+| **MnMinimize** | Done | Migrad, with Simplex → Migrad as a fallback |
 | **MnHesse** | Done | Full Hessian calculation for exact parabolic errors |
 | **MnMinos** | Done | Asymmetric error estimation via contour walking |
 | **MnLeastSquares** | Not in ROOT | Opt-in fit from all residuals; reaches all 26 committed NIST fits with default settings |
@@ -952,8 +954,9 @@ dependency-free, memory-safe, easy-to-embed pure-Rust library.
 | **Global Correlations** | Done | Global correlation coefficients from covariance |
 | **Covariance Squeeze** | Done | Remove parameter from covariance matrix |
 
-The project is feature-complete and in maintenance mode as of v0.5.2. No new
-features are planned; bug reports and correctness fixes are welcome.
+The port is feature-complete. Work continues on correctness and on improvements
+beyond ROOT. ROOT's behavior stays the default and is checked against ROOT; an
+improvement that changes the method is opt-in.
 
 ---
 
@@ -992,10 +995,10 @@ files — `cargo test --all-features`):
 
 ## Verification (ROOT Parity)
 
-This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). `scripts/compare_ref_vs_rust.py` runs the 15-workload comparison, and the full verification script calls it. `scripts/parity_ulp.py` is a separate manual step that compares the raw output field by field. CI checks the traced symbols and runs tests against stored ROOT results; it does not run the 15-workload comparison, which needs a ROOT build.
+This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). `scripts/compare_ref_vs_rust.py` runs the 15-workload comparison, and the full verification script calls it. The same script compares contour points with `verification/workloads/root_contours.json`. `scripts/parity_ulp.py` compares the raw output field by field, and `mise run check` runs it on fresh output through `scripts/check_root_parity.py`. CI checks the traced symbols and runs tests against stored ROOT results; it does not run the 15-workload comparison, which needs a ROOT build.
 
 **Verification snapshot in this checkout** (differential counts from
-`reports/verification/diff_summary.md`, checked again for v0.7.1; the
+`reports/verification/diff_summary.md`, checked again for v0.8.0; the
 traceability/coverage rows are from the full-run manifest of 2026-02-11):
 
 | Metric | Value |
@@ -1006,7 +1009,7 @@ traceability/coverage rows are from the full-run manifest of 2026-02-11):
 | Executed-surface gaps | P0=0, P1=48, P2=425 |
 
 **What we can claim:**
-- [`parity/parity_ulp.json`](parity/parity_ulp.json): 218 fields, 80 under exact rules and 138 under measured tolerances, 0 registered divergences, 0 fields outside tolerance.
+- [`parity/parity_ulp.json`](parity/parity_ulp.json): 490 fields, 84 under exact rules and 406 under measured tolerances, 0 registered divergences, 0 fields outside tolerance.
 - Zero known P0 (high-severity) gaps in parity/traceability gates.
 
 **What we cannot yet claim:**
@@ -1031,7 +1034,7 @@ The analytical `FCNGradient` path expects external gradients.
 
 ### High-Confidence Areas
 
-- Numerical correctness: [`parity/parity_ulp.json`](parity/parity_ulp.json) compares 218 fields: 80 exact, 138 measured, 0 registered divergences, 0 outside tolerance.
+- Numerical correctness: [`parity/parity_ulp.json`](parity/parity_ulp.json) compares 490 fields: 84 exact, 406 measured, 0 registered divergences, 0 outside tolerance.
 - Symbol-level parity: `reports/verification/traceability_summary.md` shows `unresolved=0`.
 - No P0 regressions: `reports/verification/scorecard.md`.
 
@@ -1090,6 +1093,10 @@ compare numerical behavior against a reference baseline. They are not a legal
 provenance certificate. Downstream users with strict license-provenance
 requirements should review the implementation and audit trail for their own
 use case.
+
+## Other Rust ports
+
+[`libsvm-rs`](https://github.com/machine-made/libsvm-rs) (support vector machines), [`liblinear-rs`](https://github.com/machine-made/liblinear-rs) (large linear classifiers), [`osqp-rs`](https://github.com/machine-made/osqp-rs) (convex quadratic programs).
 
 ## License
 

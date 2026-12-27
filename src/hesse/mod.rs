@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Hessian error analysis after minimization.
 //!
 //! Uses a supplied Hessian when the saved gradient is analytical and the function reports both a gradient and a Hessian.
@@ -27,6 +28,7 @@ use crate::user_parameter_state::MnUserParameterState;
 /// assert!(result.user_state().has_covariance());
 /// assert!((result.user_state().errors()[0] - 1.0).abs() < 1e-3);
 /// ```
+#[derive(Debug)]
 pub struct MnHesse {
     strategy: MnStrategy,
     max_calls: Option<usize>,
@@ -220,24 +222,22 @@ fn build_user_state_with_covariance(
         }
     }
 
-    // Parameter errors are sqrt(diagonal(user covariance)).
+    // ROOT maps the internal error through the limit transform, as Migrad does.
+    // The covariance uses only its slope, which vanishes at a limit.
     for i in 0..n {
         let ext_i = trafo.ext_of_int(i);
-        let err = ext_cov.get(i, i).sqrt();
+        let internal_error = (2.0 * up * internal_cov[(i, i)]).sqrt();
+        let err = trafo.int2ext_error(ext_i, internal_params[i], internal_error);
         user_state.set_error(ext_i, err);
     }
 
     // Set covariance
     user_state.set_covariance(ext_cov.clone());
+    // The errors are new, so an old error that is not finite no longer counts.
+    user_state.set_valid(minimum.state().is_valid() && user_state.has_finite_errors());
 
     // Compute and set global correlation coefficients
-    let mut cov_mat = nalgebra::DMatrix::zeros(n, n);
-    for i in 0..n {
-        for j in 0..n {
-            cov_mat[(i, j)] = ext_cov.get(i, j);
-        }
-    }
-    let (gcc, _) = global_correlation_coefficients(&cov_mat);
+    let (gcc, _) = global_correlation_coefficients(&ext_cov.to_matrix());
     user_state.set_global_cc(gcc);
 
     user_state

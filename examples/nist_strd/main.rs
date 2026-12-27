@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! NIST `StRD` nonlinear regression validation demo.
 //!
 //! Data sources:
@@ -7,6 +8,7 @@
 //!
 //! Run:
 //!   `cargo run --example nist_strd`
+#![expect(clippy::print_stdout, reason = "the example prints its results")]
 
 use std::fs::{File, create_dir_all};
 use std::io::{BufRead, BufReader, Write};

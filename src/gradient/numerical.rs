@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Two-point numerical gradient calculator.
 //!
 //! Computes the gradient using central differences:
@@ -33,6 +34,7 @@ use crate::user_transformation::MnUserTransformation;
 ///     .compute(&fcn, seed.parameters(), &trafo, seed.gradient());
 /// assert!((g.grad()[0] + 2.0).abs() < 1e-3);
 /// ```
+#[derive(Debug)]
 pub struct Numerical2PGradientCalculator {
     strategy: MnStrategy,
 }
@@ -49,6 +51,10 @@ impl Numerical2PGradientCalculator {
     ///
     /// # Panics
     /// Panics if parameter or derivative vectors are shorter than the variable parameter count.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states the lengths that prevent a panic"
+    )]
     pub fn compute(
         &self,
         fcn: &MnFcn,
@@ -77,7 +83,7 @@ impl Numerical2PGradientCalculator {
         for i in 0..n {
             let ext_idx = trafo.ext_of_int(i);
             let xi = x[i];
-            let p = &trafo.parameters()[ext_idx];
+            let p = trafo.parameter(ext_idx);
             let has_limits = p.has_limits() || p.has_lower_limit() || p.has_upper_limit();
 
             // Initial step from heuristic gradient
@@ -143,6 +149,10 @@ impl Numerical2PGradientCalculator {
     ///
     /// # Panics
     /// Panics if parameter or derivative vectors are shorter than the variable parameter count.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the documentation states the lengths that prevent a panic"
+    )]
     pub fn compute_with_previous(
         &self,
         fcn: &MnFcn,
@@ -171,7 +181,7 @@ impl Numerical2PGradientCalculator {
         for i in 0..n {
             let ext_idx = trafo.ext_of_int(i);
             let xi = x[i];
-            let p = &trafo.parameters()[ext_idx];
+            let p = trafo.parameter(ext_idx);
             let has_limits = p.has_limits() || p.has_lower_limit() || p.has_upper_limit();
 
             // Start from previous step sizes

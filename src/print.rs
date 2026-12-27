@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Display implementations for minimization results.
 //!
 //! Uses Rust's `Display` trait.

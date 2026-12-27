@@ -1,0 +1,39 @@
+{
+  "reference": {
+    "repo": "https://github.com/root-project/root",
+    "subdir": "math/minuit2",
+    "tag": "v6-36-08",
+    "commit": "a8ca1b23e38d7dbe0ff24027894ca0f2ad65f1bd"
+  },
+  "tolerances_note": "contour_abs is the largest distance between paired contour points, in units where both parameter errors are near 1. The coordinate along a flat stretch of the contour is weakly determined, so the curved workload needs more room than the quadratic one. contour_level_abs is the largest difference between the objective at a point and the contour level, for each program. contour_points is the number of points that each program must return.",
+  "workloads": [
+    {
+      "id": "quadratic2_contours_01",
+      "description": "Migrad+Hesse, then 12 MnContours points of a weakly correlated quadratic.",
+      "tolerances": {
+        "fval_abs": 1e-08,
+        "edm_abs": 1e-06,
+        "param_abs": 1e-05,
+        "cov_abs": 0.0002,
+        "nfcn_rel_warn": 0.8,
+        "contour_abs": 1e-08,
+        "contour_level_abs": 1e-05,
+        "contour_points": 12
+      }
+    },
+    {
+      "id": "curved2_contours_01",
+      "description": "Migrad+Hesse, then 20 MnContours points of two strongly correlated parameters in a curved valley.",
+      "tolerances": {
+        "fval_abs": 1e-08,
+        "edm_abs": 1e-06,
+        "param_abs": 1e-05,
+        "cov_abs": 0.0002,
+        "nfcn_rel_warn": 0.8,
+        "contour_abs": 0.001,
+        "contour_level_abs": 1e-05,
+        "contour_points": 20
+      }
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Function gradient in internal parameter space.
 //!
 //! Stores the gradient vector plus auxiliary vectors `g2` (second derivative

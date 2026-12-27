@@ -66,8 +66,8 @@ function run(name) {
   if (name === 'quadratic2_minos_p0') minos = fit.minos(0);
   if (name === 'quadratic2_minos_p1') minos = fit.minos(1);
   if (name === 'quadratic2_contours_01') contour = fit.contours(0, 1, 12);
-  if (name === 'quadratic2_scan_p0') points = fit.scan(0, 61, 0.0, 0.0);
-  if (name === 'quadratic2_scan_p1_limited') points = fit.scan(1, 61, 0.0, 0.0);
+  if (name === 'quadratic2_scan_p0') points = fit.scan(0, 60, 0.0, 0.0);
+  if (name === 'quadratic2_scan_p1_limited') points = fit.scan(1, 60, 0.0, 0.0);
   const plain = { valid: result.valid, fval: result.fval, edm: result.edm,
     nfcn: result.nfcn, params: Array.from(result.params), errors: Array.from(result.errors),
     covariance: result.covariance?.map(row => Array.from(row)) ?? null,
@@ -118,6 +118,20 @@ function checkCallbacks() {
   throwing.free();
   if (calls !== 1) throw new Error(`throwing cost was called ${calls} times`);
 
+  // A scan ends at the first error. This grid is too long to walk to its end.
+  let broken = false;
+  calls = 0;
+  const scan = new Fit(p => { calls++; if (broken) throw new Error('scan boom'); return p[0]*p[0]; }, 1);
+  scan.add('x', 1, 0.1);
+  scan.migrad();
+  broken = true;
+  calls = 0;
+  expectError('throwing scan', () => scan.scan(0, 4_000_000_000, -1, 1), 'scan boom');
+  if (calls !== 1) throw new Error(`throwing scan was called ${calls} times`);
+  broken = false;
+  if (scan.scan(0, 10, -1, 1).length !== 11) throw new Error('Fit not usable after a failed scan');
+  scan.free();
+
   // An exception while a derivative result is converted reaches the caller,
   // and the Fit stays usable.
   let badGradient = true;
@@ -139,17 +153,20 @@ function checkCallbacks() {
 
   // A cost function that returns a non-number is an error. A returned NaN is a number.
   let answer = '1';
-  const text = new Fit(() => answer, 1);
+  const text = new Fit(p => typeof answer === 'function' ? answer(p) : answer, 1);
   text.add('x', 1, 0.1);
   expectError('string cost', () => text.migrad(), 'cost function must return a number');
   answer = undefined;
   expectError('undefined cost', () => text.migrad(), 'cost function must return a number');
+  // A fit that has thrown can be used again once the callback returns a number.
+  answer = p => (p[0] - 2) ** 2;
+  if (!text.migrad().valid) throw new Error('Fit not usable after an undefined cost');
   text.free();
   const nan = new Fit(() => NaN, 1);
   nan.add('x', 1, 0.1);
   if (nan.migrad().valid) throw new Error('a NaN cost gave a valid minimum');
   nan.free();
-  return 8;
+  return 9;
 }
 try {
   await init();

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Complete parameter state: parameters + function value + EDM + nfcn + covariance.
 //!
 //! State object returned to the user after minimization, containing fitted
@@ -94,6 +95,14 @@ impl MnUserParameterState {
     #[must_use]
     pub fn is_valid(&self) -> bool {
         self.is_valid
+    }
+
+    /// Whether the errors of the free parameters and the covariance are finite numbers.
+    pub(crate) fn has_finite_errors(&self) -> bool {
+        let mut free = self.params.params().iter();
+        let covariance = self.covariance.iter().flat_map(MnUserCovariance::data);
+        free.all(|p| p.is_fixed() || p.is_const() || p.error().is_finite())
+            && covariance.into_iter().all(|entry| entry.is_finite())
     }
 
     /// Set the stored validity flag.

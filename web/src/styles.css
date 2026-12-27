@@ -1,0 +1,222 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica,
+    Arial, sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background-color: #080d17;
+  color: #f8fafc;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The dialog adds these rules in a <style> element, which the content policy blocks. */
+html {
+  scrollbar-gutter: stable;
+}
+
+body[data-scroll-locked] {
+  overflow: hidden;
+}
+
+.panel {
+  background-color: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 16px;
+  padding: 20px;
+}
+
+.case-tab {
+  border: 1px solid #1e293b;
+  background-color: #0f172a;
+  color: #cbd5e1;
+  border-radius: 9999px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.case-tab:hover {
+  border-color: #38bdf8;
+  color: #f8fafc;
+}
+
+.case-tab[data-state="active"] {
+  background-color: #38bdf8;
+  border-color: #38bdf8;
+  color: #080d17;
+  font-weight: 600;
+}
+
+.chart {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.plot-grid {
+  stroke: #1e293b;
+  stroke-width: 1;
+}
+
+.axis {
+  stroke: #475569;
+  stroke-width: 1;
+}
+
+.tick {
+  fill: #cbd5e1;
+  font-size: 11px;
+  font-family: var(--font-mono);
+}
+
+.axis-title {
+  fill: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bar line {
+  stroke: #64748b;
+  stroke-width: 1;
+}
+
+.model-line {
+  stroke: #38bdf8;
+  stroke-width: 2.3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.contour-line {
+  stroke: #38bdf8;
+  stroke-width: 2.1;
+  stroke-linejoin: round;
+}
+
+.contour-point {
+  fill: #38bdf8;
+}
+
+.ellipse {
+  stroke: #fbbf24;
+  stroke-width: 1.7;
+  stroke-dasharray: 5 4;
+}
+
+.centre-dot {
+  fill: #fb7185;
+  stroke: #080d17;
+  stroke-width: 1.5;
+}
+
+.trace-line {
+  stroke: #38bdf8;
+  stroke-width: 1.9;
+  stroke-linejoin: round;
+}
+
+.slider-root {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 22px;
+  touch-action: none;
+  user-select: none;
+}
+
+.slider-track {
+  position: relative;
+  flex-grow: 1;
+  height: 5px;
+  border-radius: 999px;
+  background-color: #1e293b;
+}
+
+.slider-range {
+  position: absolute;
+  height: 100%;
+  border-radius: 999px;
+  background-color: #38bdf8;
+}
+
+.slider-thumb {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background-color: #f8fafc;
+  border: 2px solid #38bdf8;
+  cursor: grab;
+}
+
+.slider-thumb:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.slider-root[data-disabled] {
+  opacity: 0.4;
+}
+
+.switch-root {
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid #334155;
+  background-color: #1e293b;
+  position: relative;
+  cursor: pointer;
+  padding: 0;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.switch-root[data-state="checked"] {
+  background-color: #38bdf8;
+  border-color: #38bdf8;
+}
+
+.switch-thumb {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background-color: #f8fafc;
+  transition: transform 140ms ease;
+  transform: translateX(2px);
+}
+
+.switch-root[data-state="checked"] .switch-thumb {
+  background-color: #080d17;
+  transform: translateX(18px);
+}
+
+:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-thumb,
+  .case-tab,
+  .switch-root {
+    transition: none;
+  }
+}

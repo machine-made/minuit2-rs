@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Integration tests for Migrad with analytical gradients.
 
 use minuit2::{FCN, FCNGradient, MnMigrad};

@@ -1,4 +1,6 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Count calls inside the objective for a JSON comparison case.
+#![expect(clippy::print_stdout, reason = "the example prints its results")]
 
 use minuit2::{FCN, FCNGradient, FunctionMinimum, MnHesse, MnMigrad};
 use serde_json::{Value, json};

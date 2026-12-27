@@ -1,9 +1,11 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Call-counting FCN wrapper that operates in internal parameter space.
 //!
 //! Takes internal parameter vectors, transforms them to external space via
 //! `MnUserTransformation`, calls the user's FCN, and counts every call.
 
 use std::cell::Cell;
+use std::fmt;
 
 use crate::fcn::FCN;
 use crate::user_transformation::MnUserTransformation;
@@ -27,6 +29,15 @@ pub struct MnFcn<'a> {
     num_calls: Cell<usize>,
 }
 
+impl fmt::Debug for MnFcn<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MnFcn")
+            .field("trafo", &self.trafo)
+            .field("num_calls", &self.num_calls)
+            .finish_non_exhaustive()
+    }
+}
+
 impl<'a> MnFcn<'a> {
     /// Create a new `MnFcn` wrapper.
     pub fn new(fcn: &'a dyn FCN, trafo: &'a MnUserTransformation) -> Self {
@@ -46,13 +57,19 @@ impl<'a> MnFcn<'a> {
         }
     }
 
+    /// Count calls that were made without this wrapper.
+    pub(crate) fn add_calls(&self, calls: usize) {
+        self.num_calls
+            .set(self.num_calls.get().saturating_add(calls));
+    }
+
     /// Evaluate the function given internal-space parameters.
     /// Transforms to external space, then calls the user's FCN.
     ///
     /// # Panics
     /// Panics if the internal vector is too short for the variable parameters.
     pub fn call(&self, internal: &[f64]) -> f64 {
-        self.num_calls.set(self.num_calls.get() + 1);
+        self.num_calls.set(self.num_calls.get().saturating_add(1));
         let external = self.trafo.transform(internal);
         self.fcn.value(&external)
     }
@@ -88,7 +105,27 @@ impl<'a> MnFcn<'a> {
     }
 
     fn call_external(&self, external: &[f64]) -> f64 {
-        self.num_calls.set(self.num_calls.get() + 1);
+        self.num_calls.set(self.num_calls.get().saturating_add(1));
         self.fcn.value(external)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parameter::MinuitParameter;
+
+    /// The external entry points skip the limit transform and count their calls.
+    #[test]
+    fn external_calls_use_the_values_as_given() {
+        let trafo = MnUserTransformation::new(vec![MinuitParameter::with_limits(
+            0, "x", 5.0, 0.1, 0.0, 10.0,
+        )]);
+        let f = |p: &[f64]| 3.0 * p[0];
+        let fcn = MnFcn::new(&f, &trafo);
+        // Zero tolerance: products of small integers are exact.
+        assert_eq!(fcn.call_with_transformed_params(&[2.0]), 6.0);
+        assert_eq!(fcn.call_without_doing_trafo(&[4.0]), 12.0);
+        assert_eq!(fcn.num_of_calls(), 2);
     }
 }

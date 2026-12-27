@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! `ContoursError`: result type for 2D contour computation.
 //!
 //! Contains the contour points and the MINOS errors for both axes.
@@ -21,13 +22,13 @@ pub struct ContoursError {
     pub par_x: usize,
     /// External index of y parameter.
     pub par_y: usize,
-    /// Contour points as (x, y) pairs in external space.
+    /// Contour points as (x, y) pairs in external space, in order around the contour.
     pub points: Vec<(f64, f64)>,
     /// MINOS errors for the x parameter.
     pub x_minos: MinosError,
     /// MINOS errors for the y parameter.
     pub y_minos: MinosError,
-    /// Stored call count; the current contour builder sets this to zero.
+    /// Objective calls used by the MINOS errors and all refits.
     pub nfcn: usize,
 }
 

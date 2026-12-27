@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 /// Machine precision of the numerical steps.
 ///
 /// `eps` is four times `f64::EPSILON`. `eps2` is `2 * sqrt(eps)`.

@@ -14,25 +14,33 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  traceability:
-    name: Traceability gate
+  check:
+    name: Gate (mise run check)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - name: Generate traceability matrix
-        run: python3 scripts/generate_traceability_matrix.py
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
+        with:
+          components: clippy, rustfmt
+          targets: wasm32-unknown-unknown
 
-      - name: Enforce non-regression traceability gate
-        run: python3 scripts/check_traceability_gate.py --mode non-regression
+      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266  # v2
 
+      # Installs the tools that mise.toml names.
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01  # v5.6.2
+
+      - run: mise run check
+
+  # The job `check` tests on Linux.
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
@@ -101,44 +109,6 @@ jobs:
         run: |
           "$VENV_PYTHON" -m pytest python/tests -q
 
-  lint:
-    name: Lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
-        with:
-          components: clippy, rustfmt
-
-      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266  # v2
-
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
-      - name: Clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings
-
-      - name: Clippy browser bindings
-        run: cargo clippy -p minuit2-wasm --all-targets -- -D warnings
-
-  doc:
-    name: Documentation
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
-
-      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266  # v2
-
-      - name: Build documentation
-        run: cargo doc --no-deps --all-features
-        env:
-          RUSTDOCFLAGS: "-D warnings"
-
   msrv:
     name: Minimum supported Rust
     runs-on: ubuntu-latest
@@ -169,7 +139,7 @@ jobs:
         run: cargo +${{ steps.msrv.outputs.version }} check --all-features
 
   wasm:
-    name: WebAssembly build
+    name: Browser package
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -180,12 +150,6 @@ jobs:
           targets: wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266  # v2
-
-      - name: Build without default features
-        run: cargo build --target wasm32-unknown-unknown --no-default-features
-
-      - name: Build with default features
-        run: cargo build --target wasm32-unknown-unknown
 
       - name: Install browser package tools
         run: |
@@ -218,23 +182,6 @@ jobs:
       - name: Run cargo-audit
         run: cargo audit
 
-  deny:
-    name: Dependency policy (cargo-deny)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
-
-      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266  # v2
-
-      - name: Install cargo-deny
-        run: cargo install cargo-deny --locked
-
-      - name: Run cargo-deny
-        run: cargo deny check
-
   coverage:
     name: Code coverage
     runs-on: ubuntu-latest
@@ -263,14 +210,14 @@ jobs:
           fail_ci_if_error: false
 
   mutants:
-    name: Mutation testing (cargo-mutants, shard ${{ matrix.shard }}/8)
+    name: Mutation testing (cargo-mutants, shard ${{ matrix.shard }}/16)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         # cargo-mutants numbers shards from 0, so n shards are 0/(n-1).
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
@@ -284,9 +231,9 @@ jobs:
       - name: Install cargo-mutants
         run: cargo install cargo-mutants --locked
 
-      # The library has more than four thousand mutants, so the job is sharded
-      # into eight parallel runs. A shard takes tens of minutes; the wall clock
-      # is bounded by the slowest shard.
+      # The library has about 3,600 mutants, so the job is sharded into sixteen
+      # parallel runs. With eight, some shards reached the limit of 60 minutes.
+      # Round-robin spreads the slow mutants over all shards.
       #
       # A missed mutant and a timed-out mutant are findings, not a broken
       # build. The repository is not at a 100 % mutation score yet, and the
@@ -295,10 +242,10 @@ jobs:
       # mutants, 3 one or more tests timed out (a mutant that loops forever is
       # still a finding). Exit 4 means the unmutated baseline is already
       # failing, which is a real failure, as are 1, 5, 6 and 70.
-      - name: Run cargo-mutants (shard ${{ matrix.shard }}/8)
+      - name: Run cargo-mutants (shard ${{ matrix.shard }}/16)
         run: |
           set +e
-          cargo mutants --shard ${{ matrix.shard }}/8 --features parallel,trace --timeout 30 --output mutants-out
+          cargo mutants --shard ${{ matrix.shard }}/16 --sharding round-robin --features parallel,trace --timeout 30 --output mutants-out
           code=$?
           set -e
           if [ "$code" -ne 0 ] && [ "$code" -ne 2 ] && [ "$code" -ne 3 ]; then
@@ -377,3 +324,6 @@ jobs:
 
       - name: Run cargo-semver-checks
         run: cargo semver-checks check-release --all-features --baseline-rev origin/main --release-type patch
+        env:
+          # The check resolves the newest dependencies, which .cargo/config.toml holds back for 7 days.
+          CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE: allow

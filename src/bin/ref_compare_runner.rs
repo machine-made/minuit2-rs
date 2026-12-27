@@ -1,4 +1,10 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Run local numerical reference comparisons from command line arguments.
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "the program prints its results and errors"
+)]
 
 use minuit2::{
     FCN, FCNGradient, MnContours, MnHesse, MnMigrad, MnMinimize, MnMinos, MnScan, MnSimplex,
@@ -223,6 +229,17 @@ impl FCN for Quadratic2 {
     }
 }
 
+/// Two strongly correlated parameters in a slightly curved valley, which leaves no equal gaps on the contour.
+struct Curved2;
+
+impl FCN for Curved2 {
+    fn value(&self, p: &[f64]) -> f64 {
+        let dx = p[0] - 1.0;
+        let dy = p[1] + 2.0 - 0.1 * dx * dx;
+        (dx * dx - 1.9 * dx * dy + dy * dy) / 0.0975
+    }
+}
+
 struct QuadraticNoG2;
 
 impl FCN for QuadraticNoG2 {
@@ -401,7 +418,8 @@ fn run_quadratic2_scan_p0() -> RunResult {
         .add("y", -1.0, 0.1)
         .tolerance(0.1)
         .minimize(&f);
-    let points = MnScan::new(&f, &min).scan(0, 61, 0.0, 0.0);
+    // 60 steps are the grid of ROOT's `Scan(0, 61, 0, 0)`: ROOT counts points, and we count steps.
+    let points = MnScan::new(&f, &min).scan(0, 60, 0.0, 0.0);
     let mut result = common_result("quadratic2_scan_p0", "migrad+scan", &min);
     result.points = Some(points);
     result
@@ -414,28 +432,35 @@ fn run_quadratic2_scan_p1_limited() -> RunResult {
         .add_limited("y", -1.0, 0.1, -3.0, -1.0)
         .tolerance(0.1)
         .minimize(&f);
-    let points = MnScan::new(&f, &min).scan(1, 61, 0.0, 0.0);
+    let points = MnScan::new(&f, &min).scan(1, 60, 0.0, 0.0);
     let mut result = common_result("quadratic2_scan_p1_limited", "migrad+scan", &min);
     result.points = Some(points);
     result
 }
 
-fn run_quadratic2_contours_01() -> RunResult {
-    let f = Quadratic2;
+fn run_contours(workload: &'static str, f: &impl FCN, points: usize) -> RunResult {
     let min = MnMigrad::new()
         .add("x", 0.4, 0.1)
         .add("y", -1.0, 0.1)
         .tolerance(0.1)
-        .minimize(&f);
-    let min_h = MnHesse::new().calculate(&f, &min);
-    let contour = MnContours::new(&f, &min_h).contour(0, 1, 12);
-    let mut result = common_result("quadratic2_contours_01", "migrad+hesse+contours", &min_h);
+        .minimize(f);
+    let min_h = MnHesse::new().calculate(f, &min);
+    let contour = MnContours::new(f, &min_h).contour(0, 1, points);
+    let mut result = common_result(workload, "migrad+hesse+contours", &min_h);
     result.contour = Some(ContourResult {
         points: contour.points,
         x_minos_valid: contour.x_minos.is_valid(),
         y_minos_valid: contour.y_minos.is_valid(),
     });
     result
+}
+
+fn run_quadratic2_contours_01() -> RunResult {
+    run_contours("quadratic2_contours_01", &Quadratic2, 12)
+}
+
+fn run_curved2_contours_01() -> RunResult {
+    run_contours("curved2_contours_01", &Curved2, 20)
 }
 
 fn run_quadratic2_no_g2_migrad() -> RunResult {
@@ -469,6 +494,7 @@ fn main() {
         "quadratic2_scan_p0" => run_quadratic2_scan_p0(),
         "quadratic2_scan_p1_limited" => run_quadratic2_scan_p1_limited(),
         "quadratic2_contours_01" => run_quadratic2_contours_01(),
+        "curved2_contours_01" => run_curved2_contours_01(),
         "quadratic2_no_g2_migrad" => run_quadratic2_no_g2_migrad(),
         _ => {
             eprintln!("unknown workload: {workload}");

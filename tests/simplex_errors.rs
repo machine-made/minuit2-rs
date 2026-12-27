@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Simplex errors and covariance against ROOT Minuit2 `SimplexBuilder.cxx` and
 //! `MnUserParameterState.cxx`: the parameter error is the final simplex step
 //! scaled by `sqrt(up / edm)`, and the result has no covariance.

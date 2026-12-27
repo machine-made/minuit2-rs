@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Fixed-seed checks of the real-valued Lean statements in floating point.
 
 use minuit2::migrad::builder::VariableMetricBuilder;

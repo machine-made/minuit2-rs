@@ -1,4 +1,9 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Regression for analytical curvature at a constrained minimum.
+#![expect(
+    clippy::print_stdout,
+    reason = "the test prints the accuracy that it measures"
+)]
 
 use minuit2::{FCN, FCNGradient, MnHesse, MnMigrad};
 

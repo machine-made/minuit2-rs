@@ -12,6 +12,7 @@
 // reports/verification/raw/trace/rosenbrock2_migrad_strategy2.root.jsonl.
 // Compare with cmp before copying it there. Other workloads retain their trace format.
 
+#include <Minuit2/ContoursError.h>
 #include <Minuit2/FCNBase.h>
 #include <Minuit2/FunctionMinimum.h>
 #include <Minuit2/MinosError.h>
@@ -40,6 +41,7 @@
 #include <string>
 #include <vector>
 
+using ROOT::Minuit2::ContoursError;
 using ROOT::Minuit2::FCNBase;
 using ROOT::Minuit2::FunctionMinimum;
 using ROOT::Minuit2::MinosError;
@@ -192,6 +194,19 @@ public:
    double Up() const override { return 1.0; }
 };
 
+// Two strongly correlated parameters in a slightly curved valley, which leaves no equal gaps on the contour.
+class Curved2 final : public FCNBase {
+public:
+   double operator()(std::vector<double> const &p) const override
+   {
+      const double dx = p.at(0) - 1.0;
+      const double dy = p.at(1) + 2.0 - 0.1 * dx * dx;
+      return (dx * dx - 1.9 * dx * dy + dy * dy) / 0.0975;
+   }
+
+   double Up() const override { return 1.0; }
+};
+
 class QuadraticNoG2 final : public FCNBase {
 public:
    double operator()(std::vector<double> const &p) const override
@@ -214,7 +229,7 @@ public:
 
    std::vector<double> Hessian(std::vector<double> const &) const override
    {
-      // Packed upper triangle of 2x2 identity-scaled Hessian.
+      // Lower triangle, row by row, of the 2x2 identity-scaled Hessian.
       return {2.0, 0.0, 2.0};
    }
 
@@ -241,6 +256,13 @@ struct RunResult {
    unsigned int minos_parameter = 0;
    double minos_lower = 0.0;
    double minos_upper = 0.0;
+   unsigned int minos_nfcn = 0;
+   bool has_scan = false;
+   std::vector<std::vector<double>> scan_points;
+   bool has_contour = false;
+   bool contour_x_minos_valid = false;
+   bool contour_y_minos_valid = false;
+   std::vector<std::vector<double>> contour_points;
 };
 
 std::string to_json_array(std::vector<double> const &v)
@@ -296,10 +318,19 @@ std::string to_json(RunResult const &r)
       oss << "\"valid\":" << (r.minos_valid ? "true" : "false") << ",";
       oss << "\"parameter\":" << r.minos_parameter << ",";
       oss << "\"lower\":" << std::setprecision(17) << r.minos_lower << ",";
-      oss << "\"upper\":" << std::setprecision(17) << r.minos_upper;
+      oss << "\"upper\":" << std::setprecision(17) << r.minos_upper << ",";
+      oss << "\"nfcn\":" << r.minos_nfcn;
       oss << "}";
    } else {
       oss << "\"minos\":null";
+   }
+   oss << ",\"points\":" << (r.has_scan ? to_json_matrix(r.scan_points) : "null");
+   if (r.has_contour) {
+      oss << ",\"contour\":{\"points\":" << to_json_matrix(r.contour_points);
+      oss << ",\"xMinosValid\":" << (r.contour_x_minos_valid ? "true" : "false");
+      oss << ",\"yMinosValid\":" << (r.contour_y_minos_valid ? "true" : "false") << "}";
+   } else {
+      oss << ",\"contour\":null";
    }
    oss << "}";
    return oss.str();
@@ -330,6 +361,14 @@ void fill_common(RunResult &result, FunctionMinimum const &minimum)
    if (state.HasCovariance()) {
       result.has_covariance = true;
       result.covariance = covariance_to_dense(state.Covariance());
+   }
+}
+
+void fill_scan(RunResult &result, std::vector<std::pair<double, double>> const &points)
+{
+   result.has_scan = true;
+   for (auto const &point : points) {
+      result.scan_points.push_back({point.first, point.second});
    }
 }
 
@@ -418,6 +457,7 @@ RunResult run_quadratic2_minos_p0()
    result.minos_parameter = me.Parameter();
    result.minos_lower = me.Lower();
    result.minos_upper = me.Upper();
+   result.minos_nfcn = me.NFcn();
    return result;
 }
 
@@ -445,6 +485,7 @@ RunResult run_quadratic2_minos_p1()
    result.minos_parameter = me.Parameter();
    result.minos_lower = me.Lower();
    result.minos_upper = me.Upper();
+   result.minos_nfcn = me.NFcn();
    return result;
 }
 
@@ -567,12 +608,12 @@ RunResult run_quadratic2_scan_p0()
    FunctionMinimum minimum = migrad();
    MnScan scan(fcn, minimum.UserState());
    auto points = scan.Scan(0, 61, 0.0, 0.0);
-   (void)points;
 
    RunResult result;
    result.workload = "quadratic2_scan_p0";
    result.algorithm = "migrad+scan";
    fill_common(result, minimum);
+   fill_scan(result, points);
    return result;
 }
 
@@ -587,35 +628,49 @@ RunResult run_quadratic2_scan_p1_limited()
    FunctionMinimum minimum = migrad();
    MnScan scan(fcn, minimum.UserState());
    auto points = scan.Scan(1, 61, 0.0, 0.0);
-   (void)points;
 
    RunResult result;
    result.workload = "quadratic2_scan_p1_limited";
    result.algorithm = "migrad+scan";
    fill_common(result, minimum);
+   fill_scan(result, points);
    return result;
 }
 
-RunResult run_quadratic2_contours_01()
+RunResult run_contours(std::string const &workload, FCNBase const &fcn, double x, double y, unsigned int npoints)
 {
-   Quadratic2 fcn;
    MnUserParameters upar;
-   upar.Add("x", 0.4, 0.1);
-   upar.Add("y", -1.0, 0.1);
+   upar.Add("x", x, 0.1);
+   upar.Add("y", y, 0.1);
 
    MnMigrad migrad(fcn, upar);
    FunctionMinimum minimum = migrad();
    MnHesse hesse;
    hesse(fcn, minimum);
    MnContours contours(fcn, minimum);
-   auto points = contours(0, 1, 12);
-   (void)points;
+   ContoursError const contour = contours.Contour(0, 1, npoints);
 
    RunResult result;
-   result.workload = "quadratic2_contours_01";
+   result.workload = workload;
    result.algorithm = "migrad+hesse+contours";
    fill_common(result, minimum);
+   result.has_contour = true;
+   result.contour_x_minos_valid = contour.XMinosError().IsValid();
+   result.contour_y_minos_valid = contour.YMinosError().IsValid();
+   for (auto const &point : contour()) {
+      result.contour_points.push_back({point.first, point.second});
+   }
    return result;
+}
+
+RunResult run_quadratic2_contours_01()
+{
+   return run_contours("quadratic2_contours_01", Quadratic2{}, 0.4, -1.0, 12);
+}
+
+RunResult run_curved2_contours_01()
+{
+   return run_contours("curved2_contours_01", Curved2{}, 0.4, -1.0, 20);
 }
 
 RunResult run_quadratic2_no_g2_migrad()
@@ -688,6 +743,8 @@ int main(int argc, char **argv)
       result = run_quadratic2_scan_p1_limited();
    } else if (workload == "quadratic2_contours_01") {
       result = run_quadratic2_contours_01();
+   } else if (workload == "curved2_contours_01") {
+      result = run_curved2_contours_01();
    } else if (workload == "quadratic2_no_g2_migrad") {
       result = run_quadratic2_no_g2_migrad();
    } else {
