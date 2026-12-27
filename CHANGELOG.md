@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed `MnLeastSquares` accepts a tolerance of zero, and a fit without free parameters. Both were reported as not valid. With a tolerance of zero, the fit now ends at the same smallest stopping value as Migrad
+- Fixed `MnLeastSquares` accepts a tolerance of zero, and a fit without free parameters, for any call limit. Both were reported as not valid. With a tolerance of zero, the fit now ends at the same smallest stopping value as Migrad
 - Fixed `MnLeastSquares` accepts a parameter that moves far from its start but stays within its own error. The result was right, but `FunctionMinimum::is_unproven` was set. You notice this if a parameter has a weak effect or a very small unit
 - Fixed `MnLeastSquares` no longer tries a very distant value for a parameter with almost no effect and no limits
 - Fixed the calls that `MnLeastSquares` takes to test a result of Migrad no longer reduce the calls of the next Migrad

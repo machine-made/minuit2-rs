@@ -270,7 +270,7 @@ impl MnLeastSquares {
     /// a few calls more, as Migrad does.
     ///
     /// So the whole fit can take several times this limit. `FunctionMinimum::nfcn` reports all
-    /// calls.
+    /// calls. A fit without free parameters has one possible result, so the limit does not apply.
     #[must_use]
     pub fn max_fcn(mut self, max: usize) -> Self {
         self.max_fcn = Some(max);
@@ -324,9 +324,13 @@ impl MnLeastSquares {
         residuals: &R,
     ) -> Result<FunctionMinimum, LeastSquaresError> {
         let mut params = self.params.clone();
-        let max_fcn = self
+        let mut max_fcn = self
             .max_fcn
             .unwrap_or_else(|| default_max_fcn(params.variable_parameters()));
+        if params.variable_parameters() == 0 {
+            // One point is possible, and Migrad ends there. No limit can make it a better result.
+            max_fcn = max_fcn.max(default_max_fcn(0));
+        }
         let up = residuals.error_def();
         let goal = edm_goal(self.tolerance, up, params.trafo().precision());
         let search = Search {

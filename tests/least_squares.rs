@@ -546,9 +546,12 @@ fn a_fit_with_all_parameters_fixed_is_valid() {
     params.add("x", 1.5, 0.1);
     params.fix(0);
     let fit = MnLeastSquares::with_parameters(params);
-    let min = fit.minimize(&|p: &[f64]| vec![p[0] - 1.0]).unwrap();
-    assert!(min.is_valid());
-    assert_eq!(min.fval(), 0.25);
+    for fit in [fit.clone(), fit.clone().max_fcn(1), fit.max_fcn(0)] {
+        let min = fit.minimize(&|p: &[f64]| vec![p[0] - 1.0]).unwrap();
+        assert!(min.is_valid());
+        assert_eq!(min.fval(), 0.25);
+        assert!(min.nfcn() < 5, "{}", min.nfcn());
+    }
 }
 
 /// The first residual hardly changes, and the second one overflows far away.
