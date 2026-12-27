@@ -1,7 +1,9 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Least-squares fits on every committed NIST `StRD` dataset, from both NIST starting points.
 //!
 //! No rescaling, no search over starts and no limits: `MnLeastSquares` gets the model and the start.
 //! NIST calls Start 1 the harder one.
+#![expect(clippy::print_stdout, reason = "prints the table of all fits")]
 
 use std::path::Path;
 

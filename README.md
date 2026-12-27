@@ -925,10 +925,11 @@ shows a two-parameter fit. The package is not published.
 ### What you give up / pay
 - **Sometimes different function-evaluation counts** when small convergence-path
   details differ from ROOT.
-- **Less field exposure** than 40+ years of MINUIT. Two ill-conditioned NIST
-  StRD datasets (Lanczos3, MGH09) are not solved out of the box — though the
-  C++ original fails them from the same starting values too; see
-  [Testing](#testing).
+- **Less field exposure** than 40+ years of MINUIT. With default settings,
+  Migrad misses 4 of the 26 committed NIST StRD fits: Lanczos3 from both NIST
+  starts, and MGH09 and Thurber from Start 1. One Migrad run of iminuit 2.34.0,
+  which uses the C++ original, misses the same four. `MnLeastSquares` solves
+  all 26; see [Testing](#testing).
 - **No rigorous wall-clock benchmark vs C++** yet.
 
 In short: algorithmically equivalent and numerically validated against ROOT, with
@@ -982,6 +983,9 @@ files — `cargo test --all-features`):
   tolerance 0.1 it stops at the same point as ROOT Minuit2 (fval difference
   2.8e-8, 469 calls against 456). That point is 1.347e-2 (b1) and 1.678e-2 (b4)
   from the certified values (`tests/hahn1_core_parity.rs`).
+- **Least-squares fits** (`tests/nist_least_squares.rs`) — `MnLeastSquares` on 13
+  NIST datasets from both NIST starts, 26 fits, checked against the certified
+  values and standard deviations.
 - **Property-based metamorphic tests** (`tests/proptest_metamorphic.rs`) —
   randomized translation / scaling / permutation / start-point invariances via
   `proptest`; oracle-free, over many sampled inputs.

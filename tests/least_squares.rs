@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! `MnLeastSquares` outside the NIST suite: exact cases, limits, failures and hard starting points.
 
 use std::cell::Cell;
@@ -77,6 +78,25 @@ fn limits_and_fixed_parameters_hold() {
     assert!(minimum.is_valid());
     assert_eq!(minimum.params()[1].to_bits(), 0.5_f64.to_bits());
     assert!((minimum.params()[0] - 4.0).abs() < 1e-6);
+}
+
+/// The internal derivative is zero at a limit, so a search that starts there sees no slope.
+#[test]
+fn a_fit_leaves_a_limit_at_which_it_starts() {
+    for start in [0.0, 10.0] {
+        let mut params = MnUserParameters::new();
+        params.add("a", 0.5, 0.1);
+        params.add_limited("b", start, 0.1, 0.0, 10.0);
+        let minimum = MnLeastSquares::with_parameters(params)
+            .minimize(&line)
+            .unwrap();
+        assert!(minimum.is_valid());
+        assert!(
+            (minimum.params()[1] - 1.94).abs() < 1e-2,
+            "{start}: {:?}",
+            minimum.params()
+        );
+    }
 }
 
 #[test]
@@ -334,7 +354,6 @@ fn hard_starting_points_are_solved_more_often_than_by_migrad() {
             }
         }
     }
-    println!("solved {solved}, Migrad {migrad_solved}");
     assert!(only_migrad.is_empty(), "{only_migrad:?}");
     assert_eq!((solved, migrad_solved), (35, 31));
 }

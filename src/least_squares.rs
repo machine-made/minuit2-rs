@@ -1,9 +1,20 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Least-squares fits that use the residuals, not only their sum. This is not part of ROOT.
 //!
 //! Migrad sees one number per call, so it has to learn the curvature step by step.
 //! `MnLeastSquares` asks for every residual. Their derivatives give the curvature directly.
 //! A Levenberg-Marquardt search uses that curvature. Migrad takes over if the search does not converge.
 //! The result is the usual `FunctionMinimum`, so errors, Hesse, MINOS and contours keep their meaning.
+//!
+//! Sources of the search:
+//! - Scale of each parameter, and the damped step as a least-squares problem that QR solves:
+//!   J. J. Moré, "The Levenberg-Marquardt algorithm: Implementation and theory" (1978),
+//!   <https://doi.org/10.1007/BFb0067700>. His trust region is not used.
+//! - Change of the damping: H. B. Nielsen, "Damping parameter in Marquardt's method",
+//!   IMM-REP-1999-05 (1999), and K. Madsen, H. B. Nielsen and O. Tingleff, "Methods for non-linear
+//!   least squares problems" (2004), Algorithm 3.16. One step lowers it by up to 10 here, not 3.
+//! - Bend of a step: M. K. Transtrum and J. P. Sethna, "Improvements to the Levenberg-Marquardt
+//!   algorithm for nonlinear least-squares minimization" (2012), <https://arxiv.org/abs/1201.5885>.
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -79,6 +90,12 @@ impl<F: Fn(&[f64]) -> Vec<f64>> Residuals for F {
 /// # Ok::<(), minuit2::LeastSquaresError>(())
 /// ```
 pub struct SumOfSquares<'a, R: ?Sized>(pub &'a R);
+
+impl<R: ?Sized> fmt::Debug for SumOfSquares<'_, R> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SumOfSquares").finish_non_exhaustive()
+    }
+}
 
 impl<R: Residuals + ?Sized> FCN for SumOfSquares<'_, R> {
     fn value(&self, par: &[f64]) -> f64 {
@@ -347,7 +364,7 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
                 .curved(from, jacobian, scale, &solver, step)
                 .and_then(|step| self.evaluate(&from.x + step, Some(from.r.len())));
             if let Some(next) = trial.filter(|next| next.sum < from.sum) {
-                // Weaker damping after a step that went as predicted, stronger after a poor one.
+                // Weaker damping after a step that went as predicted, stronger after a poor one (Nielsen).
                 let quality = (from.sum - next.sum) / (from.sum * expected);
                 *damping *= (1.0 - (2.0 * quality - 1.0).powi(3)).clamp(0.1, 2.0);
                 *damping = damping.max(*DAMPING.start());
