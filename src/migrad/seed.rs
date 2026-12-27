@@ -561,4 +561,83 @@ mod tests {
         assert_eq!(variances(false), [0.25, 1.0, 1.0, 1.0]);
         assert_eq!(variances(true), [0.25, 1.0, 1.0, -0.25]);
     }
+
+    #[test]
+    fn a_curvature_of_zero_counts_as_negative() {
+        let of = |g2: [f64; 2]| {
+            let zero = DVector::zeros(2);
+            has_negative_g2(&FunctionGradient::new(
+                zero.clone(),
+                DVector::from_row_slice(&g2),
+                zero,
+            ))
+        };
+        assert!(!of([1.0, 2.0]));
+        assert!(of([1.0, 0.0]));
+        assert!(of([-1.0, 2.0]));
+    }
+
+    /// The transformation of a limited parameter has no slope right at a limit.
+    #[test]
+    fn only_a_limited_parameter_at_its_limit_has_no_slope() {
+        use std::f64::consts::FRAC_PI_2;
+        let trafo = MnUserTransformation::new(vec![
+            MinuitParameter::new(0, "free", 0.0, 0.1),
+            MinuitParameter::with_limits(1, "both", 0.5, 0.1, 0.0, 1.0),
+            MinuitParameter::with_lower_limit(2, "lower", 0.5, 0.1, 0.0),
+            MinuitParameter::with_upper_limit(3, "upper", 0.5, 0.1, 1.0),
+        ]);
+        let at = |internal: [f64; 4]| {
+            let params = MinimumParameters::new(DVector::from_row_slice(&internal), 0.0);
+            [0, 1, 2, 3].map(|i| is_at_zero_jacobian_limit(&trafo, &params, i))
+        };
+        assert_eq!(at([0.0, FRAC_PI_2, 0.0, 0.0]), [false, true, true, true]);
+        assert_eq!(at([0.0, 0.5, 0.5, 0.5]), [false; 4]);
+    }
+
+    /// Where the function has neither slope nor curvature, the first step is the gradient step,
+    /// and a whole unit at a limit. Return the first two trial points, and the number of calls.
+    fn trials_on_a_plateau(limited: bool, grad: f64, g2: f64, gstep: f64) -> (Vec<f64>, usize) {
+        let parameter = if limited {
+            MinuitParameter::with_lower_limit(0, "x", 0.0, 0.1, 0.0)
+        } else {
+            MinuitParameter::new(0, "x", 0.0, 0.1)
+        };
+        let trafo = MnUserTransformation::new(vec![parameter]);
+        let points = std::cell::RefCell::new(Vec::new());
+        let bowl = |p: &[f64]| {
+            points.borrow_mut().push(p[0]);
+            (p[0] - 8.0).powi(2)
+        };
+        let fcn = MnFcn::new(&bowl, &trafo);
+        let one = |x| DVector::from_element(1, x);
+        let _ = escape_negative_curvature_with(
+            &fcn,
+            MinimumParameters::new(one(0.0), 64.0),
+            FunctionGradient::new(one(grad), one(g2), one(gstep)),
+            &trafo,
+            true,
+            &mut |_, _| FunctionGradient::new(one(0.0), one(1.0), one(0.1)),
+        );
+        let calls = points.borrow().len();
+        (points.take().into_iter().take(1).collect(), calls)
+    }
+
+    #[test]
+    fn a_plateau_is_left_by_the_gradient_step() {
+        // No slope, no curvature and no step: nothing to try.
+        assert_eq!(trials_on_a_plateau(false, 0.0, 0.0, 0.0), (vec![], 0));
+        // Zero tolerance: the first trial is the start at zero plus the step.
+        let first = |limited, grad, g2, gstep| trials_on_a_plateau(limited, grad, g2, gstep).0;
+        assert_eq!(first(false, 0.0, 0.0, 0.25), [0.25]);
+        assert_eq!(first(false, -1.0, 0.0, 0.25), [0.25]);
+        assert_eq!(first(false, 1.0, 0.0, 0.25), [-0.25]);
+        // ROOT takes the step backwards if only the slope is zero.
+        assert_eq!(first(false, 0.0, -1.0, 0.25), [-0.25]);
+        // At the lower limit an internal step of 1 is sqrt(2) - 1.
+        assert_eq!(
+            first(true, 0.0, 0.0, 0.25),
+            [std::f64::consts::SQRT_2 - 1.0]
+        );
+    }
 }

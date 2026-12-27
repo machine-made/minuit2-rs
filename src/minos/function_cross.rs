@@ -407,4 +407,55 @@ mod tests {
             );
         }
     }
+
+    /// A step that has no length finds nothing, and makes no call.
+    #[test]
+    fn a_direction_without_a_length_has_no_crossing() {
+        let f = |p: &[f64]| p[0] * p[0];
+        let minimum = MnMigrad::new().add("x", 1.0, 0.1).minimize(&f);
+        for direction in [0.0, f64::NAN, f64::INFINITY] {
+            let strategy = MnStrategy::default();
+            let cross = find_crossing(&f, &minimum, 0, 0.0, direction, 0.1, 1000, &strategy);
+            assert!(!cross.is_valid(), "{direction}");
+            assert_eq!(cross.nfcn(), 0, "{direction}");
+        }
+    }
+
+    /// The way out stops at the limit in front, and the way back at the limit behind.
+    #[test]
+    fn a_line_ends_at_the_limits() {
+        let p = MinuitParameter::with_limits(0, "x", 2.0, 0.1, 0.0, 8.0);
+        for (direction, ahead, behind) in [(2.0, 8.0, 0.0), (-2.0, 0.0, 8.0)] {
+            let line = CrossingLine::new(&p, 2.0, direction);
+            let steps = |value: f64| (value - 2.0) / direction;
+            // Zero tolerance: small integers.
+            assert_eq!(line.position(0.5), (0.5, 2.0 + 0.5 * direction, false));
+            for beyond in [0.0, 1.0] {
+                let out = line.position(steps(ahead) + beyond);
+                assert_eq!(out, (steps(ahead), ahead, true));
+                let back = line.position(steps(behind) - beyond);
+                assert_eq!(back, (steps(behind), behind, false));
+            }
+        }
+    }
+
+    /// A refit that ran out of calls, or that has none left, is not made again.
+    #[test]
+    fn a_refit_without_calls_is_not_repeated() {
+        let f = |p: &[f64]| p[0] * p[0] + 100.0 * (p[1] - p[0] * p[0]).powi(2);
+        let minimum = MnMigrad::new()
+            .add("x", 1.0, 0.1)
+            .add("y", 1.0, 0.1)
+            .minimize(&f);
+        assert!(minimum.is_valid());
+        let start = RefitStart::new(&minimum);
+        let strategy = MnStrategy::new(0);
+        let at = |calls| refit(&f, &minimum, &start, &[(0, 3.0)], &strategy, 0.05, calls);
+        // With enough calls the start is far from the end, so there are two fits.
+        let (fit, calls) = at(1000);
+        assert!(calls > fit.nfcn(), "{calls} calls");
+        let (fit, calls) = at(2);
+        assert!(fit.reached_call_limit());
+        assert_eq!(calls, fit.nfcn());
+    }
 }
