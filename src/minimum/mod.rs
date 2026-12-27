@@ -35,6 +35,7 @@ pub struct FunctionMinimum {
     up: f64,
     is_above_max_edm: bool,
     reached_call_limit: bool,
+    is_unproven: bool,
     user_state: MnUserParameterState,
 }
 
@@ -51,6 +52,7 @@ impl FunctionMinimum {
             up,
             is_above_max_edm: false,
             reached_call_limit: false,
+            is_unproven: false,
             user_state,
         }
     }
@@ -65,6 +67,7 @@ impl FunctionMinimum {
             up,
             is_above_max_edm: false,
             reached_call_limit: true,
+            is_unproven: false,
             user_state,
         }
     }
@@ -79,6 +82,7 @@ impl FunctionMinimum {
             up,
             is_above_max_edm: true,
             reached_call_limit: false,
+            is_unproven: false,
             user_state,
         }
     }
@@ -237,7 +241,11 @@ impl FunctionMinimum {
         // A result without a matrix, as from Simplex, can still be valid (ROOT MinimumState.h:67-75).
         let matrix_is_usable =
             state.error().is_valid() || state.error().status() == ErrorMatrixStatus::NotAvailable;
-        state.is_valid() && matrix_is_usable && !self.is_above_max_edm() && !self.reached_call_limit
+        state.is_valid()
+            && matrix_is_usable
+            && !self.is_above_max_edm()
+            && !self.reached_call_limit
+            && !self.is_unproven
     }
 
     /// Return whether the final parameters are marked valid.
@@ -266,6 +274,12 @@ impl FunctionMinimum {
         self.reached_call_limit
     }
 
+    /// Whether `MnLeastSquares` could not show that the result is a minimum. Then it is not valid.
+    #[must_use]
+    pub fn is_unproven(&self) -> bool {
+        self.is_unproven
+    }
+
     /// Parameter values in external (user) space.
     #[must_use]
     pub fn params(&self) -> Vec<f64> {
@@ -289,6 +303,20 @@ impl FunctionMinimum {
         self.up = up;
         let rebuilt = Self::build_user_state(&self.seed, self.state(), up);
         self.user_state = rebuilt;
+    }
+
+    /// Mark a result whose last test ran out of calls.
+    #[must_use]
+    pub(crate) fn at_call_limit(mut self) -> Self {
+        self.reached_call_limit = true;
+        self
+    }
+
+    /// Mark a result that a later test could not show to be a minimum.
+    #[must_use]
+    pub(crate) fn with_failed_test(mut self) -> Self {
+        self.is_unproven = true;
+        self
     }
 
     /// Report the calls of a whole search that went on after this minimum.

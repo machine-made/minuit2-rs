@@ -21,6 +21,9 @@ impl fmt::Display for FunctionMinimum {
         if self.reached_call_limit() {
             writeln!(f, "  WARNING: call limit reached")?;
         }
+        if self.is_unproven() {
+            writeln!(f, "  WARNING: not shown to be a minimum")?;
+        }
 
         writeln!(f, "  parameters:")?;
         let state = self.user_state();
