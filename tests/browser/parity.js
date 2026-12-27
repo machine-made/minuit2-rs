@@ -153,14 +153,14 @@ function checkCallbacks() {
 
   // A cost function that returns a non-number is an error. A returned NaN is a number.
   let answer = '1';
-  const text = new Fit(() => answer, 1);
+  const text = new Fit(p => typeof answer === 'function' ? answer(p) : answer, 1);
   text.add('x', 1, 0.1);
   expectError('string cost', () => text.migrad(), 'cost function must return a number');
   answer = undefined;
   expectError('undefined cost', () => text.migrad(), 'cost function must return a number');
   // A fit that has thrown can be used again once the callback returns a number.
-  answer = 1;
-  text.migrad();
+  answer = p => (p[0] - 2) ** 2;
+  if (!text.migrad().valid) throw new Error('Fit not usable after an undefined cost');
   text.free();
   const nan = new Fit(() => NaN, 1);
   nan.add('x', 1, 0.1);
