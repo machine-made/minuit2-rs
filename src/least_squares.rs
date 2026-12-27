@@ -239,7 +239,8 @@ impl MnLeastSquares {
     /// The residual search stops with Migrad's criterion, and the covariance is that of the
     /// residuals linearized at the minimum. `MnHesse` gives the one with second derivatives.
     /// Before it stops, the search looks for a lower point next to its end point, one call for each
-    /// parameter, because the first derivatives are also zero at a maximum or a saddle.
+    /// parameter, because the first derivatives are also zero at a maximum or a saddle. It does not
+    /// find a way down that needs two parameters at once. `MnHesse` shows such a point.
     /// If the search does not converge, Migrad continues from its end point. If that gives no valid
     /// minimum either, a plain Migrad runs from the starting values, and its result is used if it
     /// is valid or lower. The call count of the result includes all stages.

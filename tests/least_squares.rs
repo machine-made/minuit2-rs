@@ -186,8 +186,8 @@ fn a_parameter_without_effect_does_not_stop_the_others() {
 
 type Problem = (&'static str, fn(&[f64]) -> Vec<f64>, Vec<f64>, Vec<f64>);
 
-/// The first derivatives are zero at a maximum and at a saddle too. The sum of the first two
-/// residuals is `x^4 - 3 x^2 + 4`, with minima at `x^2 = 1.5` and a maximum at 0.
+/// The first derivatives are zero at a maximum and at a saddle too. The sum of squares of
+/// the first two residuals is `x^4 - 3 x^2 + 4`, with minima at `x^2 = 1.5` and a maximum at 0.
 #[test]
 fn a_start_at_a_maximum_or_a_saddle_is_not_the_result() {
     let maximum = |p: &[f64]| vec![p[0], 2.0 - p[0] * p[0]];
