@@ -185,8 +185,7 @@ impl Fit {
     ///
     /// # Errors
     ///
-    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
-    /// or the cost function (or a derivative callback) throws or returns a wrong type.
+    /// Throws if `up` is not positive and finite.
     #[wasm_bindgen(constructor)]
     pub fn new(value: Function, up: f64, gradient: Option<Function>) -> Result<Fit, JsValue> {
         if !up.is_finite() || up <= 0.0 {
@@ -213,8 +212,7 @@ impl Fit {
     ///
     /// # Errors
     ///
-    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
-    /// or the cost function (or a derivative callback) throws or returns a wrong type.
+    /// Throws if the fit has no gradient callback.
     pub fn set_hessian(&mut self, hessian: Function) -> Result<(), JsValue> {
         if self.objective.gradient.is_none() {
             return Err("a Hessian requires a gradient callback".into());
@@ -227,8 +225,8 @@ impl Fit {
     ///
     /// # Errors
     ///
-    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
-    /// or the cost function (or a derivative callback) throws or returns a wrong type.
+    /// Throws if the value, step, or a bound is not finite, the step is not positive,
+    /// or the lower bound is not below the upper bound.
     pub fn add(
         &mut self,
         name: String,
@@ -261,8 +259,7 @@ impl Fit {
     ///
     /// # Errors
     ///
-    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
-    /// or the cost function (or a derivative callback) throws or returns a wrong type.
+    /// Throws if `index` is out of range.
     pub fn fix(&mut self, index: usize) -> Result<(), JsValue> {
         self.parameters
             .get_mut(index)
@@ -275,8 +272,7 @@ impl Fit {
     ///
     /// # Errors
     ///
-    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
-    /// or the cost function (or a derivative callback) throws or returns a wrong type.
+    /// Throws if `level` is greater than 2.
     pub fn set_strategy(&mut self, level: u32) -> Result<(), JsValue> {
         if level > 2 {
             return Err("strategy must be 0, 1, or 2".into());
@@ -289,8 +285,7 @@ impl Fit {
     ///
     /// # Errors
     ///
-    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
-    /// or the cost function (or a derivative callback) throws or returns a wrong type.
+    /// Throws if `value` is not positive and finite.
     pub fn set_tolerance(&mut self, value: f64) -> Result<(), JsValue> {
         if !value.is_finite() || value <= 0.0 {
             return Err("tolerance must be positive and finite".into());
@@ -303,8 +298,8 @@ impl Fit {
     ///
     /// # Errors
     ///
-    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
-    /// or the cost function (or a derivative callback) throws or returns a wrong type.
+    /// Throws if no free parameter exists, a callback throws or returns a wrong type,
+    /// or the result cannot be converted to a JavaScript object.
     #[wasm_bindgen(unchecked_return_type = "FitResult")]
     pub fn migrad(&mut self) -> Result<JsValue, JsValue> {
         self.validate()?;
@@ -338,8 +333,8 @@ impl Fit {
     ///
     /// # Errors
     ///
-    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
-    /// or the cost function (or a derivative callback) throws or returns a wrong type.
+    /// Throws if no free parameter exists, the cost callback throws or returns a
+    /// non-number, or the result cannot be converted to a JavaScript object.
     #[wasm_bindgen(unchecked_return_type = "FitResult")]
     pub fn simplex(&mut self) -> Result<JsValue, JsValue> {
         self.validate()?;
@@ -369,8 +364,8 @@ impl Fit {
     ///
     /// # Errors
     ///
-    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
-    /// or the cost function (or a derivative callback) throws or returns a wrong type.
+    /// Throws if no free parameter exists, the cost callback throws or returns a
+    /// non-number, or the result cannot be converted to a JavaScript object.
     #[wasm_bindgen(unchecked_return_type = "FitResult")]
     pub fn minimize(&mut self) -> Result<JsValue, JsValue> {
         self.validate()?;
@@ -400,8 +395,8 @@ impl Fit {
     ///
     /// # Errors
     ///
-    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
-    /// or the cost function (or a derivative callback) throws or returns a wrong type.
+    /// Throws if there is no saved minimum, `index` is out of range or fixed,
+    /// or the cost callback throws or returns a non-number.
     #[wasm_bindgen(unchecked_return_type = "Float64Array[]")]
     pub fn scan(
         &self,
@@ -427,8 +422,8 @@ impl Fit {
     ///
     /// # Errors
     ///
-    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
-    /// or the cost function (or a derivative callback) throws or returns a wrong type.
+    /// Throws if there is no saved minimum, a callback throws or returns a wrong type,
+    /// or the result cannot be converted to a JavaScript object.
     #[wasm_bindgen(unchecked_return_type = "FitResult")]
     pub fn hesse(&mut self) -> Result<JsValue, JsValue> {
         let min = self
@@ -447,8 +442,9 @@ impl Fit {
     ///
     /// # Errors
     ///
-    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
-    /// or the cost function (or a derivative callback) throws or returns a wrong type.
+    /// Throws if there is no saved minimum, `index` is out of range or fixed,
+    /// the cost callback throws or returns a non-number, or the result cannot be
+    /// converted to a JavaScript object.
     #[wasm_bindgen(unchecked_return_type = "MinosResult")]
     pub fn minos(&self, index: usize) -> Result<JsValue, JsValue> {
         let min = self
@@ -472,8 +468,9 @@ impl Fit {
     ///
     /// # Errors
     ///
-    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
-    /// or the cost function (or a derivative callback) throws or returns a wrong type.
+    /// Throws if there is no saved minimum, either index is out of range or fixed,
+    /// the indices are equal, `count` is below 4, the cost callback throws or
+    /// returns a non-number, or the result cannot be converted to a JavaScript object.
     #[wasm_bindgen(unchecked_return_type = "ContourResult")]
     pub fn contours(&self, x: usize, y: usize, count: usize) -> Result<JsValue, JsValue> {
         let min = self
@@ -511,8 +508,8 @@ impl Fit {
     ///
     /// # Errors
     ///
-    /// Throws a JavaScript error when an argument is invalid, no minimum exists yet,
-    /// or the cost function (or a derivative callback) throws or returns a wrong type.
+    /// Throws if there is no saved minimum or it cannot be converted to a
+    /// JavaScript object.
     #[wasm_bindgen(unchecked_return_type = "FitResult")]
     pub fn result(&self) -> Result<JsValue, JsValue> {
         self.minimum
