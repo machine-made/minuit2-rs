@@ -102,16 +102,17 @@ def print_kinds(
             a, b = before["contour"], after.get("contour", {"points": [], "calls": 0})
             groups[kind(case, a["points"])].append((a, b, kind(case, b["points"])))
     print()
-    print(f"| {old[0]} | contours | complete in {new[0]} | same points | mean calls {old[0]} | {new[0]} |")
-    print("|---|---|---|---|---|---|")
+    print(f"| {old[0]} | contours | complete in {new[0]} | no points in {new[0]} | same points | mean calls {old[0]} | {new[0]} |")
+    print("|---|---|---|---|---|---|---|")
     for name, group in groups.items():
         if not group:
             continue
         complete = sum(now == "complete" for _, _, now in group)
+        empty = sum(now == "no points" for _, _, now in group)
         same = sum(a["points"] == b["points"] for a, b, _ in group)
         before = sum(a["calls"] for a, _, _ in group) / len(group)
         after = sum(b["calls"] for _, b, _ in group) / len(group)
-        print(f"| {name} | {len(group):,} | {complete:,} | {same:,} | {before:,.0f} | {after:,.0f} |")
+        print(f"| {name} | {len(group):,} | {complete:,} | {empty:,} | {same:,} | {before:,.0f} | {after:,.0f} |")
 
 
 def print_bends(cases: list[dict[str, Any]], columns: list[tuple[str, list[dict[str, Any]]]]) -> None:

@@ -416,6 +416,9 @@ fn two_limits_hold_to_the_last_digit() {
         "no sum rounds past a limit, so this test shows nothing"
     );
     assert!(SinTransform.int2ext(f64::NAN, 1.0, 0.0).is_nan());
-    // Swapped limits give the same range.
+    // The width of these limits is too large for a number, and the result shows it.
+    assert_eq!(SinTransform.int2ext(0.0, 1e308, -1e308), f64::INFINITY);
+    // Swapped limits give the same range. The sine of 0 is exact, and the bound is about two last
+    // digits of the result.
     assert!((SinTransform.int2ext(0.0, 1.0, 3.0) - 2.0).abs() < 1e-15);
 }
