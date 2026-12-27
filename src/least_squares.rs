@@ -176,6 +176,17 @@ impl fmt::Display for LeastSquaresError {
 impl Error for LeastSquaresError {}
 
 /// Builder for a least-squares fit.
+///
+/// # Starting values
+/// The fit finds a minimum near the start, which is not always the lowest one. This matters most for
+/// the frequency of a wave, which has many local minima. There this fit is valid
+/// at a higher minimum more often than [`MnMigrad`](crate::MnMigrad): 3,688 against 1,893 of 9,000
+/// random fits in `tests/least_squares_models.rs`. So start close to the frequency.
+///
+/// First steps that are much too short make fewer results valid. With first steps of 1e-6 for
+/// parameters of about 1, 10,375 of 12,000 random fits in `tests/least_squares_saddles.rs` are valid.
+/// Migrad has 11,550, but 1,612 of these are no minimum.
+///
 /// # Examples
 ///
 /// ```

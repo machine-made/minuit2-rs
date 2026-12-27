@@ -101,7 +101,10 @@ fn is_clearly_lower(sum: f64, than: f64) -> bool {
 /// Migrad gets clearly lower from points next to the result.
 ///
 /// The points are at most 0.1 away. The minima of a wave are about 2 apart in the frequency, for
-/// `x` up to 3, so 1 percent of a frequency of hundreds is already next to another minimum.
+/// `x` up to 3, so 1 percent of a frequency of hundreds is already next to another minimum. The
+/// first count had no such limit, and all five least-squares results that it named were real local
+/// minima: 200,000 random points in each of five boxes around them, up to 0.1 away, are
+/// not lower by more than 2e-6, a hundredth of the distance at which Migrad stops.
 fn is_no_minimum(fit: &FunctionMinimum, residuals: &Residuals, random: &mut Random) -> bool {
     (0..6).any(|i| {
         let relative = if i < 3 { 0.0 } else { 0.01 };
