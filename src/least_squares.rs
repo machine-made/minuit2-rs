@@ -341,13 +341,17 @@ impl MnLeastSquares {
             max_calls: Cell::new(max_fcn),
         };
         let (best, jacobian) = search.run()?;
+        let is_far = match &jacobian {
+            Some(jacobian) => search.is_far_with_effect(&best.x, jacobian),
+            None => search.is_far(&best.x),
+        };
         let state = jacobian.and_then(|j| minimum_state(&best, &j, search.calls.get()));
         let state = state.filter(|state| (0.0..=goal).contains(&state.edm()));
         let found = state.map(|state| {
             let seed = MinimumSeed::new(state, search.trafo.clone());
             FunctionMinimum::new(seed, Vec::new(), up)
         });
-        if let Some(found) = found.as_ref().filter(|_| !search.is_far(&best.x)) {
+        if let Some(found) = found.as_ref().filter(|_| !is_far) {
             return Ok(found.clone());
         }
         set_values(&mut params, &search.trafo, &best);
@@ -593,6 +597,20 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
         x.iter()
             .zip(starts)
             .any(|(x, (start, step))| (x - start).abs() > FAR * start.abs().max(step.abs()))
+    }
+
+    /// Whether a parameter is far outside the scale of its start, and this changes the residuals. A
+    /// weak parameter can move far within its own error. A fit that runs away does not look like
+    /// this: its parameters change the residuals a lot, and two of them compensate each other.
+    fn is_far_with_effect(&self, x: &DVector<f64>, jacobian: &DMatrix<f64>) -> bool {
+        let mut near = x.clone();
+        let columns = near.iter_mut().zip(&self.start).zip(jacobian.column_iter());
+        for ((x, &start), column) in columns {
+            if (*x - start).abs() * column.norm() <= self.up.sqrt() {
+                *x = start;
+            }
+        }
+        self.is_far(&near)
     }
 
     /// Longest test step along a parameter.

@@ -565,3 +565,38 @@ fn a_parameter_with_almost_no_effect_gets_no_long_step() {
     // Ten times the first step.
     assert!(farthest.get() <= 1.0, "{}", farthest.get());
 }
+
+/// The unit of a parameter does not change the best fit. In a small unit, the background is
+/// millions of first steps away from its start, but still within its own error.
+#[test]
+fn a_weak_parameter_can_move_far_within_its_error() {
+    let residuals = |p: &[f64], unit: f64| -> Vec<f64> {
+        let points = (0..20).map(|i| (f64::from(i) * 0.25, f64::from(i * 7 % 5 - 2)));
+        let points = points.map(|(x, noise)| {
+            let y = 2.0 * (-0.7 * x).exp() + 0.01 * noise;
+            (y - p[0] * (p[1] * x).exp() - unit * p[2]) / 0.02
+        });
+        points.collect()
+    };
+    let fit = |unit: f64| {
+        let fit = MnLeastSquares::new().add("a", 1.0, 0.1).add("b", -0.1, 0.1);
+        let fit = fit.add("c", 0.0, 0.1);
+        fit.minimize(&|p: &[f64]| residuals(p, unit)).unwrap()
+    };
+    let expected = fit(1.0);
+    assert!(expected.is_valid());
+    for unit in [1e-3, 1e-6, 1e-9] {
+        let result = fit(unit);
+        assert!(result.is_valid(), "unit {unit}: {result}");
+        // The stopping value is 2e-4 for the sum, and about 0.01 of an error for a parameter.
+        assert!(
+            (result.fval() - expected.fval()).abs() < 2e-4,
+            "unit {unit}"
+        );
+        let shift = (result.params()[2] * unit - expected.params()[2]).abs();
+        assert!(
+            shift < 0.01 * expected.user_state().error("c").unwrap(),
+            "unit {unit}"
+        );
+    }
+}
