@@ -96,8 +96,9 @@ def print_kinds(
         name: [] for name in ("complete", "missing points", "wrong order", "no points")
     }
     for case, before, after in zip(cases, old[1], new[1]):
-        if "contour" in before and "contour" in after:
-            a, b = before["contour"], after["contour"]
+        if "contour" in before:
+            # A fit that is not valid now has no contour, so the old one is lost.
+            a, b = before["contour"], after.get("contour", {"points": [], "calls": 0})
             groups[kind(case, a["points"])].append((a, b, kind(case, b["points"])))
     print()
     print(f"| {old[0]} | contours | complete in {new[0]} | same points | mean calls {old[0]} | {new[0]} |")

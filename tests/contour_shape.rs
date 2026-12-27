@@ -341,17 +341,24 @@ fn points_of_a_bent_valley_are_in_order() {
                 let mut angles = Vec::new();
                 for &(x, y) in &points {
                     let radius = off(x, y).hypot(x - center);
-                    // The search accepts a point within 2 percent of the level.
+                    // The search accepts a point within 2 percent of the level. The error of the
+                    // fitted minimum and of the refits comes on top, less than 0.1 percent.
                     assert!((radius * radius - 1.0).abs() < 0.021, "{name}");
                     angles.push(off(x, y).atan2(x - center));
                 }
                 let next = angles.iter().cycle().skip(1);
-                let steps = angles
+                let steps: Vec<f64> = angles
                     .iter()
                     .zip(next)
-                    .map(|(a, b)| (b - a).rem_euclid(TAU));
-                let turned: f64 = steps.sum();
+                    .map(|(a, b)| (b - a).rem_euclid(TAU))
+                    .collect();
+                // The sum is a whole number of turns, up to the rounding of 12 angles, which is
+                // about 1e-14. A wrong order adds at least one turn.
+                let turned: f64 = steps.iter().sum();
                 assert!((turned - TAU).abs() < 1e-6, "{name}");
+                // Points on one side only would leave half a turn empty.
+                let widest = steps.iter().copied().fold(0.0, f64::max);
+                assert!(widest < 0.5 * TAU, "{name}");
             }
         }
     }
@@ -409,7 +416,11 @@ fn the_slope_at_a_bent_contour_is_taken_inside_the_limits() {
         let points = MnContours::new(&valley, &minimum).points(0, 1, 12);
         assert_eq!(outside.get(), 0, "limits {lower} and {upper}");
         // The walk only runs around a contour without a point on a limit.
-        walked += u32::from(points.iter().all(|p| p.0 > lower && p.0 < upper));
+        // Without it, some of these contours miss points.
+        if points.iter().all(|p| p.0 > lower && p.0 < upper) {
+            assert_eq!(points.len(), 12, "limits {lower} and {upper}");
+            walked += 1;
+        }
     }
     assert!(walked > 0, "each contour has a point on a limit");
 }
