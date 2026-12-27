@@ -335,14 +335,16 @@ fn points_of_a_bent_valley_are_in_order() {
                     migrad = migrad.add("z", 0.1, 0.1);
                 }
                 let minimum = migrad.minimize(&valley);
+                // Migrad stops at an expected distance of 0.002 * 0.1 * `up` from the minimum, zero here.
+                assert!(minimum.fval() < 2e-4, "{}", minimum.fval());
                 let points = MnContours::new(&valley, &minimum).points(0, 1, 12);
                 let name = format!("{others} others, bend {bend}, center {center}: {points:?}");
                 assert_eq!(points.len(), 12, "{name}");
                 let mut angles = Vec::new();
                 for &(x, y) in &points {
                     let radius = off(x, y).hypot(x - center);
-                    // The search accepts a point within 2 percent of the level. The error of the
-                    // fitted minimum and of the refits comes on top, less than 0.1 percent.
+                    // The search accepts a point within 2 percent of the level. It counts from the
+                    // fitted minimum, which can be 2e-4 higher than the exact one.
                     assert!((radius * radius - 1.0).abs() < 0.021, "{name}");
                     angles.push(off(x, y).atan2(x - center));
                 }
@@ -415,8 +417,8 @@ fn the_slope_at_a_bent_contour_is_taken_inside_the_limits() {
             .minimize(&valley);
         let points = MnContours::new(&valley, &minimum).points(0, 1, 12);
         assert_eq!(outside.get(), 0, "limits {lower} and {upper}");
-        // The walk only runs around a contour without a point on a limit.
-        // Without it, some of these contours miss points.
+        // The walk only runs around a contour without a point on a limit. Without it, some of these
+        // contours miss points. The contours with a point on a limit can have fewer points.
         if points.iter().all(|p| p.0 > lower && p.0 < upper) {
             assert_eq!(points.len(), 12, "limits {lower} and {upper}");
             walked += 1;

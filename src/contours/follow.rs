@@ -136,7 +136,7 @@ impl Walk<'_, '_> {
         for &point in points.iter().skip(1) {
             match self.position(point, &path, &lengths) {
                 Ok(length) => found.push(Found { point, length }),
-                // The next loop finds another point there.
+                // The walk does not pass this point. The next loop finds others.
                 Err(CrossingError::NotFound) => {}
                 Err(error) => return Err(error),
             }
