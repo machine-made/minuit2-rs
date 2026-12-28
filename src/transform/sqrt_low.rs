@@ -104,6 +104,7 @@ mod tests {
                 "{distance}: {slope}"
             );
         }
+        // Zero tolerance: a constant that stands for "no value".
         assert_eq!(SqrtLowTransform.dext2int(5.0, 5.0, 5.0, &prec), 0.0);
     }
 }

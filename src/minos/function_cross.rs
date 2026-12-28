@@ -439,9 +439,9 @@ mod tests {
         }
     }
 
-    /// A refit that ran out of calls, or that has none left, is not made again.
+    /// A refit that ran out of calls is not made again.
     #[test]
-    fn a_refit_without_calls_is_not_repeated() {
+    fn a_refit_that_ran_out_of_calls_is_not_repeated() {
         let f = |p: &[f64]| p[0] * p[0] + 100.0 * (p[1] - p[0] * p[0]).powi(2);
         let minimum = MnMigrad::new()
             .add("x", 1.0, 0.1)

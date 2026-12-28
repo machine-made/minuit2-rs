@@ -312,6 +312,7 @@ mod tests {
         let matrix = DMatrix::from_row_slice(2, 2, &[2.0, 1.0, 1.0, 1.0]);
         let inverse = DMatrix::from_row_slice(2, 2, &[1.0, -1.0, -1.0, 2.0]);
         let error = MinimumError::new(matrix.clone(), 0.0);
+        // Zero tolerance: small integers and halves have no rounding errors.
         assert_eq!(MinimumError::invert_matrix(&matrix), Some(inverse.clone()));
         assert_eq!(error.hessian(), Some(inverse.clone()));
         assert_eq!(error.tmp(), Some(inverse));

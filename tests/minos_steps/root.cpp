@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <set>
 #include <vector>
 
 using namespace ROOT::Minuit2;
@@ -48,9 +49,9 @@ class Values : public FCNBase {
 public:
    Values(Random &random, int kind) : fRandom(random), fKind(kind)
    {
-      fScale = random.of({0.125, 0.5, 0.75, 1, 1.25});
+      fScale = 0.125 + random.below(1152) / 1024.;
       fPower = random.of({0.5, 1, 2, 4});
-      fDip = random.of({0, 0, 0.5, 2});
+      fDip = random.below(2) == 0 ? 0 : random.below(2048) / 1024.;
       // ROOT loses digits in a parabola through points on a straight line.
       if (fPower == 1 && fDip == 0)
          fPower = 1.5;
@@ -107,6 +108,7 @@ int main()
    MnPrint::SetGlobalLevel(-1);
    std::puts("# direction; values; points; valid, distance in errors, calls");
    Random random{1};
+   std::set<std::vector<double>> seen;
    for (int i = 0; i < 400;) {
       const double direction = random.below(2) == 0 ? 1 : -1;
       const Values values(random, random.below(3));
@@ -126,6 +128,15 @@ int main()
          continue;
       if (TurnsBack(values.fY) || !AreApart(values.fX))
          continue;
+      // A profile that never reaches the level can be the same as another one.
+      std::vector<double> steps = values.fX;
+      steps.insert(steps.end(), values.fY.begin(), values.fY.end());
+      if (!seen.insert(steps).second)
+         continue;
+      if (cross.NFcn() != values.fY.size()) {
+         std::fprintf(stderr, "ROOT counts %u calls, not %zu\n", cross.NFcn(), values.fY.size());
+         return 1;
+      }
       i++;
       std::printf("%g;", direction);
       for (double y : values.fY)

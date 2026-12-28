@@ -367,6 +367,7 @@ mod tests {
     fn the_covariance_scales_with_the_error_definition() {
         let minimum = MnMigrad::new().add("x", 0.0, 1.0).minimize(&Likelihood);
         let variance = minimum.user_state().covariance().unwrap().get(0, 0);
+        // An error of 3 that is good to 1e-3, as above, gives a variance that is good to 6e-3.
         assert!((variance - 9.0).abs() < 1e-2, "variance = {variance}");
         assert!(minimum.has_valid_parameters());
     }
@@ -377,6 +378,7 @@ mod tests {
         let mut state = minimum.user_state().clone();
         state.set_fval(42.0);
         minimum.set_user_state(state);
+        // Zero tolerance: a copy of the value.
         assert_eq!(minimum.user_state().fval(), 42.0);
     }
 }

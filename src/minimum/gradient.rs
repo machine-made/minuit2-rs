@@ -134,6 +134,7 @@ mod tests {
         let vector = |value| DVector::from_vec(vec![value, value]);
         let mut gradient = FunctionGradient::new(vector(1.0), vector(2.0), vector(3.0));
         gradient.reset_steps(2);
+        // Zero tolerance: the steps are set to zero, and the rest is not touched.
         assert_eq!(gradient.gstep(), &vector(0.0));
         assert_eq!(
             (gradient.grad(), gradient.g2()),

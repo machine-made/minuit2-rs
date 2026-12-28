@@ -454,6 +454,7 @@ mod tests {
                 angle += step;
             }
             assert!((angle - TAU).abs() < 1e-12, "{angle}");
+            // Zero tolerance: a copy of the first place closes the path.
             assert_eq!(path.first().unwrap().at, path.last().unwrap().at);
             // The steps get longer from 0.01 to 0.16, and then the direction changes by more than
             // SMALL_TURN: 5 steps, and 19 for the rest of the circumference of pi.
@@ -532,6 +533,7 @@ mod tests {
                     "{index}: {x}, {y}"
                 );
             }
+            // Zero tolerance: these points are kept as they are.
             for point in points {
                 assert!(result.contains(&point), "{point:?}");
             }
@@ -544,6 +546,7 @@ mod tests {
             let points = at_angles(&[0.0, 120.0, 120.05, 240.0]);
             let result = walk.follow(&points, 6).unwrap();
             assert_eq!(result.len(), 6);
+            // Zero tolerance: these points are kept as they are.
             assert!(result.contains(&points[1]) && !result.contains(&points[2]));
         });
     }

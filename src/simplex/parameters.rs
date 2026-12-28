@@ -265,7 +265,7 @@ mod tests {
         assert_eq!((empty.len(), empty.is_empty()), (0, true));
     }
 
-    /// The earlier of two equal best vertices stays the best one, as in ROOT.
+    /// If a vertex becomes equal to the best one, the best one stays the best, as in ROOT.
     #[test]
     fn update_with_an_equal_value_keeps_the_best_vertex() {
         let mut sp = SimplexParameters::new([3.0, 5.0, 1.0].map(|f| (f, vec![f])).to_vec());

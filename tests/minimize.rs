@@ -160,4 +160,7 @@ fn each_kind_of_parameter_is_kept() {
     );
     // The error at the minimum is 1, so a tenth of a percent of it is well above the tolerance.
     assert!((free.value() - 9.0).abs() < 1e-3, "{}", free.value());
+    // The function falls by 2 per unit beyond the limits, so these two end at them.
+    assert!((10.0..10.001).contains(&low.value()), "{}", low.value());
+    assert!((7.999..=8.0).contains(&up.value()), "{}", up.value());
 }

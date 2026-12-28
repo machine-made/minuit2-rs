@@ -107,6 +107,10 @@ int main()
       // With all values equal, ROOT can divide zero by zero and call the function there. We do not.
       if (!isNumber)
          continue;
+      if (static_cast<std::size_t>(found.NFcn()) != values.fY.size()) {
+         std::fprintf(stderr, "ROOT counts %d calls, not %zu\n", found.NFcn(), values.fY.size());
+         return 1;
+      }
       i++;
       std::printf("%u %.17g;", limit, tolerance);
       print(start);

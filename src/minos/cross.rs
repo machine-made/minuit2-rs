@@ -180,8 +180,11 @@ mod tests {
         let state = MnUserParameterState::new(parameters);
         let cross = MnCross::call_limit_with_state(state.clone(), 9);
         assert!(cross.at_max_fcn() && !cross.is_valid());
+        assert_eq!(cross.nfcn(), 9);
+        // Zero tolerance: a copy of the value.
         assert_eq!(cross.state().parameter(0).value(), 2.5);
         let new_minimum = MnCross::new_minimum_found(state, 9);
         assert!(new_minimum.new_minimum() && !new_minimum.at_max_fcn());
+        assert_eq!(new_minimum.nfcn(), 9);
     }
 }

@@ -90,6 +90,8 @@ fn check(minimum: &FunctionMinimum, line: &str) {
         expected.push(result[1]);
     }
     assert_eq!(found.len(), expected.len(), "{line}");
+    // The values are given, so only the rounding of the steps can differ. The closest points of a
+    // search are 1e-4 apart, and a slope through them loses 4 of the 16 digits.
     for (f, e) in found.iter().zip(&expected) {
         assert!(
             (f - e).abs() <= 1e-12 * e.abs().max(1.0),

@@ -165,6 +165,7 @@ mod tests {
     fn dext2int_is_the_inverse_of_the_derivative() {
         let prec = MnMachinePrecision::new();
         let slope = SinTransform.dext2int(5.0 + 2.0 * 0.5_f64.sin(), 7.0, 3.0, &prec);
+        // A few roundings of 1e-16, and the inverse sine makes them at most twice as large here.
         assert!((slope * 2.0 * 0.5_f64.cos() - 1.0).abs() < 1e-14, "{slope}");
     }
 }

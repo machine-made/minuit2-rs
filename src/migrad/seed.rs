@@ -594,8 +594,9 @@ mod tests {
     }
 
     /// Where the function has neither slope nor curvature, the first step is the gradient step,
-    /// and a whole unit at a limit. Return the first two trial points, and the number of calls.
-    fn trials_on_a_plateau(limited: bool, grad: f64, g2: f64, gstep: f64) -> (Vec<f64>, usize) {
+    /// and a whole unit at a limit. Return the first trial point. The points after it come from the
+    /// line search, which has its own test against ROOT.
+    fn first_trial_on_a_plateau(limited: bool, grad: f64, g2: f64, gstep: f64) -> Option<f64> {
         let parameter = if limited {
             MinuitParameter::with_lower_limit(0, "x", 0.0, 0.1, 0.0)
         } else {
@@ -617,25 +618,22 @@ mod tests {
             true,
             &mut |_, _| FunctionGradient::new(one(0.0), one(1.0), one(0.1)),
         );
-        let calls = points.borrow().len();
-        (points.take().into_iter().take(1).collect(), calls)
+        points.take().first().copied()
     }
 
     #[test]
     fn a_plateau_is_left_by_the_gradient_step() {
+        let first = first_trial_on_a_plateau;
         // No slope, no curvature and no step: nothing to try.
-        assert_eq!(trials_on_a_plateau(false, 0.0, 0.0, 0.0), (vec![], 0));
+        assert_eq!(first(false, 0.0, 0.0, 0.0), None);
         // Zero tolerance: the first trial is the start at zero plus the step.
-        let first = |limited, grad, g2, gstep| trials_on_a_plateau(limited, grad, g2, gstep).0;
-        assert_eq!(first(false, 0.0, 0.0, 0.25), [0.25]);
-        assert_eq!(first(false, -1.0, 0.0, 0.25), [0.25]);
-        assert_eq!(first(false, 1.0, 0.0, 0.25), [-0.25]);
+        assert_eq!(first(false, 0.0, 0.0, 0.25), Some(0.25));
+        assert_eq!(first(false, -1.0, 0.0, 0.25), Some(0.25));
+        assert_eq!(first(false, 1.0, 0.0, 0.25), Some(-0.25));
         // ROOT takes the step backwards if only the slope is zero.
-        assert_eq!(first(false, 0.0, -1.0, 0.25), [-0.25]);
-        // At the lower limit an internal step of 1 is sqrt(2) - 1.
-        assert_eq!(
-            first(true, 0.0, 0.0, 0.25),
-            [std::f64::consts::SQRT_2 - 1.0]
-        );
+        assert_eq!(first(false, 0.0, -1.0, 0.25), Some(-0.25));
+        // At the lower limit an internal step of 1 is sqrt(2) - 1. Zero tolerance: the same operations.
+        let at_the_limit = std::f64::consts::SQRT_2 - 1.0;
+        assert_eq!(first(true, 0.0, 0.0, 0.25), Some(at_the_limit));
     }
 }

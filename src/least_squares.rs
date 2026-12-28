@@ -1113,6 +1113,7 @@ mod tests {
     #[test]
     fn the_sum_has_the_error_definition_of_its_residuals() {
         let sum = SumOfSquares(&Likelihood);
+        // Zero tolerance: a copied value and the square of a small integer.
         assert_eq!(sum.error_def(), 0.5);
         assert_eq!(sum.value(&[3.0]), 9.0);
         assert_eq!(format!("{sum:?}"), "SumOfSquares { .. }");
@@ -1121,9 +1122,15 @@ mod tests {
     #[test]
     fn settings_keep_the_parameters() {
         let fit = MnLeastSquares::new().add("a", 1.0, 0.1);
-        assert_eq!(fit.clone().with_strategy(2).params.len(), 1);
+        let of_a = |fit: MnLeastSquares| {
+            let a = fit.params.parameter("a");
+            a.map(|a| (fit.params.len(), a.value(), a.error()))
+        };
+        // Zero tolerance: copies of the values.
+        let expected = Some((1, 1.0, 0.1));
+        assert_eq!(of_a(fit.clone().with_strategy(2)), expected);
         assert_eq!(fit.clone().with_strategy(2).strategy.strategy(), 2);
-        assert_eq!(fit.clone().tolerance(0.5).params.len(), 1);
+        assert_eq!(of_a(fit.clone().tolerance(0.5)), expected);
         assert_eq!(fit.tolerance(0.5).tolerance, 0.5);
     }
 
@@ -1136,6 +1143,7 @@ mod tests {
             scale: DVector::from_row_slice(&[4.0, 0.0, 0.0]),
             change: 1.0,
         };
+        // Zero tolerance: small integers, divided by a power of two.
         assert_eq!(half.scale_with_pairs().as_slice(), [4.0, 9.0, 3.0]);
     }
 
@@ -1148,6 +1156,7 @@ mod tests {
         search.up = 4.0;
         let at = point(&[2.0], &[1e3]);
         let next = |slope: f64| search.lower_nearby(&at, &matrix(1, &[slope])).unwrap();
+        // Zero tolerance: both results are the numbers next to the exact ones.
         assert_eq!(next(8.0).x[0], 2.025);
         assert_eq!(next(1e-3).x[0], 22.0);
     }
@@ -1172,6 +1181,7 @@ mod tests {
         let edm = |jacobian: &[f64], scale: &[f64]| {
             Fit::edm(&at, &matrix(3, jacobian), &DVector::from_row_slice(scale))
         };
+        // A few roundings of 1e-16 in the triangle and in the sum.
         let independent = [2.0, 0.0, 0.0, 1.0, 0.0, 0.0];
         assert_close(&[edm(&independent, &[4.0, 1.0])], &[34.0], 1e-14);
         // Half the curvature of the second parameter does not come from its first derivatives.
@@ -1313,13 +1323,14 @@ mod tests {
         assert_close(&tried, &[0.1, 0.005], 1e-9);
         assert_close(&[shortest], &[5e-4], 1e-9);
 
+        // Rounding of 5 + d is 1e-15, and the shortest step is 5e-3.
         let wall = |d: f64| vec![if d.abs() > 0.3 { 100.0 } else { 1e-3 * d }];
         let (half, tried, _) = curvature(wall, 1e-3, 0.1, 1e-4);
         assert!(half.is_ok());
         let root = 0.1_f64.sqrt();
         assert_close(&tried, &[0.1, 10.0, 1.0, root, (0.1 * root).sqrt()], 1e-9);
 
-        // A jump at the point itself has no curvature.
+        // A jump at the point itself has no curvature. There, `d` is 5 - 5, exactly zero.
         let jump = |d: f64| vec![if d == 0.0 { 0.0 } else { 1.0 }];
         let (half, tried, _) = curvature(jump, 2.0, 0.1, 1e-4);
         assert!(matches!(half, Err(Shape::Unknown)));
@@ -1405,6 +1416,7 @@ mod tests {
     fn the_result_describes_the_sum_as_migrad_does() {
         let at = point(&[0.0, 0.0], &[3.0, 1.0]);
         let state = minimum_state(&at, &matrix(2, &[2.0, 0.0, 0.0, 0.5]), 7).unwrap();
+        // Each value takes a few operations with roundings of 1e-16.
         let close = |found: &[f64], expected: &[f64]| assert_close(found, expected, 1e-14);
         close(state.gradient().grad().as_slice(), &[12.0, 1.0]);
         close(state.gradient().g2().as_slice(), &[8.0, 0.5]);

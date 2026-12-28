@@ -391,7 +391,7 @@ mod tests {
         assert!((state.int2ext(0, 3.0) - 3.0).abs() < 1e-15);
     }
 
-    /// Each setter changes the value that its getter returns.
+    /// Each setter changes the value that its getter returns. Zero tolerance: copies of the values.
     #[test]
     fn values_of_the_state_itself() {
         let mut state = MnUserParameterState::new(MnUserParameters::new());
@@ -415,7 +415,7 @@ mod tests {
         state.add_covariance(0, 1, 0.5);
         state.add_covariance(1, 1, 3.0);
         assert_eq!(state.covariance_status(), 1);
-        // The lower triangle, row by row.
+        // The lower triangle, row by row. Zero tolerance: 0.75 and 0.5 have no rounding errors.
         assert_eq!(state.hessian().unwrap().data(), [0.0, 1.25, 3.0]);
     }
 
@@ -440,6 +440,7 @@ mod tests {
         state.release(1);
         assert_eq!(state.variable_parameters(), 4);
 
+        // Zero tolerance from here on: copies of the values.
         state.set_value(2, 3.0);
         assert_eq!(state.value("z"), Some(3.0));
         state.set_limits(2, 1.0, 5.0);

@@ -639,6 +639,7 @@ mod tests {
             panic!("one step, not {}", states.len());
         };
         assert!(end.edm() > 0.0, "{}", end.edm());
+        assert!(end.error().matrix().clone().cholesky().is_some());
     }
 
     /// A slope that is not a number ends the fit. Hesse must not repair the last point.

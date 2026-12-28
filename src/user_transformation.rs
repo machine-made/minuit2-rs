@@ -774,6 +774,7 @@ mod tests {
             MinuitParameter::constant(1, "c", 3.0),
             MinuitParameter::new(2, "y", 2.0, 0.5),
         ]);
+        // Zero tolerance: copies of the values.
         assert_eq!(t.errors(), [0.25, 0.0, 0.5]);
     }
 
@@ -810,7 +811,7 @@ mod tests {
         )]);
         let u = 3.0_f64.sqrt();
         assert!((t.dext2int(0, u) - 2.0 / u).abs() < 1e-15);
-        // The slope is zero at the limit, and its inverse does not exist.
+        // The slope is zero at the limit, and its inverse does not exist. Zero stands for that.
         assert_eq!(t.dext2int(0, 0.0), 0.0);
     }
 
@@ -820,6 +821,7 @@ mod tests {
         let t = MnUserTransformation::new(vec![MinuitParameter::with_lower_limit(
             0, "low", 2.0, 0.5, 2.0,
         )]);
+        // Zero tolerance: a copy of the value.
         assert_eq!(t.initial_internal_errors(), [0.5]);
     }
 }

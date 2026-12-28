@@ -19,6 +19,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <set>
+#include <string>
 #include <vector>
 
 using namespace ROOT::Minuit2;
@@ -74,7 +76,8 @@ int main()
 {
    std::puts("# start, step, slope, value at the start; values; points; best step and its value");
    Random random{1};
-   for (int i = 0; i < 400; i++) {
+   std::set<std::string> seen;
+   for (int i = 0; i < 400;) {
       // A start of 1e8 or more makes the smallest useful step long.
       const double starts[] = {0, 0, 0, 0, 0, 1, 1e8, 1e9};
       const double steps[] = {1, 1, 1, -1, 2, 0.5};
@@ -89,12 +92,29 @@ int main()
       MnFcn fcn(values);
       const MnParabolaPoint best =
          MnLineSearch()(fcn, MinimumParameters(x, f0), direction, slope, MnMachinePrecision());
-      std::printf("%.17g %.17g %.17g %.17g;", start, step, slope, f0);
+      std::string line;
+      const auto add = [&line](const char *before, double number) {
+         char text[32];
+         std::snprintf(text, sizeof text, "%.17g", number);
+         line += before;
+         line += std::isnan(number) ? "NaN" : text;
+      };
+      add("", start);
+      add(" ", step);
+      add(" ", slope);
+      add(" ", f0);
+      line += ";";
       for (double y : values.fY)
-         std::isnan(y) ? std::printf(" NaN") : std::printf(" %.17g", y);
-      std::printf(";");
+         add(" ", y);
+      line += ";";
       for (double at : values.fX)
-         std::printf(" %.17g", at);
-      std::printf("; %.17g %.17g\n", best.X(), best.Y());
+         add(" ", at);
+      add("; ", best.X());
+      add(" ", best.Y());
+      // Each case is there once.
+      if (!seen.insert(line).second)
+         continue;
+      i++;
+      std::puts(line.c_str());
    }
 }

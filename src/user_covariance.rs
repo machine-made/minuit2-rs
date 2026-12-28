@@ -145,6 +145,7 @@ mod tests {
     fn scale_multiplies_each_entry() {
         let mut cov = MnUserCovariance::from_vec(vec![1.0, -2.0, 8.0], 2);
         cov.scale(0.25);
+        // Zero tolerance: a power of two times a power of two.
         assert_eq!(cov.data(), [0.25, -0.5, 2.0]);
     }
 }

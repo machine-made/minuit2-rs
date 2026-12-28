@@ -265,6 +265,7 @@ mod tests {
             let hesse = MnHesse::new().with_strategy(level);
             (hesse.ncycles(), hesse.tolerstp(), hesse.toler_g2())
         };
+        // Zero tolerance: constants, not results.
         assert_eq!(settings(0), (3, 0.5, 0.1));
         assert_eq!(settings(1), (5, 0.3, 0.05));
         assert_eq!(settings(2), (7, 0.1, 0.02));

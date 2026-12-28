@@ -143,11 +143,13 @@ mod tests {
 
     #[test]
     fn a_scan_moves_only_to_a_lower_point() {
+        // Zero tolerance: the start and the steps of a tenth of the error end on these numbers.
         assert_eq!(end_of_scan(&|_: &[f64]| 7.0, 0.5), 0.5);
         assert_eq!(end_of_scan(&|p: &[f64]| (p[0] - 1.0).powi(2), 0.0), 1.0);
     }
 
-    /// Both ends of the range are lowest. The first one stays, as in ROOT.
+    /// Both ends of the range are lowest. The first one stays, as in ROOT. Zero tolerance: it is the
+    /// start minus twice the error.
     #[test]
     fn the_first_of_two_equal_points_wins() {
         assert_eq!(end_of_scan(&|p: &[f64]| -p[0] * p[0], 0.0), -2.0);

@@ -129,6 +129,7 @@ mod tests {
                 "{distance}: {slope}"
             );
         }
+        // Zero tolerance: a constant that stands for "no value".
         assert_eq!(SqrtUpTransform.dext2int(5.0, 5.0, 5.0, &prec), 0.0);
     }
 
@@ -137,6 +138,7 @@ mod tests {
     fn values_next_to_the_limit_are_below_it() {
         for value in [1e-7_f64, 1e-5] {
             let distance = -SqrtUpTransform.int2ext(value, 0.0, 0.0);
+            // The next term of the series is u^2 / 4 of the first, 2.5e-11 for the larger value.
             assert!((distance / (value * value / 2.0) - 1.0).abs() < 1e-9);
         }
     }

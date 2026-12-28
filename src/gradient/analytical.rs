@@ -417,6 +417,7 @@ mod tests {
         );
         let eps2 = crate::precision::MnMachinePrecision::new().eps2();
         for (i, u) in [3.0, 0.0].into_iter().enumerate() {
+            // Zero tolerance: the same operations as in the calculator.
             let step = 8.0 * eps2 * (u + eps2);
             assert_eq!(grad.gstep()[i], step);
             assert_eq!(grad.g2()[i], 1.0 / (step * step));
@@ -441,6 +442,7 @@ mod tests {
                 &squares(None, None),
                 vec![params, MinuitParameter::new(1, "y", 1.0, 0.1)],
             );
+            // Zero tolerance: 0.5 is the cap itself, and 0.1 times 100 has no rounding error left.
             assert_eq!(grad.gstep()[0], expected);
         }
     }
@@ -456,6 +458,7 @@ mod tests {
         };
         let g2 = || Some(vec![2.0, 2.0]);
         let hessian = || Some(vec![2.0, 0.0, 2.0]);
+        // Zero tolerance: 2 is copied, and 4 comes from powers of two.
         assert_eq!(compute(&squares(g2(), None), params()).g2()[0], 2.0);
         // 2 up / step² with a step of 0.5.
         assert_eq!(compute(&squares(g2(), hessian()), params()).g2()[0], 4.0);
@@ -476,7 +479,7 @@ mod tests {
         ] {
             let grad = compute(&fcn, vec![x, y()]);
             let external = grad.external_gradient();
-            assert_eq!(external.is_some(), expected.is_some());
+            assert_eq!(external.map(<[f64]>::len), expected.map(|e| e.len()));
             // The map from 3 to the internal value and back rounds a few times.
             for (a, b) in external
                 .into_iter()
@@ -491,6 +494,7 @@ mod tests {
     #[test]
     fn a_usable_g2_wins_over_the_hessian() {
         type A = AnalyticalGradientCalculator;
+        // Zero tolerance: copies of the values.
         let hessian = || Some(vec![3.0, 1.0, 5.0]);
         let g2 = |g2, hessian| A::g2(&squares(g2, hessian), &[1.0, 1.0]);
         assert_eq!(g2(Some(vec![2.0, 2.0]), hessian()), Some(vec![2.0, 2.0]));
