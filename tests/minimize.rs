@@ -135,3 +135,29 @@ fn minimize_reports_the_calls_of_every_step() {
     assert_eq!(combined.nfcn(), calls.get());
     assert_eq!(combined.user_state().nfcn(), calls.get());
 }
+
+/// Each kind of parameter keeps its limits. The function falls towards 9 in each of them.
+#[test]
+fn each_kind_of_parameter_is_kept() {
+    let minimum = MnMinimize::new()
+        .add_lower_limited("low", 11.0, 1.0, 10.0)
+        .add_upper_limited("up", 7.0, 1.0, 8.0)
+        .add_const("constant", 5.0)
+        .add("free", 8.0, 1.0)
+        .minimize(&|p: &[f64]| p.iter().map(|x| (x - 9.0).powi(2)).sum::<f64>());
+    let state = minimum.user_state();
+    assert_eq!(state.len(), 4);
+    let [low, up, constant, free] = [0, 1, 2, 3].map(|i| state.parameter(i));
+    assert!(low.has_lower_limit() && !low.has_upper_limit());
+    assert!(up.has_upper_limit() && !up.has_lower_limit());
+    assert!(constant.is_const());
+    assert!(!free.has_lower_limit() && !free.has_upper_limit());
+    let names = [low, up, constant, free].map(|p| (p.name(), p.number()));
+    assert_eq!(names, [("low", 0), ("up", 1), ("constant", 2), ("free", 3)]);
+    assert_eq!(
+        (low.lower_limit(), up.upper_limit(), constant.value()),
+        (10.0, 8.0, 5.0)
+    );
+    // The error at the minimum is 1, so a tenth of a percent of it is well above the tolerance.
+    assert!((free.value() - 9.0).abs() < 1e-3, "{}", free.value());
+}

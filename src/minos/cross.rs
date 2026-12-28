@@ -167,3 +167,21 @@ impl MnCross {
         self.new_minimum
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::user_parameters::MnUserParameters;
+
+    #[test]
+    fn a_call_limit_can_keep_the_state_of_the_last_refit() {
+        let mut parameters = MnUserParameters::new();
+        parameters.add("x", 2.5, 0.1);
+        let state = MnUserParameterState::new(parameters);
+        let cross = MnCross::call_limit_with_state(state.clone(), 9);
+        assert!(cross.at_max_fcn() && !cross.is_valid());
+        assert_eq!(cross.state().parameter(0).value(), 2.5);
+        let new_minimum = MnCross::new_minimum_found(state, 9);
+        assert!(new_minimum.new_minimum() && !new_minimum.at_max_fcn());
+    }
+}

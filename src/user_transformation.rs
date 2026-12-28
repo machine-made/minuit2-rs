@@ -696,4 +696,60 @@ mod tests {
         // Zero tolerance: both errors are powers of two, and so is the slope.
         assert_eq!(t.initial_internal_errors(), vec![0.125, 0.25]);
     }
+
+    #[test]
+    fn errors_in_external_order() {
+        let t = MnUserTransformation::new(vec![
+            MinuitParameter::new(0, "x", 1.0, 0.25),
+            MinuitParameter::constant(1, "c", 3.0),
+            MinuitParameter::new(2, "y", 2.0, 0.5),
+        ]);
+        assert_eq!(t.errors(), [0.25, 0.0, 0.5]);
+    }
+
+    /// The second derivative of F(x(u)) is F'' x'^2 + F' x''. The kinds of limits differ in x''.
+    #[test]
+    fn internal_curvature_of_each_kind_of_limit() {
+        let t = MnUserTransformation::new(vec![
+            MinuitParameter::with_lower_limit(0, "low", 1.0, 0.1, 0.0),
+            MinuitParameter::with_upper_limit(1, "up", 1.0, 0.1, 4.0),
+            MinuitParameter::with_limits(2, "both", 1.0, 0.1, 0.0, 6.0),
+            MinuitParameter::new(3, "free", 1.0, 0.1),
+        ]);
+        // u = sqrt(3) gives 1 + u^2 = 4, so x'' = 4^(-3/2) = 1/8 for a lower limit.
+        let u = 3.0_f64.sqrt();
+        // The sine map has x'' = -(6 - 0) / 2 * sin(u), and sin(pi / 6) = 1/2.
+        let angle = std::f64::consts::FRAC_PI_6;
+        for (ext, internal, second) in
+            [(0, u, 0.125), (1, u, -0.125), (2, angle, -1.5), (3, u, 0.0)]
+        {
+            let curvature = t.internal_curvature(ext, internal, 10.0, 16.0);
+            // The rounding of the square root, the sine and the power is a few 1e-16.
+            assert!(
+                (curvature - (10.0 + 16.0 * second)).abs() < 1e-13,
+                "{ext}: {curvature}"
+            );
+        }
+    }
+
+    /// dx/du = u / sqrt(1 + u^2) for one limit, so its inverse at u = sqrt(3) is 2 / sqrt(3).
+    #[test]
+    fn dext2int_with_one_limit() {
+        let t = MnUserTransformation::new(vec![MinuitParameter::with_lower_limit(
+            0, "low", 1.0, 0.1, 0.0,
+        )]);
+        let u = 3.0_f64.sqrt();
+        assert!((t.dext2int(0, u) - 2.0 / u).abs() < 1e-15);
+        // The slope is zero at the limit, and its inverse does not exist.
+        assert_eq!(t.dext2int(0, 0.0), 0.0);
+    }
+
+    /// The error of a parameter at its limit stays as it is, since dx/du is zero there.
+    #[test]
+    fn initial_internal_error_at_a_limit() {
+        let t = MnUserTransformation::new(vec![MinuitParameter::with_lower_limit(
+            0, "low", 2.0, 0.5, 2.0,
+        )]);
+        assert_eq!(t.initial_internal_errors(), [0.5]);
+    }
 }

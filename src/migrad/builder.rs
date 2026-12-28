@@ -542,3 +542,127 @@ fn sum_abs_upper(m: &DMatrix<f64>) -> f64 {
     }
     sum
 }
+
+#[cfg(test)]
+mod tests {
+    use nalgebra::DVector;
+
+    use super::*;
+    use crate::parameter::MinuitParameter;
+    use crate::user_transformation::MnUserTransformation;
+
+    fn vector(values: [f64; 2]) -> DVector<f64> {
+        DVector::from_row_slice(&values)
+    }
+
+    fn gradient(grad: [f64; 2], g2: [f64; 2]) -> FunctionGradient {
+        FunctionGradient::new(vector(grad), vector(g2), vector([1e-3; 2]))
+    }
+
+    fn free() -> MnUserTransformation {
+        MnUserTransformation::new(vec![
+            MinuitParameter::new(0, "x", 0.0, 0.1),
+            MinuitParameter::new(1, "y", 0.0, 0.1),
+        ])
+    }
+
+    /// A start at the origin, where the function is 1.
+    fn state(
+        grad: [f64; 2],
+        variances: [f64; 2],
+        dcovar: f64,
+        edm: f64,
+        nfcn: usize,
+    ) -> MinimumState {
+        MinimumState::new(
+            MinimumParameters::new(vector([0.0; 2]), 1.0),
+            MinimumError::new(DMatrix::from_diagonal(&vector(variances)), dcovar),
+            gradient(grad, [2.0; 2]),
+            edm,
+            nfcn,
+        )
+    }
+
+    /// A start without a slope ends the search. Its EDM then counts with the uncertainty of
+    /// the covariance: `edm * (1 + 3 * dcovar)`, against 10 times the goal.
+    #[test]
+    fn an_uncertain_covariance_enlarges_the_distance_of_the_start() {
+        let trafo = free();
+        let flat = |_: &[f64]| 1.0;
+        let fcn = MnFcn::new(&flat, &trafo);
+        let end = |edm| {
+            let start = state([0.0; 2], [1.0; 2], 0.5, edm, 1);
+            let (states, stop) = VariableMetricBuilder::iterate(
+                &fcn,
+                &start,
+                trafo.precision(),
+                100,
+                1.0,
+                &mut |_, _| gradient([0.0; 2], [2.0; 2]),
+                &mut 1,
+            );
+            assert!(states.is_empty());
+            stop
+        };
+        // 4 * 2.5 is just large enough. 3.5 * 2.5 is above the goal, but by less than 10 times.
+        assert_eq!(end(4.0), BuilderStatus::AboveMaxEdm);
+        assert_eq!(end(3.5), BuilderStatus::Finished);
+    }
+
+    /// The new slope can point where the matrix has a negative variance. The matrix is then made
+    /// positive definite, and the distance to the minimum is estimated again.
+    #[test]
+    fn a_negative_distance_makes_the_matrix_positive_definite() {
+        let trafo = free();
+        let falls = |p: &[f64]| (p[0] + 1.0).powi(2) + p[1];
+        let fcn = MnFcn::new(&falls, &trafo);
+        let start = state([2.0, 0.0], [0.5, -1.0], 0.0, 1.0, 1);
+        let (states, _) = VariableMetricBuilder::iterate(
+            &fcn,
+            &start,
+            trafo.precision(),
+            // The first step uses all calls.
+            1,
+            1e-4,
+            &mut |_, _| gradient([0.0, 1.0], [2.0; 2]),
+            &mut 1,
+        );
+        let [end] = &states[..] else {
+            panic!("one step, not {}", states.len());
+        };
+        assert!(end.edm() > 0.0, "{}", end.edm());
+    }
+
+    /// A slope that is not a number ends the fit. Hesse must not repair the last point.
+    #[test]
+    fn a_distance_that_is_not_a_number_ends_the_search_without_hesse() {
+        let trafo = free();
+        let bowl = |p: &[f64]| (p[0] + 1.0).powi(2) + p[1] * p[1];
+        let fcn = MnFcn::new(&bowl, &trafo);
+        let start = state([2.0, 0.0], [0.5; 2], 0.0, 1.0, 1);
+        let seed = MinimumSeed::new(start, trafo.clone());
+        let (states, stop) = VariableMetricBuilder::run_passes(
+            &fcn,
+            &seed,
+            &MnStrategy::new(2),
+            1000,
+            1e-4,
+            |_, _| gradient([f64::NAN; 2], [2.0; 2]),
+        );
+        assert_eq!(stop, BuilderStatus::AboveMaxEdm);
+        assert_eq!(states.len(), 1);
+    }
+
+    #[test]
+    fn small_helpers_tell_what_they_name() {
+        let error = MinimumError::new(DMatrix::identity(3, 3), 0.0);
+        assert_eq!(VariableMetricBuilder::nrow(&error), 3);
+        let is_negative = |g2| VariableMetricBuilder::has_negative_g2(&gradient([0.0; 2], g2));
+        assert!(!is_negative([1.0, 2.0]));
+        assert!(is_negative([1.0, 0.0]));
+        assert!(is_negative([-1.0, 2.0]));
+        let mut states = Vec::new();
+        VariableMetricBuilder::add_result(&mut states, state([0.0; 2], [1.0; 2], 0.0, 0.0, 7));
+        assert_eq!(states.last().map(MinimumState::nfcn), Some(7));
+    }
+}

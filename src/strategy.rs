@@ -412,4 +412,25 @@ mod tests {
         assert!(s.is_very_high());
         assert!(s.is_high());
     }
+
+    #[test]
+    fn each_level_has_its_own_name() {
+        let names = |level| {
+            let s = MnStrategy::new(level);
+            [s.is_low(), s.is_medium(), s.is_high(), s.is_very_high()]
+        };
+        assert_eq!(names(0), [true, false, false, false]);
+        assert_eq!(names(1), [false, true, false, false]);
+        assert_eq!(names(2), [false, false, true, false]);
+        let mut very_high = MnStrategy::new(2);
+        very_high.set_very_high_strategy();
+        assert!(very_high.is_high() && very_high.is_very_high());
+    }
+
+    #[test]
+    fn hessian_flags_of_a_new_strategy() {
+        let s = MnStrategy::new(1);
+        assert_eq!(s.hessian_central_fd_mixed_derivatives(), 0);
+        assert_eq!(s.hessian_force_pos_def(), 1);
+    }
 }

@@ -114,4 +114,30 @@ mod tests {
         // int=0: hi + 1 - sqrt(0+1) = hi + 1 - 1 = hi
         assert!((ext - 5.0).abs() < 1e-15);
     }
+
+    /// At a distance d from the limit, the slope is (1 + d) / sqrt(d (2 + d)). It has no value at
+    /// the limit itself, and zero stands for that.
+    #[test]
+    fn dext2int_is_the_slope_of_ext2int() {
+        let prec = MnMachinePrecision::new();
+        for distance in [0.25_f64, 1.5, 40.0] {
+            let expected = -(1.0 + distance) / (distance * (2.0 + distance)).sqrt();
+            let slope = SqrtUpTransform.dext2int(5.0 - distance, 5.0, 5.0, &prec);
+            // A few roundings, each at most half of the last digit.
+            assert!(
+                (slope / expected - 1.0).abs() < 1e-15,
+                "{distance}: {slope}"
+            );
+        }
+        assert_eq!(SqrtUpTransform.dext2int(5.0, 5.0, 5.0, &prec), 0.0);
+    }
+
+    /// The distance from the limit is `sqrt(1 + u^2) - 1`, or `u^2 / 2` for a small `u`.
+    #[test]
+    fn values_next_to_the_limit_are_below_it() {
+        for value in [1e-7_f64, 1e-5] {
+            let distance = -SqrtUpTransform.int2ext(value, 0.0, 0.0);
+            assert!((distance / (value * value / 2.0) - 1.0).abs() < 1e-9);
+        }
+    }
 }

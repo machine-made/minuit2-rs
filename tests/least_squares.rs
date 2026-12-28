@@ -686,5 +686,6 @@ fn eigenvectors_are_right_for_strongly_correlated_parameters() {
         1.0,    0.9999, 0.9997, 1.0,
     ]);
     let error = matrix.clone().symmetric_eigen().recompose() - matrix;
+    // Each of the few dozen operations rounds by at most 1.1e-16 of a number up to 4.
     assert!(error.amax() < 1e-14, "{error}");
 }

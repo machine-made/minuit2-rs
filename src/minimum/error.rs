@@ -291,4 +291,41 @@ mod tests {
         error.set_invert_failed(true);
         assert!(!error.is_accurate());
     }
+
+    #[test]
+    fn a_corrected_matrix_is_not_reported_as_positive_definite() {
+        let mut error = MinimumError::new(DMatrix::identity(2, 2), 0.0);
+        assert!(error.is_pos_def() && error.is_available());
+        error.set_made_pos_def(true);
+        assert!(!error.is_pos_def());
+        assert_eq!(error.status(), ErrorMatrixStatus::MadePositiveDefinite);
+        error.set_status(ErrorMatrixStatus::ApproximateFromSteps);
+        assert_eq!(error.status(), ErrorMatrixStatus::ApproximateFromSteps);
+        assert!(!error.is_not_pos_def());
+        error.set_invert_failed(true);
+        assert!(error.is_not_pos_def() && !error.is_available());
+    }
+
+    /// The matrix [[2, 1], [1, 1]] has the inverse [[1, -1], [-1, 2]].
+    #[test]
+    fn the_hessian_is_the_inverse_of_the_matrix() {
+        let matrix = DMatrix::from_row_slice(2, 2, &[2.0, 1.0, 1.0, 1.0]);
+        let inverse = DMatrix::from_row_slice(2, 2, &[1.0, -1.0, -1.0, 2.0]);
+        let error = MinimumError::new(matrix.clone(), 0.0);
+        assert_eq!(MinimumError::invert_matrix(&matrix), Some(inverse.clone()));
+        assert_eq!(error.hessian(), Some(inverse.clone()));
+        assert_eq!(error.tmp(), Some(inverse));
+        assert_eq!(MinimumError::invert_matrix(&DMatrix::zeros(2, 2)), None);
+    }
+
+    #[test]
+    fn print_names_each_flag() {
+        let mut error = MinimumError::new(DMatrix::identity(1, 1), 0.25);
+        error.set_invert_failed(true);
+        assert_eq!(
+            error.print(),
+            "MinimumError(valid=false, accurate=false, made_pos_def=false, invert_failed=true, \
+             dcovar=2.500000e-1)"
+        );
+    }
 }

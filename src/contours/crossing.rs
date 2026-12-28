@@ -530,4 +530,82 @@ mod tests {
         assert_eq!(line.first_step, f64::NEG_INFINITY);
         assert_eq!(line.last_step, MAX_STEP);
     }
+
+    /// A bowl with a width of 2 million. Its height above the level is 0 at (1e6, 0).
+    fn wide_bowl(p: &[f64]) -> f64 {
+        1e-12 * (p[0] * p[0] + 4.0 * p[1] * p[1])
+    }
+
+    /// The gradient of the bowl in error definitions, for a unit of one width of the contour.
+    #[test]
+    fn slope_of_a_wide_contour() {
+        let minimum = MnMigrad::new()
+            .add_upper_limited("x", 0.0, 1e5, 1e6)
+            .add("y", 0.0, 1e5)
+            .minimize(&wide_bowl);
+        let mut finder =
+            CrossingFinder::new(&wide_bowl, &minimum, (0, 1), &MnStrategy::new(1), 1000);
+        let (scale, from) = ((0.5e-6, 1e-6), finder.fitted());
+        // The first point is at the limit of `x`, so the step goes back there.
+        for point in [(1e6, 0.0), (6e5, 4e5), (0.0, -5e5)] {
+            let calls = finder.calls();
+            let (x, y) = finder
+                .slope(point, wide_bowl(&[point.0, point.1]), &from, scale)
+                .unwrap();
+            assert_eq!(finder.calls(), calls + 2);
+            let expected = (2e-12 * point.0 / scale.0, 8e-12 * point.1 / scale.1);
+            // The step is 1e-7 of a width, so the error is 1e-7 times the curvature of 8. The
+            // rounding of the function adds 1e-16 / 1e-7.
+            assert!(
+                (x - expected.0).abs() < 1e-6,
+                "{point:?}: {x}, {expected:?}"
+            );
+            assert!(
+                (y - expected.1).abs() < 1e-6,
+                "{point:?}: {y}, {expected:?}"
+            );
+        }
+        // No calls are left for the last value.
+        let calls = finder.calls();
+        let mut finder = CrossingFinder::new(&wide_bowl, &minimum, (0, 1), &MnStrategy::new(1), 1);
+        assert!(calls > 1);
+        assert_eq!(
+            finder.slope((0.0, 0.0), 0.0, &from, scale),
+            Err(CrossingError::CallLimit)
+        );
+        assert_eq!(finder.calls(), 1);
+        finder.allow_more(2);
+        assert!(finder.slope((0.0, 0.0), 0.0, &from, scale).is_ok());
+        assert_eq!(finder.calls(), 3);
+        assert_eq!(
+            finder.slope((0.0, 0.0), 0.0, &from, scale),
+            Err(CrossingError::CallLimit)
+        );
+    }
+
+    /// With the profile over `z`, the level is at x² + y² = 1, and the height is in error definitions.
+    #[test]
+    fn height_of_the_profile() {
+        let fcn = |p: &[f64]| p[0].powi(2) + p[1].powi(2) + 3.0 * (p[2] - p[0]).powi(2) + 5.0;
+        let start = || {
+            MnMigrad::new()
+                .add("x", 0.0, 0.1)
+                .add_limited("y", 0.0, 0.1, -3.0, 3.0)
+        };
+        let minimum = start().add("z", 0.0, 0.1).minimize(&fcn);
+        let mut finder = CrossingFinder::new(&fcn, &minimum, (0, 1), &MnStrategy::new(1), 1000);
+        assert!(finder.has_others());
+        let from = finder.fitted();
+        let (excess, value, fit) = finder.height((1.0, 2.0), &from, 1e-6).unwrap();
+        assert!((excess - 4.0).abs() <= 1e-6, "{excess}");
+        assert!((value - 10.0).abs() <= 1e-6, "{value}");
+        assert!((fit.values()[2] - 1.0).abs() < 1e-3, "{:?}", fit.values());
+        // A point beyond a limit has no height.
+        assert!(finder.height((0.0, 3.5), &from, 1e-6).is_err());
+
+        let circle = |p: &[f64]| p[0].powi(2) + p[1].powi(2);
+        let minimum = start().minimize(&circle);
+        let finder = CrossingFinder::new(&circle, &minimum, (0, 1), &MnStrategy::new(1), 1000);
+        assert!(!finder.has_others());
+    }
 }
