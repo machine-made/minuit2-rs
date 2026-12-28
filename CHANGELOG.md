@@ -13,7 +13,7 @@
 - Fixed `MnLeastSquares` accepts a parameter that moves far from its start but stays within its own error. The result was right, but `FunctionMinimum::is_unproven` was set. You notice this if a parameter has a weak effect or a very small unit
 - Fixed `MnLeastSquares` no longer tries a very distant value for a parameter with almost no effect and no limits
 - Fixed the calls that `MnLeastSquares` takes to test a result of Migrad no longer reduce the calls of the next Migrad
-- Changed the documentation of `MnLeastSquares::max_fcn` says that each stage has this limit, so the whole fit can take several times as many calls
+- Changed `MnLeastSquares::max_fcn` is the limit of the whole fit. Before, each of its up to five stages had this limit. The default is now 5 times that of Migrad, so a fit without your own limit gives the same result with the same calls. If you set a limit and the fit now ends at it, raise it, up to 5 times
 - Fixed the example `cern_dimuon` finds the J/psi peak at 3.097 GeV. Its background was measured from 91 GeV, so the fit left the peak for a broad bump. The stored results and figures of the four data examples are new. The parameter errors for the NIST data set Hahn1 were too small there, by up to 3.8 times, #67
 - Changed `mise run check` also runs the checks of the web page. A new test there makes sure that the best fit lies inside each of its contours, in all five examples
 - Fixed `MnLeastSquares` finds the directions for its test of a minimum more exactly if parameters are strongly correlated. nalgebra 0.33 lost digits in the eigenvectors, and 0.34.2 fixes it. The other results do not change. The crate now needs nalgebra 0.34.2

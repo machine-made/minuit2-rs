@@ -63,6 +63,10 @@ const STEP_PER_ERROR: f64 = 0.001;
 /// Size of the steps that measure second derivatives, as a change of the sum relative to the sum.
 /// Migrad's stopping value is added to it. Rounding of the sum is 10 digits smaller.
 const CURVATURE_CHANGE: f64 = 1e-6;
+/// The stages of the longest fit: the residual search, and two times Migrad with its test. A Migrad
+/// that goes on after a test keeps its limit.
+const STAGES: usize = 5;
+
 /// Most tries to find that step for one parameter, as in Hesse.
 const CURVATURE_TRIES: usize = 5;
 /// Largest growth of that step from one try to the next.
@@ -263,14 +267,16 @@ impl MnLeastSquares {
         self
     }
 
-    /// Set the call limit of each stage: the residual search, up to two runs of Migrad, and the
+    /// Set the call limit of the whole fit: the residual search, up to two runs of Migrad, and the
     /// test of each result of Migrad.
     ///
-    /// The default is that of Migrad. Each stage tests the limit between its steps, so it can take
-    /// a few calls more, as Migrad does.
+    /// The default is 5 times that of Migrad, which is `200 + 100 n + 5 n²` for `n` free parameters.
+    /// Most fits take far fewer. No stage takes more than a fifth of the limit, or Migrad's default
+    /// if that is more, so a stage that does not converge leaves calls for the next one.
     ///
-    /// So the whole fit can take several times this limit. `FunctionMinimum::nfcn` reports all
-    /// calls. A fit without free parameters has one possible result, so the limit does not apply.
+    /// The fit tests the limit between its steps, so it can take some calls more, as Migrad does.
+    /// `FunctionMinimum::nfcn` reports all calls. A fit without free parameters has one possible
+    /// result, so the limit does not apply.
     #[must_use]
     pub fn max_fcn(mut self, max: usize) -> Self {
         self.max_fcn = Some(max);
@@ -325,13 +331,7 @@ impl MnLeastSquares {
         residuals: &R,
     ) -> Result<FunctionMinimum, LeastSquaresError> {
         let mut params = self.params.clone();
-        let mut max_fcn = self
-            .max_fcn
-            .unwrap_or_else(|| default_max_fcn(params.variable_parameters()));
-        if params.variable_parameters() == 0 {
-            // One point is possible, and Migrad ends there. No limit can make it a better result.
-            max_fcn = max_fcn.max(default_max_fcn(0));
-        }
+        let limits = CallLimits::new(self.max_fcn, params.variable_parameters());
         let up = residuals.error_def();
         let goal = edm_goal(self.tolerance, up, params.trafo().precision());
         let search = Search {
@@ -343,7 +343,7 @@ impl MnLeastSquares {
             steps: params.trafo().initial_internal_errors(),
             shortest: RefCell::new(vec![0.0; params.variable_parameters()]),
             calls: Cell::new(0),
-            max_calls: Cell::new(max_fcn),
+            max_calls: Cell::new(limits.of_stage_from(0)),
         };
         let (best, jacobian) = search.run()?;
         let is_far = match &jacobian {
@@ -373,18 +373,19 @@ impl MnLeastSquares {
         };
         // Migrad can stop at a saddle too. It goes on from a lower point next to it.
         let migrad = |params: &mut MnUserParameters| {
-            let mut limit = search.calls.get().saturating_add(max_fcn);
+            let mut limit = limits.of_stage_from(search.calls.get());
             search.max_calls.set(limit);
             let mut minimum = migrad(params, search.calls.get(), limit);
             for repeat in 0..=REPEATS {
                 // The test is a stage of its own.
                 let calls = minimum.nfcn();
-                search.max_calls.set(calls.saturating_add(max_fcn));
+                search.max_calls.set(limits.of_stage_from(calls));
                 match search.test(&minimum) {
                     Shape::Lower(lower) if repeat < REPEATS => {
                         set_values(params, &search.trafo, &lower);
                         // The calls of the test do not count for Migrad.
-                        limit = limit.saturating_add(search.calls.get().saturating_sub(calls));
+                        let of_the_test = search.calls.get().saturating_sub(calls);
+                        limit = limit.saturating_add(of_the_test).min(limits.whole);
                     }
                     Shape::Lower(_) => {
                         minimum = minimum.with_failed_test();
@@ -401,6 +402,10 @@ impl MnLeastSquares {
                     }
                     _ => break,
                 }
+                if search.calls.get() >= limits.whole {
+                    minimum = minimum.with_failed_test().at_call_limit();
+                    break;
+                }
                 minimum = migrad(params, search.calls.get(), limit);
             }
             search.calls.set(search.calls.get().max(minimum.nfcn()));
@@ -409,6 +414,10 @@ impl MnLeastSquares {
         let minimum = found.unwrap_or_else(|| migrad(&mut params));
         if minimum.is_valid() && !search.is_far(minimum.state().parameters().vec()) {
             return Ok(minimum.with_nfcn(search.calls.get()));
+        }
+        if search.calls.get() >= limits.whole {
+            let minimum = minimum.with_nfcn(search.calls.get());
+            return Ok(minimum.with_failed_test().at_call_limit());
         }
         // Far outside the scale of the start, a result counts only if this run is valid too.
         let plain = migrad(&mut self.params.clone());
@@ -428,6 +437,32 @@ impl MnLeastSquares {
 impl Default for MnLeastSquares {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Call limits of the whole fit and of one stage.
+struct CallLimits {
+    whole: usize,
+    stage: usize,
+}
+
+impl CallLimits {
+    fn new(max_fcn: Option<usize>, free_parameters: usize) -> Self {
+        let of_migrad = default_max_fcn(free_parameters);
+        let mut whole = max_fcn.unwrap_or(of_migrad.saturating_mul(STAGES));
+        if free_parameters == 0 {
+            // One point is possible, and Migrad ends there. No limit can make it a better result.
+            whole = whole.max(of_migrad);
+        }
+        Self {
+            whole,
+            stage: of_migrad.max(whole / STAGES),
+        }
+    }
+
+    /// Limit of a stage that begins after `calls`.
+    fn of_stage_from(&self, calls: usize) -> usize {
+        calls.saturating_add(self.stage).min(self.whole)
     }
 }
 

@@ -52,8 +52,8 @@ fn every_call_is_counted() {
     assert_eq!(fit.minimize(&counted).unwrap().nfcn(), calls.get());
 }
 
-/// With a low call limit, the search stops early and Migrad goes on from its end point. If that
-/// fails too, Migrad starts again from the starting values.
+/// If the search does not end at a minimum, Migrad goes on from its end point. If that fails too,
+/// Migrad starts again from the starting values. One call limit holds for all of them.
 #[test]
 fn migrad_takes_over_and_the_calls_of_all_stages_count() {
     let valley = |p: &[f64]| vec![10.0 * (p[1] - p[0] * p[0]), 1.0 - p[0]];
@@ -90,12 +90,21 @@ fn migrad_takes_over_and_the_calls_of_all_stages_count() {
         let (_, valid, _) = run(&valley, [-1.2, 1.0], limit);
         assert!(!valid, "limit {limit}");
     }
-    // The limit is too low for Migrad alone, so the end point of the search helped.
-    let (calls, valid, alone) = run(&valley, [-1.2, 1.0], 20);
-    assert!(valid && !alone && calls > 20, "{calls} calls");
-    // Only the run from the starting values ends in time. The calls show three stages.
-    let (calls, valid, alone) = run(&decay, [5.0, -1.0], 55);
-    assert!(valid && alone && calls > 2 * 55, "{calls} calls");
+    // The limit is too low for Migrad alone, so the search helped.
+    let (calls, valid, alone) = run(&valley, [-1.2, 1.0], 70);
+    assert!(valid && !alone && calls <= 70, "{calls} calls");
+    // Only the run from the starting values ends at the minimum. The calls show three stages.
+    let (calls, valid, alone) = run(&decay, [5.0, -1.0], 150);
+    assert!(
+        valid && alone && calls > 2 * 55 && calls <= 150,
+        "{calls} calls"
+    );
+    // Without calls for the last stage, the fit is not valid. A stage that has begun takes a few
+    // calls more, but no stage gets the whole limit again.
+    for limit in 50..=110 {
+        let (calls, valid, _) = run(&decay, [5.0, -1.0], limit);
+        assert!(!valid && calls < 2 * limit, "limit {limit}: {calls} calls");
+    }
 }
 
 #[test]
