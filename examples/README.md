@@ -18,6 +18,9 @@ Each demo writes curve/residual CSV output into its own folder:
 - `examples/nist_strd/output/`
 - `examples/usgs_earthquakes/output/`
 - `examples/cern_dimuon/output/`
+
+The stored files are from Linux on x86-64. On another platform the last digits can differ.
+
 Each `run.sh` prints total execution time and generates at least one figure.
 
 Per-example documentation:

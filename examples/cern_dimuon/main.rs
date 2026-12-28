@@ -94,25 +94,30 @@ fn parse_cli() -> Result<Cli, String> {
     })
 }
 
+/// Lower limit of the peak width in `GeV`. The width of the J/psi peak is about 0.04.
+const SIGMA_MIN: f64 = 0.02;
+
+/// A Gaussian peak on a straight line. `center` is the mass at which the line has the value `c0`.
 struct HistChi2 {
+    center: f64,
     x: Vec<f64>,
     y: Vec<f64>,
     sigma: Vec<f64>,
 }
 
 impl HistChi2 {
-    fn model(p: &[f64], x: f64) -> f64 {
+    fn model(&self, p: &[f64], x: f64) -> f64 {
         let amp = p[0];
         let mu = p[1];
         let sig = p[2];
         let c0 = p[3];
         let c1 = p[4];
-        if sig <= 0.05 {
+        if sig < SIGMA_MIN {
             return f64::NAN;
         }
         let z = (x - mu) / sig;
         let peak = amp * (-0.5 * z * z).exp();
-        let bg = c0 + c1 * (x - 91.0);
+        let bg = c0 + c1 * (x - self.center);
         (peak + bg).max(1e-9)
     }
 }
@@ -121,7 +126,7 @@ impl FCN for HistChi2 {
     fn value(&self, p: &[f64]) -> f64 {
         let mut chi2 = 0.0;
         for i in 0..self.x.len() {
-            let pred = Self::model(p, self.x[i]);
+            let pred = self.model(p, self.x[i]);
             if !pred.is_finite() {
                 return 1e30;
             }
@@ -316,6 +321,7 @@ fn fit_histogram(
     let mean_bg = y.iter().sum::<f64>() / y.len().max(1) as f64;
 
     let fcn = HistChi2 {
+        center: mu_start,
         x: x.to_vec(),
         y: y.to_vec(),
         sigma: sigma.clone(),
@@ -324,7 +330,12 @@ fn fit_histogram(
     let min = MnMigrad::new()
         .add_lower_limited("amp", max_count, (max_count * 0.1).max(1.0), 0.0)
         .add("mu", mu_start, (sigma_start * 0.2).max(0.01))
-        .add_lower_limited("sigma", sigma_start, (sigma_start * 0.1).max(0.01), 0.05)
+        .add_lower_limited(
+            "sigma",
+            sigma_start,
+            (sigma_start * 0.1).max(0.01),
+            SIGMA_MIN,
+        )
         .add_lower_limited("c0", mean_bg.max(1.0), 0.5, 0.0)
         .add("c1", 0.0, 0.05)
         .with_strategy(2)
@@ -369,7 +380,7 @@ fn fit_histogram(
         writeln!(out, "bin_center,count,sigma,model,residual")
             .map_err(|e| format!("failed to write {output_path}: {e}"))?;
         for i in 0..x.len() {
-            let m = HistChi2::model(&p, x[i]);
+            let m = fcn.model(&p, x[i]);
             let r = y[i] - m;
             writeln!(
                 out,

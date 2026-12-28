@@ -79,7 +79,9 @@ which you run the command. Without `wasm-opt` the wasm is bundled unoptimized
 `bun run check` takes a few minutes. Most of it is `scripts/curves.test.ts`,
 which compares every drawn line with a much finer sampling of the same function
 in all five cases. The largest gap allowed is one unit of the chart, about one
-pixel. No profile may have a missing point.
+pixel. No profile may have a missing point. The best fit must lie inside each
+of its contours. `mise run check` in the repository root installs the tools and
+runs the same check.
 
 ## Budgets (measured by `bun run check`, gzip)
 

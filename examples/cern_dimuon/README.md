@@ -25,9 +25,12 @@ examples/cern_dimuon/run.sh
 - Dataset 1 (`MuRun2010B_0.csv`):
   - uses direct invariant mass column `M`
   - fits the J/psi region (2-5 GeV) with Gaussian + linear background
+  - result: 3.0970 +/- 0.0018 GeV; the Particle Data Group gives 3.0969 GeV
 - Dataset 2 (`Zmumu.csv`):
   - reconstructs mass from `(pt, eta, phi)` pairs with the massless approximation
   - fits the Z region (60-120 GeV) with Gaussian + linear background
+- The background is measured from the starting mass of the peak. Measured from a mass far away, its
+  two parameters depend on each other, and the J/psi fit leaves the peak.
 
 ## Output
 - `examples/cern_dimuon/output/cern_murun2010b0_jpsi_curve.csv`

@@ -4,9 +4,13 @@
 [tools]
 cargo-deny = "0.22.3"
 cargo-nextest = "0.9.154"
+# For the web page: Bun, and the versions of the WebAssembly tools that minuit2-wasm/README.md names.
+bun = "1.4.5"
+"cargo:wasm-bindgen-cli" = "0.2.108"
+"npm:binaryen" = "132.0.0"
 
 [tasks.check]
-description = "Run the gate: source rules, formatting, clippy, tests, docs, dependency policy, WebAssembly builds, comparison with ROOT, traceability"
+description = "Run the gate: source rules, formatting, clippy, tests, docs, dependency policy, WebAssembly builds, comparison with ROOT, traceability, web page"
 env = { PYO3_USE_ABI3_FORWARD_COMPATIBILITY = "1", RUSTDOCFLAGS = "-D warnings" }
 run = [
   "python3 scripts/check_rules.py .",
@@ -17,7 +21,7 @@ run = [
   "cargo clippy --locked --workspace --all-targets -- -D warnings",
   "cargo nextest run --locked --all-features",
   "cargo nextest run --locked --no-default-features",
-  # The engine of the web page. Its own checks need Bun: see web/README.md.
+  # The engine of the web page. The checks of the page itself come last.
   "cargo nextest run --locked --package minuit2-astro-engine",
   # nextest does not run the examples in the documentation.
   "cargo test --locked --doc --all-features",
@@ -30,4 +34,7 @@ run = [
   "python3 -I scripts/check_root_parity.py",
   "python3 scripts/generate_traceability_matrix.py",
   "python3 scripts/check_traceability_gate.py --mode non-regression",
+  # The web page: formatting, types, sizes, and its tests against the built engine. See web/README.md.
+  "bun install --cwd web --frozen-lockfile",
+  "bun run --cwd web check",
 ]

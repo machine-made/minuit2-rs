@@ -270,7 +270,7 @@ impl MnLeastSquares {
     /// a few calls more, as Migrad does.
     ///
     /// So the whole fit can take several times this limit. `FunctionMinimum::nfcn` reports all
-    /// calls.
+    /// calls. A fit without free parameters has one possible result, so the limit does not apply.
     #[must_use]
     pub fn max_fcn(mut self, max: usize) -> Self {
         self.max_fcn = Some(max);
@@ -299,9 +299,10 @@ impl MnLeastSquares {
     ///
     /// A result without a complete test is not valid. If a parameter ends more than 10,000 times
     /// its start or starting error away from the start, the result is valid only if the plain
-    /// Migrad is valid too. The exception is a parameter so weak that this move changes the
-    /// residuals by less than the error definition: it is within its own error. A result that is not
-    /// valid stays so after `MnHesse`, see [`FunctionMinimum::is_unproven`].
+    /// Migrad is valid too. The exception is a parameter so weak that it is still within its own
+    /// error: by the slope at the result, this move changes the residuals by no more than the error
+    /// definition. A result that is not valid stays so after `MnHesse`, see
+    /// [`FunctionMinimum::is_unproven`].
     ///
     /// # Errors
     /// Returns an error if the fit cannot start. A fit that starts but does not converge
@@ -324,9 +325,13 @@ impl MnLeastSquares {
         residuals: &R,
     ) -> Result<FunctionMinimum, LeastSquaresError> {
         let mut params = self.params.clone();
-        let max_fcn = self
+        let mut max_fcn = self
             .max_fcn
             .unwrap_or_else(|| default_max_fcn(params.variable_parameters()));
+        if params.variable_parameters() == 0 {
+            // One point is possible, and Migrad ends there. No limit can make it a better result.
+            max_fcn = max_fcn.max(default_max_fcn(0));
+        }
         let up = residuals.error_def();
         let goal = edm_goal(self.tolerance, up, params.trafo().precision());
         let search = Search {
@@ -599,9 +604,11 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
             .any(|(x, (start, step))| (x - start).abs() > FAR * start.abs().max(step.abs()))
     }
 
-    /// Whether a parameter is far outside the scale of its start, and this changes the residuals. A
-    /// weak parameter can move far within its own error. A fit that runs away does not look like
-    /// this: its parameters change the residuals a lot, and two of them compensate each other.
+    /// Whether a parameter is far outside the scale of its start, and this changes the residuals. The
+    /// slope at `x` gives the size of the change, so a function that flattens out has changed more
+    /// than this. A weak parameter can move far within its own error. A fit that runs away does not
+    /// look like this: its parameters change the residuals a lot, and two of them compensate each
+    /// other.
     fn is_far_with_effect(&self, x: &DVector<f64>, jacobian: &DMatrix<f64>) -> bool {
         let mut near = x.clone();
         let columns = near.iter_mut().zip(&self.start).zip(jacobian.column_iter());
@@ -757,9 +764,12 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
                     step *= 0.1;
                     continue;
                 };
-                if let Some(lower) = [&up, &down].into_iter().find(|side| side.sum < highest) {
-                    // The first derivatives were too small to measure.
-                    return Err(Shape::Lower(lower.clone()));
+                // At a lower point, the first derivatives were too small to measure.
+                if up.sum < highest {
+                    return Err(Shape::Lower(up));
+                }
+                if down.sum < highest {
+                    return Err(Shape::Lower(down));
                 }
                 // A sum that changes far more than planned is that of another place, and its
                 // residuals no longer show the curvature here.
