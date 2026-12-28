@@ -15,6 +15,7 @@ fn lower_limited_started_at_lower_bound_escapes() {
     let r = MnMigrad::new()
         .add_lower_limited("a", 0.0, 0.1, 0.0) // start == lower bound
         .minimize(&quad);
+    // 1e-2 separates an interior fit from a fit stuck on the bound.
     assert!(
         (r.params()[0] - 1.0).abs() < 1e-2,
         "started at lower bound, should reach 1.0, got {}",
@@ -27,6 +28,7 @@ fn upper_limited_started_at_upper_bound_escapes() {
     let r = MnMigrad::new()
         .add_upper_limited("a", 5.0, 0.1, 5.0) // start == upper bound
         .minimize(&quad);
+    // 1e-2 separates an interior fit from a fit stuck on the bound.
     assert!(
         (r.params()[0] - 1.0).abs() < 1e-2,
         "started at upper bound, should reach 1.0, got {}",
@@ -39,6 +41,7 @@ fn doubly_limited_started_at_lower_bound_escapes() {
     let r = MnMigrad::new()
         .add_limited("a", 0.0, 0.1, 0.0, 5.0) // start == lower bound of [0,5]
         .minimize(&quad);
+    // 1e-2 separates an interior fit from a fit stuck on the bound.
     assert!(
         (r.params()[0] - 1.0).abs() < 1e-2,
         "started at lower bound of [0,5], should reach 1.0, got {}",
@@ -51,8 +54,7 @@ fn doubly_limited_started_at_upper_bound_escapes() {
     let r = MnMigrad::new()
         .add_limited("a", 5.0, 0.1, -5.0, 5.0) // start == upper bound of [-5,5]
         .minimize(&quad);
-    // 1e-2: the bound of the three tests above. The measured deviation is
-    // 1.1e-5. A search that stays on the bound ends at a = 5.0, 4 away.
+    // 1e-2 separates the measured 1.1e-5 deviation from a fit stuck at 5.0.
     assert!(
         (r.params()[0] - 1.0).abs() < 1e-2,
         "started at upper bound of [-5,5], should reach 1.0, got {}",
@@ -76,6 +78,7 @@ fn doubly_limited_near_bound_samples_the_user_start() {
             .add_limited("x", start, 0.015, 0.0, 1000.0)
             .minimize(&objective);
         let sample = first.get().expect("Migrad evaluates the objective");
+        // 1e-10 allows roundoff in the bound transform of the first sample.
         assert!(
             (sample - start).abs() < 1e-10,
             "first objective sample {sample} should equal start {start} up to roundoff"
@@ -98,6 +101,7 @@ fn one_sided_picounit_starts_reach_the_interior_minimum() {
             }
             (sign * x[0] / UNIT - 3.2).powi(2)
         };
+        // 1e-4 keeps Migrad's stopping threshold small for the picounit fit.
         let migrad = MnMigrad::new().with_strategy(1).tolerance(1e-4);
         let migrad = if sign > 0.0 {
             migrad.add_lower_limited("x", start, 0.5 * UNIT, 0.0)
@@ -106,11 +110,13 @@ fn one_sided_picounit_starts_reach_the_interior_minimum() {
         };
         let result = migrad.minimize(&objective);
         let first = first.get().expect("Migrad evaluates the objective");
+        // 1e-6 allows roundoff after scaling the first sample by UNIT.
         assert!(
             (first / UNIT - sign * 0.75).abs() < 1e-6,
             "first point {first}"
         );
         assert!(result.is_valid(), "{result}");
+        // 1e-6 accepts the small residual left by Migrad at the interior minimum.
         assert!(objective(&result.params()) < 1e-6, "{result}");
     }
 }
@@ -171,6 +177,7 @@ fn one_sided_transforms_roundtrip_picounit_distances_within_two_ulps() {
             let internal = transform.ext2int(point, upper, lower, &precision);
             let restored = transform.int2ext(internal, upper, lower);
             let restored_distance = sign * restored - bound;
+            // Two ULPs allow roundoff in the forward and inverse transforms.
             assert!(
                 (restored_distance - distance).abs() <= 2.0 * ulp,
                 "bound {bound}: round-trip distance {restored_distance:.17e}, expected {distance:.17e}"
