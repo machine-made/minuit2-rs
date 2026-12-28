@@ -129,3 +129,25 @@ impl MinimumState {
         self.parameters.vec().len()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nalgebra::DVector;
+
+    #[test]
+    fn size_and_covariance_of_a_state() {
+        let point = MinimumParameters::new(DVector::zeros(3), 0.0);
+        let state = MinimumState::from_params_edm(point.clone(), 0.5, 7);
+        assert_eq!(state.size(), 3);
+        assert!(state.has_parameters() && state.has_covariance());
+        let missing = MinimumState::new(
+            point,
+            MinimumError::not_available(3),
+            state.gradient().clone(),
+            0.5,
+            7,
+        );
+        assert!(!missing.has_covariance());
+    }
+}

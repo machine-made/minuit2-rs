@@ -334,7 +334,10 @@ function turnsAround([px, py]: Point, line: Point[]): number {
   let turns = 0;
   for (const [i, [ax, ay]] of line.entries()) {
     const [bx, by] = line[(i + 1) % line.length]!;
-    const side = (bx - ax) * (py - ay) - (px - ax) * (by - ay);
+    const [left, right] = [(bx - ax) * (py - ay), (px - ax) * (by - ay)];
+    // Rounding changes the difference by less than this, so a smaller one is 0.
+    const rounding = 2 * Number.EPSILON * (Math.abs(left) + Math.abs(right));
+    const side = Math.abs(left - right) <= rounding ? 0 : left - right;
     const between = (px - ax) * (px - bx) <= 0 && (py - ay) * (py - by) <= 0;
     if (side === 0 && between) return 0;
     if (ay <= py === by <= py) continue;
@@ -391,6 +394,15 @@ test("the count of turns tells a contour from a line that goes back", () => {
   for (const point of [...middles, ...square]) {
     expect(turnsAround(point, square)).toBe(0);
   }
+  // Exactly on a sloped line, where the rounded side is not 0.
+  const scaled = ([x, y]: Point): Point => [x * 2 ** -53, y * 2 ** -53];
+  const triangle: Point[] = [
+    [6860789286022727, 8742693911124263],
+    [435160947812147, -428450871645676],
+    [435160947812147, 8742693911124263],
+  ];
+  const onTheLine = scaled([4718913173285867, 5685645650200950]);
+  expect(turnsAround(onTheLine, triangle.map(scaled))).toBe(0);
   // One side of the square twice, there and back.
   const side = square.slice(0, 3);
   expect(turnsAround([1.9, 0.1], [...side, ...[...side].reverse()])).toBe(0);

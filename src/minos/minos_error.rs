@@ -165,3 +165,28 @@ impl MinosError {
         self.min
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::user_parameter_state::MnUserParameterState;
+    use crate::user_parameters::MnUserParameters;
+
+    fn no_state() -> MnUserParameterState {
+        MnUserParameterState::new(MnUserParameters::new())
+    }
+
+    /// Each flag belongs to its own side.
+    #[test]
+    fn flags_of_the_two_sides() {
+        let limit = MnCross::call_limit_reached(3);
+        let new_minimum = MnCross::new_minimum_found(no_state(), 4);
+        let errors = MinosError::new(0, 1.0, 0.5, limit.clone(), new_minimum.clone());
+        assert!(errors.at_lower_max_fcn() && !errors.at_upper_max_fcn());
+        assert!(!errors.lower_new_min() && errors.upper_new_min());
+        let errors = MinosError::new(0, 1.0, 0.5, new_minimum, limit);
+        assert!(!errors.at_lower_max_fcn() && errors.at_upper_max_fcn());
+        assert!(errors.lower_new_min() && !errors.upper_new_min());
+        assert_eq!(errors.nfcn(), 7);
+    }
+}

@@ -294,4 +294,22 @@ mod tests {
         assert_eq!(near(0.02), None);
         assert_eq!(near(0.98), None);
     }
+
+    /// The tries stand at fixed shares of the range, seen from the limit.
+    #[test]
+    fn the_tries_are_shares_of_the_range() {
+        let mut trafo = MnUserTransformation::new(vec![MinuitParameter::new(0, "x", 2.0, 0.1)]);
+        trafo.set_limits(0, 1.0, 5.0);
+        let points = std::cell::RefCell::new(Vec::new());
+        let flat = |p: &[f64]| {
+            points.borrow_mut().push(p[0]);
+            0.0
+        };
+        let fcn = MnFcn::new(&flat, &trafo);
+        let state = seed(&trafo, 0.0, -1.0).state().clone();
+        let found = lower_point(&fcn, &trafo, &state, 100, 1e-4, None);
+        assert!(matches!(found, Look::Nothing));
+        // Zero tolerance: the same numbers in the same order.
+        assert_eq!(points.take(), PROBES.map(|share| 1.0 + share * 4.0));
+    }
 }

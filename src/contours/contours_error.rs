@@ -63,3 +63,27 @@ impl ContoursError {
         self.y_minos.min()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::minos::MnCross;
+
+    #[test]
+    fn names_of_the_two_axes() {
+        let axis = |parameter, min| {
+            let cross = MnCross::invalid(0);
+            MinosError::new(parameter, min, 0.5, cross.clone(), cross)
+        };
+        let result = ContoursError {
+            par_x: 3,
+            par_y: 2,
+            points: Vec::new(),
+            x_minos: axis(3, 7.0),
+            y_minos: axis(2, 8.0),
+            nfcn: 0,
+        };
+        assert_eq!((result.xpar(), result.ypar()), (3, 2));
+        assert_eq!((result.x_min(), result.y_min()), (7.0, 8.0));
+    }
+}

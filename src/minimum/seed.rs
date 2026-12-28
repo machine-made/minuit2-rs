@@ -105,3 +105,20 @@ impl MinimumSeed {
         self.trafo.variable_parameters()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::minimum::parameters::MinimumParameters;
+    use crate::parameter::MinuitParameter;
+
+    #[test]
+    fn the_precision_is_that_of_the_transformation() {
+        let mut trafo = MnUserTransformation::new(vec![MinuitParameter::new(0, "x", 1.0, 0.1)]);
+        trafo.set_precision(1e-6);
+        let point = MinimumParameters::new(nalgebra::DVector::from_vec(vec![1.0]), 0.0);
+        let seed = MinimumSeed::new(MinimumState::from_params_edm(point, 0.0, 1), trafo);
+        assert_eq!(seed.precision().eps(), 1e-6);
+    }
+}

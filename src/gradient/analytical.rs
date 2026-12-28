@@ -361,4 +361,146 @@ mod tests {
         assert!((grad.g2()[0] * step * step - 2.0).abs() < 1e-12);
         assert!((grad.gstep()[0] - 0.1 * step).abs() < 1e-12);
     }
+
+    /// x² + y² with an error definition of one half, and the derivatives that the flags allow.
+    struct Squares {
+        g2: Option<Vec<f64>>,
+        hessian: Option<Vec<f64>>,
+    }
+
+    impl FCN for Squares {
+        fn value(&self, p: &[f64]) -> f64 {
+            p[0] * p[0] + p[1] * p[1]
+        }
+        fn error_def(&self) -> f64 {
+            0.5
+        }
+        fn has_g2(&self) -> bool {
+            self.g2.is_some()
+        }
+        fn g2(&self, _: &[f64]) -> Vec<f64> {
+            self.g2.clone().unwrap_or_default()
+        }
+        fn has_hessian(&self) -> bool {
+            self.hessian.is_some()
+        }
+        fn hessian(&self, _: &[f64]) -> Vec<f64> {
+            self.hessian.clone().unwrap_or_default()
+        }
+    }
+
+    impl FCNGradient for Squares {
+        fn gradient(&self, p: &[f64]) -> Vec<f64> {
+            vec![2.0 * p[0], 2.0 * p[1]]
+        }
+    }
+
+    fn squares(g2: Option<Vec<f64>>, hessian: Option<Vec<f64>>) -> Squares {
+        Squares { g2, hessian }
+    }
+
+    fn compute(fcn: &Squares, params: Vec<MinuitParameter>) -> FunctionGradient {
+        let trafo = MnUserTransformation::new(params);
+        let start = DVector::from_vec(trafo.initial_internal_values());
+        AnalyticalGradientCalculator::compute(fcn, &trafo, &MinimumParameters::new(start, 0.0))
+    }
+
+    /// The smallest step is 8 eps2 (|u| + eps2), and the curvature is 2 up / step².
+    #[test]
+    fn a_parameter_without_an_error_takes_the_smallest_step() {
+        let grad = compute(
+            &squares(None, None),
+            vec![
+                MinuitParameter::new(0, "x", 3.0, 0.0),
+                MinuitParameter::new(1, "y", 0.0, 0.0),
+            ],
+        );
+        let eps2 = crate::precision::MnMachinePrecision::new().eps2();
+        for (i, u) in [3.0, 0.0].into_iter().enumerate() {
+            let step = 8.0 * eps2 * (u + eps2);
+            assert_eq!(grad.gstep()[i], step);
+            assert_eq!(grad.g2()[i], 1.0 / (step * step));
+        }
+    }
+
+    /// A step of a parameter with a limit is at most 0.5. Without a limit it is a tenth of the error.
+    #[test]
+    fn a_limit_caps_the_step() {
+        for (params, expected) in [
+            (
+                MinuitParameter::with_lower_limit(0, "x", 3.0, 100.0, 0.0),
+                0.5,
+            ),
+            (
+                MinuitParameter::with_upper_limit(0, "x", 3.0, 100.0, 5.0),
+                0.5,
+            ),
+            (MinuitParameter::new(0, "x", 3.0, 100.0), 10.0),
+        ] {
+            let grad = compute(
+                &squares(None, None),
+                vec![params, MinuitParameter::new(1, "y", 1.0, 0.1)],
+            );
+            assert_eq!(grad.gstep()[0], expected);
+        }
+    }
+
+    /// A Hessian takes the place of the user's g2, and then the step gives the curvature.
+    #[test]
+    fn g2_counts_only_without_a_hessian() {
+        let params = || {
+            vec![
+                MinuitParameter::new(0, "x", 3.0, 0.5),
+                MinuitParameter::new(1, "y", 1.0, 0.5),
+            ]
+        };
+        let g2 = || Some(vec![2.0, 2.0]);
+        let hessian = || Some(vec![2.0, 0.0, 2.0]);
+        assert_eq!(compute(&squares(g2(), None), params()).g2()[0], 2.0);
+        // 2 up / step² with a step of 0.5.
+        assert_eq!(compute(&squares(g2(), hessian()), params()).g2()[0], 4.0);
+        assert_eq!(compute(&squares(None, None), params()).g2()[0], 4.0);
+    }
+
+    /// The external gradient is kept only to map second derivatives of limited parameters.
+    #[test]
+    fn external_gradient_needs_a_limit_and_second_derivatives() {
+        let g2 = Some(vec![2.0, 2.0]);
+        let free = || MinuitParameter::new(0, "x", 3.0, 0.5);
+        let limited = || MinuitParameter::with_lower_limit(0, "x", 3.0, 0.5, 0.0);
+        let y = || MinuitParameter::new(1, "y", 1.0, 0.5);
+        for (fcn, x, expected) in [
+            (squares(g2.clone(), None), limited(), Some([6.0, 2.0])),
+            (squares(g2, None), free(), None),
+            (squares(None, None), limited(), None),
+        ] {
+            let grad = compute(&fcn, vec![x, y()]);
+            let external = grad.external_gradient();
+            assert_eq!(external.is_some(), expected.is_some());
+            // The map from 3 to the internal value and back rounds a few times.
+            for (a, b) in external
+                .into_iter()
+                .flatten()
+                .zip(expected.into_iter().flatten())
+            {
+                assert!((a - b).abs() < 1e-14);
+            }
+        }
+    }
+
+    #[test]
+    fn a_usable_g2_wins_over_the_hessian() {
+        type A = AnalyticalGradientCalculator;
+        let hessian = || Some(vec![3.0, 1.0, 5.0]);
+        let g2 = |g2, hessian| A::g2(&squares(g2, hessian), &[1.0, 1.0]);
+        assert_eq!(g2(Some(vec![2.0, 2.0]), hessian()), Some(vec![2.0, 2.0]));
+        assert_eq!(g2(Some(vec![]), hessian()), Some(vec![3.0, 5.0]));
+        assert_eq!(
+            g2(Some(vec![2.0, f64::NAN]), hessian()),
+            Some(vec![3.0, 5.0])
+        );
+        assert_eq!(g2(None, None), None);
+        assert!(A::can_compute_hessian(&squares(None, hessian())));
+        assert!(!A::can_compute_hessian(&squares(None, None)));
+    }
 }

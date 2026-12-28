@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //! Tests serial and parallel parameter scans and automatic scan ranges.
-use minuit2::{MnMigrad, MnScan};
+use minuit2::scan::MnParameterScan;
+use minuit2::{MnMigrad, MnScan, MnUserParameters};
 
 /// 1D scan of a quadratic: should produce parabolic profile.
 #[test]
@@ -197,4 +198,62 @@ fn long_scan_matches_root_and_is_not_cut() {
             assert_eq!(value, text.parse::<f64>().expect("a number"));
         }
     }
+}
+
+/// With equal bounds the range is the value plus and minus twice the error, inside the limits.
+#[test]
+fn equal_bounds_select_two_errors_around_the_value() {
+    let ends = |params: MnUserParameters, low, high| {
+        let mut scan = MnParameterScan::new(&|p: &[f64]| p[0], params, 0.0);
+        let points = scan.scan(0, 4, low, high);
+        (points[0].0, points[4].0)
+    };
+    let mut params = MnUserParameters::new();
+    params.add("x", 3.0, 0.5);
+    assert_eq!(ends(params.clone(), 0.0, 0.0), (2.0, 4.0));
+    // These bounds add up to zero, but they are not equal.
+    assert_eq!(ends(params, -1.0, 1.0), (-1.0, 1.0));
+    let mut params = MnUserParameters::new();
+    params.add_limited("x", 3.0, 0.5, 2.5, 10.0);
+    assert_eq!(ends(params, 7.0, 7.0), (2.5, 4.0));
+}
+
+/// The scan keeps the best point, and an equal value does not move the parameter.
+#[test]
+fn a_scan_keeps_the_best_point() {
+    let parabola = |p: &[f64]| (p[0] - 1.0).powi(2) + 2.0;
+    let mut params = MnUserParameters::new();
+    params.add("x", 3.0, 0.5);
+    let mut scan = MnParameterScan::new(&parabola, params, 6.0);
+    scan.scan(0, 8, 1.5, 3.5);
+    assert_eq!((scan.fval(), scan.params().value("x")), (2.25, Some(1.5)));
+    scan.scan(0, 2, 0.5, 0.75);
+    assert_eq!(
+        (scan.fval(), scan.params().value("x")),
+        (2.0625, Some(0.75))
+    );
+    // The value at 1.25 is the same as at 0.75.
+    scan.scan(0, 2, 1.25, 1.5);
+    assert_eq!(
+        (scan.fval(), scan.params().value("x")),
+        (2.0625, Some(0.75))
+    );
+}
+
+#[test]
+fn debug_names_the_scan_and_its_state() {
+    let parabola = |p: &[f64]| p[0] * p[0];
+    let mut params = MnUserParameters::new();
+    params.add("height", 3.0, 0.5);
+    let text = format!("{:?}", MnParameterScan::new(&parabola, params, 6.5));
+    assert!(
+        text.contains("height") && text.contains("fval: 6.5"),
+        "{text}"
+    );
+    let minimum = MnMigrad::new().add("height", 3.0, 0.5).minimize(&parabola);
+    let text = format!("{:?}", MnScan::new(&parabola, &minimum));
+    assert!(
+        text.contains("minimum") && text.contains("height"),
+        "{text}"
+    );
 }
