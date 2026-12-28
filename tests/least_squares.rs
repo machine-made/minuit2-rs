@@ -657,6 +657,7 @@ fn a_parameter_with_one_limit_gets_a_long_step() {
         // The distance at which Migrad stops, 0.002 times the tolerance 0.1.
         assert!(result.fval() < 2e-4, "{result}");
     }
+    // Without a long step, the second residual stays at 1, and so does the sum.
     let without = fit(1.0, |_| {});
     assert!(without.fval() > 0.9, "{without}");
 }
@@ -667,5 +668,6 @@ fn a_parameter_with_one_limit_gets_a_long_step() {
 fn a_parameter_without_a_scale_gets_a_long_step() {
     let fit = MnLeastSquares::new().add("x", 0.0, 0.0);
     let result = fit.minimize(&|p: &[f64]| far_step(p[0])).unwrap();
+    // The distance at which Migrad stops, 0.002 times the tolerance 0.1.
     assert!(result.fval() < 2e-4, "{result}");
 }

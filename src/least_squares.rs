@@ -299,9 +299,10 @@ impl MnLeastSquares {
     ///
     /// A result without a complete test is not valid. If a parameter ends more than 10,000 times
     /// its start or starting error away from the start, the result is valid only if the plain
-    /// Migrad is valid too. The exception is a parameter so weak that this move changes the
-    /// residuals by less than the error definition: it is within its own error. A result that is not
-    /// valid stays so after `MnHesse`, see [`FunctionMinimum::is_unproven`].
+    /// Migrad is valid too. The exception is a parameter so weak that it is still within its own
+    /// error: by the slope at the result, this move changes the residuals by no more than the error
+    /// definition. A result that is not valid stays so after `MnHesse`, see
+    /// [`FunctionMinimum::is_unproven`].
     ///
     /// # Errors
     /// Returns an error if the fit cannot start. A fit that starts but does not converge
@@ -603,9 +604,11 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
             .any(|(x, (start, step))| (x - start).abs() > FAR * start.abs().max(step.abs()))
     }
 
-    /// Whether a parameter is far outside the scale of its start, and this changes the residuals. A
-    /// weak parameter can move far within its own error. A fit that runs away does not look like
-    /// this: its parameters change the residuals a lot, and two of them compensate each other.
+    /// Whether a parameter is far outside the scale of its start, and this changes the residuals. The
+    /// slope at `x` gives the size of the change, so a function that flattens out has changed more
+    /// than this. A weak parameter can move far within its own error. A fit that runs away does not
+    /// look like this: its parameters change the residuals a lot, and two of them compensate each
+    /// other.
     fn is_far_with_effect(&self, x: &DVector<f64>, jacobian: &DMatrix<f64>) -> bool {
         let mut near = x.clone();
         let columns = near.iter_mut().zip(&self.start).zip(jacobian.column_iter());
