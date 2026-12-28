@@ -551,6 +551,7 @@ fn a_fit_with_all_parameters_fixed_is_valid() {
         let min = fit.minimize(&|p: &[f64]| vec![p[0] - 1.0]).unwrap();
         assert!(min.is_valid());
         assert_eq!(min.fval(), 0.25);
+        // Nothing can move, so the stages only look at the start point, a few times in all.
         assert!(min.nfcn() < 5, "{}", min.nfcn());
     }
 }

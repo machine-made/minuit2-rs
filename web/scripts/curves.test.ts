@@ -327,14 +327,17 @@ function freePairs(result: FitResult): Point[] {
 
 /**
  * How often the closed line goes around the point: 1 or -1 for a contour
- * around it, 0 if the point is outside or the line goes back on itself.
+ * around it, 0 if the point is on the line or outside, or the line goes back
+ * on itself.
  */
 function turnsAround([px, py]: Point, line: Point[]): number {
   let turns = 0;
   for (const [i, [ax, ay]] of line.entries()) {
     const [bx, by] = line[(i + 1) % line.length]!;
-    if (ay <= py === by <= py) continue;
     const side = (bx - ax) * (py - ay) - (px - ax) * (by - ay);
+    const between = (px - ax) * (px - bx) <= 0 && (py - ay) * (py - by) <= 0;
+    if (side === 0 && between) return 0;
+    if (ay <= py === by <= py) continue;
     if (by > ay && side > 0) turns += 1;
     if (by < ay && side < 0) turns -= 1;
   }
@@ -378,6 +381,16 @@ test("the count of turns tells a contour from a line that goes back", () => {
   expect(turnsAround([1, 1], square)).toBe(1);
   expect(turnsAround([1, 1], [...square].reverse())).toBe(-1);
   expect(turnsAround([3, 1], square)).toBe(0);
+  // On the line is not inside: the four sides and the corners.
+  const middles: Point[] = [
+    [1, 0],
+    [2, 1],
+    [1, 2],
+    [0, 1],
+  ];
+  for (const point of [...middles, ...square]) {
+    expect(turnsAround(point, square)).toBe(0);
+  }
   // One side of the square twice, there and back.
   const side = square.slice(0, 3);
   expect(turnsAround([1.9, 0.1], [...side, ...[...side].reverse()])).toBe(0);
