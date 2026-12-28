@@ -31,7 +31,7 @@ use nalgebra::{DMatrix, DVector};
 
 use crate::application::{DEFAULT_TOLERANCE, default_max_fcn};
 use crate::fcn::FCN;
-use crate::migrad::minimizer::VariableMetricMinimizer;
+use crate::migrad::minimizer::{VariableMetricMinimizer, edm_goal};
 use crate::minimum::FunctionMinimum;
 use crate::minimum::error::MinimumError;
 use crate::minimum::gradient::FunctionGradient;
@@ -52,8 +52,6 @@ const SMALLEST_DECREASE: f64 = 1e-12;
 const PROBE: f64 = 0.1;
 /// Largest bend of an accepted step, relative to its length.
 const LARGEST_BEND: f64 = 0.375;
-/// Migrad's stopping value for the expected distance to the minimum, per tolerance and `error_def`.
-const EDM_GOAL: f64 = 0.002;
 /// Distance of the last test for a lower point, relative to the same error.
 const NEARBY: f64 = 0.1;
 /// Smallest part of a derivative that the other parameters cannot replace. The derivatives have
@@ -270,6 +268,9 @@ impl MnLeastSquares {
     ///
     /// The default is that of Migrad. Each stage tests the limit between its steps, so it can take
     /// a few calls more, as Migrad does.
+    ///
+    /// So the whole fit can take several times this limit. `FunctionMinimum::nfcn` reports all
+    /// calls.
     #[must_use]
     pub fn max_fcn(mut self, max: usize) -> Self {
         self.max_fcn = Some(max);
@@ -298,8 +299,9 @@ impl MnLeastSquares {
     ///
     /// A result without a complete test is not valid. If a parameter ends more than 10,000 times
     /// its start or starting error away from the start, the result is valid only if the plain
-    /// Migrad is valid too. A result that is not valid stays so after `MnHesse`, see
-    /// [`FunctionMinimum::is_unproven`].
+    /// Migrad is valid too. The exception is a parameter so weak that this move changes the
+    /// residuals by less than the error definition: it is within its own error. A result that is not
+    /// valid stays so after `MnHesse`, see [`FunctionMinimum::is_unproven`].
     ///
     /// # Errors
     /// Returns an error if the fit cannot start. A fit that starts but does not converge
@@ -326,7 +328,7 @@ impl MnLeastSquares {
             .max_fcn
             .unwrap_or_else(|| default_max_fcn(params.variable_parameters()));
         let up = residuals.error_def();
-        let goal = EDM_GOAL * self.tolerance * up;
+        let goal = edm_goal(self.tolerance, up, params.trafo().precision());
         let search = Search {
             residuals,
             up,
@@ -339,13 +341,17 @@ impl MnLeastSquares {
             max_calls: Cell::new(max_fcn),
         };
         let (best, jacobian) = search.run()?;
+        let is_far = match &jacobian {
+            Some(jacobian) => search.is_far_with_effect(&best.x, jacobian),
+            None => search.is_far(&best.x),
+        };
         let state = jacobian.and_then(|j| minimum_state(&best, &j, search.calls.get()));
         let state = state.filter(|state| (0.0..=goal).contains(&state.edm()));
         let found = state.map(|state| {
             let seed = MinimumSeed::new(state, search.trafo.clone());
             FunctionMinimum::new(seed, Vec::new(), up)
         });
-        if let Some(found) = found.as_ref().filter(|_| !search.is_far(&best.x)) {
+        if let Some(found) = found.as_ref().filter(|_| !is_far) {
             return Ok(found.clone());
         }
         set_values(&mut params, &search.trafo, &best);
@@ -362,7 +368,7 @@ impl MnLeastSquares {
         };
         // Migrad can stop at a saddle too. It goes on from a lower point next to it.
         let migrad = |params: &mut MnUserParameters| {
-            let limit = search.calls.get().saturating_add(max_fcn);
+            let mut limit = search.calls.get().saturating_add(max_fcn);
             search.max_calls.set(limit);
             let mut minimum = migrad(params, search.calls.get(), limit);
             for repeat in 0..=REPEATS {
@@ -372,6 +378,8 @@ impl MnLeastSquares {
                 match search.test(&minimum) {
                     Shape::Lower(lower) if repeat < REPEATS => {
                         set_values(params, &search.trafo, &lower);
+                        // The calls of the test do not count for Migrad.
+                        limit = limit.saturating_add(search.calls.get().saturating_sub(calls));
                     }
                     Shape::Lower(_) => {
                         minimum = minimum.with_failed_test();
@@ -537,14 +545,20 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
     }
 
     /// Find a lower point with one step along each parameter. Next to a limit, the derivative is
-    /// almost zero, and the step can go anywhere between the limits.
+    /// almost zero, and the step can go anywhere between the limits. Without limits, a parameter
+    /// with almost no effect gets a step no longer than the other test steps.
     fn lower_nearby(&self, at: &Point, jacobian: &DMatrix<f64>) -> Option<Point> {
         let highest = at.sum - self.goal - SMALLEST_DECREASE * at.sum;
         for (i, column) in jacobian.column_iter().enumerate() {
             if self.exhausted() {
                 return None;
             }
-            let step = NEARBY * self.up.sqrt() / column.norm();
+            let mut step = NEARBY * self.up.sqrt() / column.norm();
+            let parameter = self.trafo.parameter(self.trafo.ext_of_int(i));
+            let longest = self.longest(i, at.x.get(i).copied().unwrap_or(0.0));
+            if !parameter.has_lower_limit() && !parameter.has_upper_limit() && longest > 0.0 {
+                step = step.min(longest);
+            }
             if step.is_finite() {
                 let point = self.moved(at, &[(i, step)]);
                 if let Some(point) = point.filter(|point| point.sum < highest) {
@@ -585,6 +599,20 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
             .any(|(x, (start, step))| (x - start).abs() > FAR * start.abs().max(step.abs()))
     }
 
+    /// Whether a parameter is far outside the scale of its start, and this changes the residuals. A
+    /// weak parameter can move far within its own error. A fit that runs away does not look like
+    /// this: its parameters change the residuals a lot, and two of them compensate each other.
+    fn is_far_with_effect(&self, x: &DVector<f64>, jacobian: &DMatrix<f64>) -> bool {
+        let mut near = x.clone();
+        let columns = near.iter_mut().zip(&self.start).zip(jacobian.column_iter());
+        for ((x, &start), column) in columns {
+            if (*x - start).abs() * column.norm() <= self.up.sqrt() {
+                *x = start;
+            }
+        }
+        self.is_far(&near)
+    }
+
     /// Longest test step along a parameter.
     fn longest(&self, i: usize, value: f64) -> f64 {
         LONGEST
@@ -596,7 +624,13 @@ impl<R: Residuals + ?Sized> Search<'_, R> {
     /// Test the second derivatives at a valid result of Migrad.
     fn test(&self, minimum: &FunctionMinimum) -> Shape {
         self.calls.set(minimum.nfcn());
-        if !minimum.is_valid() || self.exhausted() {
+        if !minimum.is_valid() {
+            return Shape::Unknown;
+        }
+        if self.trafo.variable_parameters() == 0 {
+            return Shape::Minimum;
+        }
+        if self.exhausted() {
             return Shape::Unknown;
         }
         let Some(at) = self.evaluate(minimum.state().parameters().vec().clone(), None) else {
@@ -988,6 +1022,41 @@ impl DampedSolver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A search with free parameters of these values and errors, and a stopping value of 1e-4.
+    fn search<'a, R: Residuals>(residuals: &'a R, parameters: &[(f64, f64)]) -> Search<'a, R> {
+        let mut params = MnUserParameters::new();
+        for (i, &(value, error)) in parameters.iter().enumerate() {
+            params.add(format!("p{i}"), value, error);
+        }
+        Search {
+            residuals,
+            up: residuals.error_def(),
+            goal: 1e-4,
+            trafo: params.trafo().clone(),
+            start: parameters.iter().map(|p| p.0).collect(),
+            steps: parameters.iter().map(|p| p.1).collect(),
+            shortest: RefCell::new(vec![0.0; parameters.len()]),
+            calls: Cell::new(0),
+            max_calls: Cell::new(1000),
+        }
+    }
+
+    /// The start is 2, so -20,000 is far, and 20,002 away. At a slope of 1/20,002 this changes the
+    /// residuals by exactly the error definition of 1, up to rounding. A little less does not count.
+    #[test]
+    fn a_far_move_counts_from_the_error_definition() {
+        let residuals = |p: &[f64]| p.to_vec();
+        let search = search(&residuals, &[(2.0, 0.1)]);
+        let x = DVector::from_element(1, -20_000.0);
+        let is_far = |distance: f64| {
+            let jacobian = DMatrix::from_element(1, 1, 1.0 / distance);
+            search.is_far_with_effect(&x, &jacobian)
+        };
+        assert!(search.is_far(&x));
+        assert!(is_far(20_001.0));
+        assert!(!is_far(20_003.0));
+    }
 
     /// Numerical derivatives of two parameters that only act together differ by rounding, so the
     /// covariance exists but means nothing.

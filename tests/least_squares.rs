@@ -526,3 +526,143 @@ fn hard_starting_points_are_solved_more_often_than_by_migrad() {
     assert!(only_migrad.is_empty(), "{only_migrad:?}");
     assert_eq!((solved, migrad_solved), (36, 31));
 }
+
+/// ROOT gives the stopping value a floor, so a tolerance of zero is allowed.
+#[test]
+fn a_tolerance_of_zero_gives_a_valid_result() {
+    for start in [1.0, 0.5, 3.0] {
+        let fit = MnLeastSquares::new().add("x", start, 0.1).tolerance(0.0);
+        let min = fit.minimize(&|p: &[f64]| vec![p[0] - 1.0]).unwrap();
+        assert!(min.is_valid(), "start {start}");
+        // The model is linear, so the first step is exact up to rounding and its derivative.
+        assert!((min.params()[0] - 1.0).abs() < 1e-9, "start {start}");
+    }
+}
+
+/// Migrad gives the only possible point as the result, and there is no direction to test.
+#[test]
+fn a_fit_with_all_parameters_fixed_is_valid() {
+    let mut params = MnUserParameters::new();
+    params.add("x", 1.5, 0.1);
+    params.fix(0);
+    let fit = MnLeastSquares::with_parameters(params);
+    let min = fit.minimize(&|p: &[f64]| vec![p[0] - 1.0]).unwrap();
+    assert!(min.is_valid());
+    assert_eq!(min.fval(), 0.25);
+}
+
+/// The first residual hardly changes, and the second one overflows far away.
+#[test]
+fn a_parameter_with_almost_no_effect_gets_no_long_step() {
+    let farthest = Cell::new(0.0_f64);
+    let residuals = |p: &[f64]| {
+        farthest.set(farthest.get().max(p[0].abs()));
+        vec![1e-12 * p[0], (p[0] * p[0]).exp()]
+    };
+    let fit = MnLeastSquares::new().add("x", 0.0, 0.1);
+    let min = fit.minimize(&residuals).unwrap();
+    assert!(min.is_valid());
+    assert_eq!(min.params(), [0.0]);
+    // Ten times the first step.
+    assert!(farthest.get() <= 1.0, "{}", farthest.get());
+}
+
+/// The unit of a parameter does not change the best fit. In a small unit, the background is
+/// millions of first steps away from its start, but still within its own error.
+#[test]
+fn a_weak_parameter_can_move_far_within_its_error() {
+    let residuals = |p: &[f64], unit: f64| -> Vec<f64> {
+        let points = (0..20).map(|i| (f64::from(i) * 0.25, f64::from(i * 7 % 5 - 2)));
+        let points = points.map(|(x, noise)| {
+            let y = 2.0 * (-0.7 * x).exp() + 0.01 * noise;
+            (y - p[0] * (p[1] * x).exp() - unit * p[2]) / 0.02
+        });
+        points.collect()
+    };
+    let fit = |unit: f64| {
+        let fit = MnLeastSquares::new().add("a", 1.0, 0.1).add("b", -0.1, 0.1);
+        let fit = fit.add("c", 0.0, 0.1);
+        fit.minimize(&|p: &[f64]| residuals(p, unit)).unwrap()
+    };
+    let expected = fit(1.0);
+    assert!(expected.is_valid());
+    for unit in [1e-3, 1e-6, 1e-9] {
+        let result = fit(unit);
+        assert!(result.is_valid(), "unit {unit}: {result}");
+        // The stopping value is 2e-4 for the sum, and about 0.01 of an error for a parameter.
+        assert!(
+            (result.fval() - expected.fval()).abs() < 2e-4,
+            "unit {unit}"
+        );
+        let shift = (result.params()[2] * unit - expected.params()[2]).abs();
+        assert!(
+            shift < 0.01 * expected.user_state().error("c").unwrap(),
+            "unit {unit}"
+        );
+    }
+}
+
+/// A Gaussian peak on a constant background, for a curve without a peak. The fit makes the peak very
+/// wide, and its amplitude and the background thousands of times larger than the data. They cancel.
+/// Migrad does not get there from the start, so the result does not count.
+#[test]
+fn a_fit_that_runs_away_is_not_valid() {
+    let residuals = |p: &[f64]| -> Vec<f64> {
+        let points = (0..20).map(|i| (0.25 * f64::from(i), f64::from(i * 7 % 5 - 2)));
+        let points = points.map(|(x, noise)| {
+            let y = x - x * x + 0.005 * noise;
+            (p[0] * (-0.5 * ((x - p[1]) / p[2]).powi(2)).exp() + p[3] - y) / 0.01
+        });
+        points.collect()
+    };
+    for start in [[1.0, 1.0, 1.0], [0.0, 1.0, 0.5], [1.0, 0.0, 1.0]] {
+        let fit = MnLeastSquares::new().add("amplitude", start[0], 0.1);
+        let fit = fit
+            .add("position", start[1], 0.1)
+            .add("width", start[2], 0.1);
+        let result = fit.add("background", 0.0, 0.1).minimize(&residuals);
+        let result = result.unwrap();
+        assert!(!result.is_valid(), "{start:?}: {result}");
+        assert!(result.is_unproven(), "{start:?}: {result}");
+        let (amplitude, background) = (result.params()[0], result.params()[3]);
+        assert!(amplitude > 1000.0, "{start:?}: {result}");
+        // The data go from 0.25 down to -18.
+        assert!((amplitude + background).abs() < 20.0, "{start:?}: {result}");
+    }
+}
+
+/// The second residual is 1 up to about 50 and falls to 0 there. The first one hardly changes.
+fn far_step(x: f64) -> Vec<f64> {
+    vec![1e-9 * x, 1.0 / (1.0 + (x - 50.0).exp())]
+}
+
+/// Ten times the value or the starting error does not reach the lower place. A parameter with a limit
+/// on one side has no such bound, because its internal derivative is small next to the limit too.
+#[test]
+fn a_parameter_with_one_limit_gets_a_long_step() {
+    let fit = |sign: f64, set_limit: fn(&mut MnUserParameters)| {
+        let mut params = MnUserParameters::new();
+        params.add("x", sign, 0.1);
+        set_limit(&mut params);
+        let fit = MnLeastSquares::with_parameters(params);
+        fit.minimize(&|p: &[f64]| far_step(sign * p[0])).unwrap()
+    };
+    let lower = fit(1.0, |params| params.set_lower_limit(0, 0.0));
+    let upper = fit(-1.0, |params| params.set_upper_limit(0, 0.0));
+    for result in [lower, upper] {
+        assert!(result.is_valid(), "{result}");
+        // The distance at which Migrad stops, 0.002 times the tolerance 0.1.
+        assert!(result.fval() < 2e-4, "{result}");
+    }
+    let without = fit(1.0, |_| {});
+    assert!(without.fval() > 0.9, "{without}");
+}
+
+/// A start of 0 with an error of 0 says nothing about the scale of the parameter, so it does not
+/// bound the step.
+#[test]
+fn a_parameter_without_a_scale_gets_a_long_step() {
+    let fit = MnLeastSquares::new().add("x", 0.0, 0.0);
+    let result = fit.minimize(&|p: &[f64]| far_step(p[0])).unwrap();
+    assert!(result.fval() < 2e-4, "{result}");
+}

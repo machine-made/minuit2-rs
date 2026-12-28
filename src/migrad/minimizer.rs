@@ -162,7 +162,7 @@ fn with_all_calls(fcn: &MnFcn, seed: &MinimumSeed) -> MinimumSeed {
 /// EDM at which the search stops. ROOT never lets the tolerance times `up` fall
 /// below `eps2` (ModularFunctionMinimizer.cxx:73-76). The factor 0.002 is the one
 /// of the original Fortran Minuit.
-fn edm_goal(tolerance: f64, up: f64, precision: &MnMachinePrecision) -> f64 {
+pub(crate) fn edm_goal(tolerance: f64, up: f64, precision: &MnMachinePrecision) -> f64 {
     (tolerance * up).max(precision.eps2()) * 0.002
 }
 

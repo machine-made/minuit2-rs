@@ -451,9 +451,22 @@ fn a_lower_minimum_in_any_refit_leaves_no_contour() {
         calls.borrow_mut().clear();
         MnContours::new(&valley, &minimum).points(0, 1, 12)
     };
-    assert_eq!(points(usize::MAX).len(), 12);
+    let contour = points(usize::MAX);
+    assert_eq!(contour.len(), 12);
     // A refit keeps x and y, and takes more than 8 calls for z.
     let all = calls.take();
+    // After a complete walk, the search looks for each point on its path, and the last point comes
+    // last. A walk that fails leaves the 12 points as they are, and its last call is elsewhere. A
+    // point is found to about 1e-6, and its neighbours are 0.8 away.
+    let (last, end) = (contour[11], all[all.len() - 1]);
+    let distance = (last.0 - end.0).hypot(last.1 - end.1);
+    assert!(distance < 1e-3, "the walk ends {distance} from {last:?}");
+    // For 12 points and three parameters ROOT allows 100 * (12 + 5) * (3 + 1) calls, so 6,800. The
+    // walk can take twice as many on top, so 13,600, and must leave half of these. That makes at most
+    // 13,600 of 20,400 calls in total. A walk that never ends stops at most one refit before the
+    // limit, and makes the loop below very slow.
+    let allowed = 2 * 100 * (12 + 5) * (3 + 1);
+    assert!(all.len() < allowed, "{} calls", all.len());
     let mut refits = 0;
     let mut first = 1;
     for refit in all.chunk_by(|a, b| a == b) {

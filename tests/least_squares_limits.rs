@@ -32,6 +32,8 @@ const MODELS: [(&str, Model, [f64; 3]); 4] = [
     ),
 ];
 const NOISE: f64 = 0.1;
+/// Fits of each model in the long run.
+const ALL_FITS: usize = 3000;
 
 /// Xorshift, so that the fits are the same in each run.
 struct Random(u64);
@@ -111,7 +113,7 @@ fn fits_with_limits_are_valid_as_often_as_with_migrad() {
 #[test]
 #[ignore = "12,000 fits for the numbers in the documentation; run it by hand"]
 fn fits_with_limits_compared_with_migrad() {
-    compare(3000);
+    compare(ALL_FITS);
 }
 
 /// Fit `count` random datasets of each model, print a table and compare the valid fits.
@@ -168,9 +170,15 @@ fn compare(count: usize) {
             "| {name} | {count} | {} | {} | {} | {} | {} | {} |",
             valid[0], valid[1], wrong[0], wrong[1], calls[0], calls[1]
         );
+        assert!(valid[0] >= valid[1], "{name}: {valid:?}");
         total[0] += valid[0];
         total[1] += valid[1];
     }
     println!("valid in all models: {} and {}", total[0], total[1]);
-    assert!(total[0] >= total[1], "{total:?}");
+    if count == ALL_FITS {
+        assert!(total[0] > total[1], "{total:?}");
+    } else {
+        // So few fits can end in a draw.
+        assert!(total[0] >= total[1], "{total:?}");
+    }
 }
