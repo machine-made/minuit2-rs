@@ -21,6 +21,7 @@
 - Changed The optional `python` feature uses PyO3 0.30 and Rust `numpy` 0.30. Downstream crates using PyO3 0.29 in the same Cargo graph need to upgrade to 0.30 to enable this feature. By Christoph Deil (@cdeil), #68
 - Fixed The ROOT differential report command accepts an output directory outside the checkout. By Christoph Deil (@cdeil), #69
 - Fixed The summary of the ROOT comparison names the files in the chosen output directory. It always named `reports/verification`
+- Fixed a scan uses the range that it gets, also if its ends are closer than 1e-15. For parameters with very small values, it took twice the error around the current value instead. Only equal ends mean that now
 
 ## 0.8.1
 

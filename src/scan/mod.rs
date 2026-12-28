@@ -147,7 +147,7 @@ impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
     ///
     /// `nsteps` is the number of intervals, at least 2. Both endpoints are included, so the result has
     /// `nsteps + 1` points and takes as many calls. ROOT counts points and puts the start point in front.
-    /// Nearly equal bounds select the current value plus or minus twice its error.
+    /// Equal bounds select the current value plus or minus twice its error.
     /// Bounds are clipped to parameter limits. The best value updates this scanner.
     ///
     /// # Examples
@@ -308,6 +308,10 @@ impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
             .collect()
     }
 
+    #[expect(
+        clippy::float_cmp,
+        reason = "a parameter can be so small that a short range is a real one"
+    )]
     fn setup_scan(
         &self,
         par: usize,
@@ -320,7 +324,7 @@ impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
         let val = p.value();
         let err = p.error();
 
-        let (low, high) = if (low - high).abs() < 1e-15 {
+        let (low, high) = if low == high {
             let lo = val - 2.0 * err;
             let hi = val + 2.0 * err;
             Self::clamp_scan_bounds(
@@ -397,7 +401,7 @@ impl<'a, F: FCN + ?Sized> MnScan<'a, F> {
     ///
     /// `nsteps` is the number of intervals, at least 2. Both endpoints are included, so the result has
     /// `nsteps + 1` points and takes as many calls. ROOT counts points and puts the start point in front.
-    /// Nearly equal bounds select the current value plus or minus twice its error.
+    /// Equal bounds select the current value plus or minus twice its error.
     /// Bounds are clipped to parameter limits.
     ///
     /// # Examples

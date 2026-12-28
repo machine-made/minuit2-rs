@@ -115,6 +115,17 @@ fn scan_range_and_step_clamping() {
     assert!((x_max - 2.0).abs() < 1e-12);
 }
 
+/// The range of a very small parameter is used as it is given.
+#[test]
+fn scan_of_a_very_small_parameter_keeps_its_range() {
+    let fcn = |p: &[f64]| ((p[0] - 3e-20) / 1e-21).powi(2);
+    let result = MnMigrad::new().add("x", 2e-20, 1e-21).minimize(&fcn);
+    let points = MnScan::new(&fcn, &result).scan(0, 4, 1e-20, 5e-20);
+    let x: Vec<f64> = points.iter().map(|point| point.0).collect();
+    assert_eq!(x[0], 1e-20);
+    assert!((x[4] / 5e-20 - 1.0).abs() < 1e-14);
+}
+
 /// `scan()` and `scan_serial()` should be equivalent.
 #[test]
 fn scan_default_matches_serial() {
