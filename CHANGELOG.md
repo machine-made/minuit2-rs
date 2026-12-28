@@ -2,11 +2,13 @@
 
 ## Unreleased
 
-- Fixed `MnLeastSquares` accepts a tolerance of zero, and a fit without free parameters. Both were reported as not valid. With a tolerance of zero, the fit now ends at the same smallest stopping value as Migrad
+- Fixed `MnLeastSquares` accepts a tolerance of zero, and a fit without free parameters, for any call limit. Both were reported as not valid. With a tolerance of zero, the fit now ends at the same smallest stopping value as Migrad
 - Fixed `MnLeastSquares` accepts a parameter that moves far from its start but stays within its own error. The result was right, but `FunctionMinimum::is_unproven` was set. You notice this if a parameter has a weak effect or a very small unit
 - Fixed `MnLeastSquares` no longer tries a very distant value for a parameter with almost no effect and no limits
 - Fixed the calls that `MnLeastSquares` takes to test a result of Migrad no longer reduce the calls of the next Migrad
 - Changed the documentation of `MnLeastSquares::max_fcn` says that each stage has this limit, so the whole fit can take several times as many calls
+- Fixed the example `cern_dimuon` finds the J/psi peak at 3.097 GeV. Its background was measured from 91 GeV, so the fit left the peak for a broad bump. iminuit gives the same result for both versions. The stored results and figures of the four data examples are new. The parameter errors for the NIST data set Hahn1 were too small there, by up to 3.8 times, #67
+- Changed `mise run check` also runs the checks of the web page. A new test there makes sure that the best fit lies inside each of its contours, in all five examples
 
 ## 0.8.1
 
