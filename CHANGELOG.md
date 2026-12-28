@@ -7,7 +7,7 @@
 - Fixed `MnLeastSquares` no longer tries a very distant value for a parameter with almost no effect and no limits
 - Fixed the calls that `MnLeastSquares` takes to test a result of Migrad no longer reduce the calls of the next Migrad
 - Changed the documentation of `MnLeastSquares::max_fcn` says that each stage has this limit, so the whole fit can take several times as many calls
-- Changed The optional `python` feature uses PyO3 0.30 and Rust `numpy` 0.30. Downstream crates using PyO3 0.29 in the same Cargo graph need to upgrade to 0.30 to enable this feature
+- Changed The optional `python` feature uses PyO3 0.30 and Rust `numpy` 0.30. Downstream crates using PyO3 0.29 in the same Cargo graph need to upgrade to 0.30 to enable this feature. By Christoph Deil (@cdeil), #68
 
 ## 0.8.1
 
