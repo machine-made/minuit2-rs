@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Public Migrad (variable-metric) minimizer API.
 //!
 //! `MnMigrad` is the user-facing entry point for quasi-Newton minimization
@@ -5,8 +6,11 @@
 //! Uses a builder pattern to configure parameters, then call `minimize()`.
 
 pub mod builder;
+mod limits;
 pub mod minimizer;
 pub mod seed;
+
+use nalgebra::DMatrix;
 
 use crate::application::{DEFAULT_TOLERANCE, default_max_fcn};
 use crate::fcn::{FCN, FCNGradient};
@@ -24,11 +28,13 @@ use crate::user_parameters::MnUserParameters;
 /// let minimum = MnMigrad::new().add("x", 0.0, 0.1).tolerance(1e-8).minimize(&f);
 /// assert!((minimum.params()[0] - 1.0).abs() < 1e-3);
 /// ```
+#[derive(Debug)]
 pub struct MnMigrad {
     params: MnUserParameters,
     strategy: MnStrategy,
     max_fcn: Option<usize>,
     tolerance: f64,
+    inverse_hessian: Option<DMatrix<f64>>,
 }
 
 impl MnMigrad {
@@ -40,6 +46,7 @@ impl MnMigrad {
             strategy: MnStrategy::default(),
             max_fcn: None,
             tolerance: DEFAULT_TOLERANCE,
+            inverse_hessian: None,
         }
     }
 
@@ -115,6 +122,15 @@ impl MnMigrad {
     }
 
     /// Set maximum number of function calls. Default = 200 + 100*n + 5*n^2.
+    ///
+    /// A fit that ends at a parameter limit is checked if the function seems to fall towards the
+    /// inside, or if the user's gradient is close to zero there. Each check takes up to 8 calls
+    /// for each such parameter. If it finds a lower point, the fit goes on from there with more
+    /// calls, and can be checked again. If the calls run out first, the fit reports its call limit
+    /// and is not valid, because the parameter limit could be wrong.
+    ///
+    /// The limit is checked between the steps of a fit, and a step that has begun is completed. A
+    /// new start is one step, so the total can end above the limit. The result reports every call.
     #[must_use]
     pub fn max_fcn(mut self, max: usize) -> Self {
         self.max_fcn = Some(max);
@@ -125,6 +141,14 @@ impl MnMigrad {
     #[must_use]
     pub fn tolerance(mut self, tol: f64) -> Self {
         self.tolerance = tol;
+        self
+    }
+
+    /// Start [`Self::minimize`] from a known inverse Hessian of the free parameters,
+    /// in internal coordinates.
+    #[must_use]
+    pub(crate) fn inverse_hessian(mut self, matrix: Option<DMatrix<f64>>) -> Self {
+        self.inverse_hessian = matrix;
         self
     }
 
@@ -143,12 +167,13 @@ impl MnMigrad {
         let trafo = self.params.trafo().clone();
 
         let mn_fcn = MnFcn::new(fcn, &trafo);
-        minimizer::VariableMetricMinimizer::minimize(
+        minimizer::VariableMetricMinimizer::minimize_from(
             &mn_fcn,
             &trafo,
             &self.strategy,
             max_fcn,
             self.tolerance,
+            self.inverse_hessian.as_ref(),
         )
     }
 

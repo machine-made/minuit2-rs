@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Regression: a free parameter started EXACTLY on a bound must still escape
 //! toward an interior minimum (matches ROOT/iminuit). Before the negative-g2
 //! seed escape, the symmetric bound transform gave a zero internal gradient,

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 use super::{
     ParameterTransform, one_sided_internal, one_sided_transition_distance, small_one_sided_distance,
 };
@@ -16,6 +17,7 @@ use crate::precision::MnMachinePrecision;
 /// let internal = t.ext2int(2.0, 0.0, 0.0, &MnMachinePrecision::new());
 /// assert!((t.int2ext(internal, 0.0, 0.0) - 2.0).abs() < 1e-12);
 /// ```
+#[derive(Debug)]
 pub struct SqrtLowTransform;
 
 impl SqrtLowTransform {

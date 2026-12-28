@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Checks the Hahn1 fit against ROOT and the NIST certified solution.
 use std::fs::File;
 use std::io::{BufRead, BufReader};

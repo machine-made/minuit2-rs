@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! `MinosError`: paired upper/lower crossing results for one parameter.
 //!
 //! Wraps two crossing results (upper and lower) and computes the actual
@@ -155,7 +156,7 @@ impl MinosError {
     /// Return the number of objective evaluations.
     #[must_use]
     pub fn nfcn(&self) -> usize {
-        self.lower.nfcn() + self.upper.nfcn()
+        self.lower.nfcn().saturating_add(self.upper.nfcn())
     }
 
     /// Parameter value at the minimum.

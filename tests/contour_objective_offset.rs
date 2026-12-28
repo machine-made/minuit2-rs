@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Contour levels are invariant under additive changes to the objective.
 
 use minuit2::{MnContours, MnMigrad};

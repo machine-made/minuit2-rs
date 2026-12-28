@@ -1,5 +1,6 @@
 {
   "algorithm": "simplex",
+  "contour": null,
   "covariance": null,
   "edm": 0.03348873519897433,
   "errors": [
@@ -15,6 +16,7 @@
     1.1499999999999997,
     -2.0500000000000016
   ],
+  "points": null,
   "runner": "root-minuit2",
   "valid": true,
   "workload": "quadratic2_simplex"

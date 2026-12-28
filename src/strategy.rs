@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 /// Strategy presets controlling gradient/Hessian calculation effort.
 ///
 /// Three Minuit-style effort levels: low (0), medium (1), high (2).

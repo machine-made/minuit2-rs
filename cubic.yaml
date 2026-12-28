@@ -1,0 +1,8 @@
+# cubic reads this file from the default branch only. Merge to main before it
+# affects automatic reviews on open pull requests.
+# https://docs.cubic.dev/configure/cubic-yaml
+version: 1
+
+reviews:
+  enabled: true
+  incremental_commits: true

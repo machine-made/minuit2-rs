@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Checks minimization, Hessian indexing, and call accounting against ROOT reference behavior.
 use minuit2::{FCN, FCNGradient, MnHesse, MnMigrad, MnMinimize, MnSimplex};
 use std::cell::Cell;
@@ -138,7 +139,7 @@ impl FCN for QuadraticNoG2 {
     }
 
     fn hessian(&self, _p: &[f64]) -> Vec<f64> {
-        // Packed upper triangle for 2x2 identity-scaled Hessian.
+        // Lower triangle, row by row, of the 2x2 identity-scaled Hessian.
         vec![2.0, 0.0, 2.0]
     }
 
@@ -357,14 +358,21 @@ fn check_trace(child_case: &str, test_name: &str) {
                 .with_strategy(2)
                 .minimize_grad(&QuadraticGrad);
         } else {
-            // Zero target forces continuation after the exact minimum, exercising reseeds.
-            let f = |p: &[f64]| (p[0] - 3.0).powi(2);
+            // Hesse raises the EDM above this loose target, so the search goes on after it.
+            let f = |p: &[f64]| 100.0 * (p[1] - p[0] * p[0]).powi(2) + (1.0 - p[0]).powi(2);
             let min = MnMigrad::new()
-                .add("x", 1.0, 0.1)
-                .with_strategy(0)
-                .tolerance(0.0)
+                .add("x", -1.2, 0.1)
+                .add("y", 1.0, 0.1)
+                .with_strategy(2)
+                .tolerance(100.0)
                 .minimize(&f);
-            assert!(min.states().len() > 2, "must exercise multiple passes");
+            // The state from Hesse repeats the point of the iteration before it.
+            let verified = min
+                .states()
+                .windows(2)
+                .filter(|pair| pair[0].parameters().vec() == pair[1].parameters().vec())
+                .count();
+            assert!(verified > 1, "must exercise multiple passes");
         }
         return;
     }

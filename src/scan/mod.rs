@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! `MnScan` / `MnParameterScan`: 1D parameter scan.
 //!
 //! Evaluates the function along one parameter direction, keeping others at
@@ -8,6 +9,7 @@ pub mod minimizer;
 pub mod seed;
 
 use crate::application::default_max_fcn;
+use crate::error::{ParameterError, check_known};
 use crate::fcn::FCN;
 use crate::minimum::FunctionMinimum;
 use crate::mn_fcn::MnFcn;
@@ -15,6 +17,7 @@ use crate::strategy::MnStrategy;
 use crate::user_parameters::MnUserParameters;
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
+use std::fmt;
 
 /// Builder for ROOT Minuit2's brute-force `SCAn` minimizer.
 ///
@@ -31,6 +34,7 @@ use rayon::prelude::*;
 /// let minimum = MnScanMinimizer::new().add("x", 0.0, 0.1).minimize(&f);
 /// assert!(minimum.fval().abs() < 1e-3);
 /// ```
+#[derive(Debug)]
 pub struct MnScanMinimizer {
     params: MnUserParameters,
     strategy: MnStrategy,
@@ -124,6 +128,15 @@ pub struct MnParameterScan<'a, F: FCN + ?Sized> {
     fval: f64,
 }
 
+impl<F: FCN + ?Sized> fmt::Debug for MnParameterScan<'_, F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MnParameterScan")
+            .field("params", &self.params)
+            .field("fval", &self.fval)
+            .finish_non_exhaustive()
+    }
+}
+
 impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
     /// Start a scan with user parameters and their known objective value.
     pub fn new(fcn: &'a F, params: MnUserParameters, fval: f64) -> Self {
@@ -132,7 +145,8 @@ impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
 
     /// Scan an external parameter, returning pairs of external values and objective values.
     ///
-    /// `nsteps` is clamped to 2 through 101 intervals; both endpoints are included.
+    /// `nsteps` is the number of intervals, at least 2. Both endpoints are included, so the result has
+    /// `nsteps + 1` points and takes as many calls. ROOT counts points and puts the start point in front.
     /// Nearly equal bounds select the current value plus or minus twice its error.
     /// Bounds are clipped to parameter limits. The best value updates this scanner.
     ///
@@ -176,7 +190,7 @@ impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
         high: f64,
     ) -> Vec<(f64, f64)> {
         let (nsteps, low, high, values) = self.setup_scan(par, nsteps, low, high);
-        let result = self.scan_points(par, nsteps, low, high, values.as_slice());
+        let result = self.scan_points(par, nsteps, low, high, values.as_slice(), || true);
         self.update_best(par, &result);
 
         result
@@ -219,17 +233,21 @@ impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
     }
 
     fn update_best(&mut self, par: usize, result: &[(f64, f64)]) {
-        if let Some((x_best, f_best)) = result.iter().copied().min_by(|a, b| a.1.total_cmp(&b.1)) {
-            if f_best < self.fval {
-                self.fval = f_best;
-                self.params.set_value(par, x_best);
-            }
+        if let Some((x_best, f_best)) = result.iter().copied().min_by(|a, b| a.1.total_cmp(&b.1))
+            && f_best < self.fval
+        {
+            self.fval = f_best;
+            self.params.set_value(par, x_best);
         }
     }
 
     #[expect(
         clippy::cast_precision_loss,
         reason = "the count is far below 2^53, so the conversion is exact"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the scan methods read this parameter first and document the panic"
     )]
     fn scan_points(
         &self,
@@ -238,20 +256,25 @@ impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
         low: f64,
         high: f64,
         values: &[f64],
+        mut keep_going: impl FnMut() -> bool,
     ) -> Vec<(f64, f64)> {
         let step = (high - low) / nsteps as f64;
         let mut pars = values.to_vec();
         (0..=nsteps)
-            .map(|i| {
+            .map_while(|i| {
                 let x = low + i as f64 * step;
                 pars[par] = x;
                 let f = self.fcn.value(&pars);
-                (x, f)
+                keep_going().then_some((x, f))
             })
             .collect()
     }
 
     #[cfg(feature = "parallel")]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the scan methods read this parameter first and document the panic"
+    )]
     fn scan_point(&self, par: usize, x: f64, values: &[f64]) -> (f64, f64) {
         let mut pars = values.to_vec();
         pars[par] = x;
@@ -292,7 +315,7 @@ impl<'a, F: FCN + ?Sized> MnParameterScan<'a, F> {
         low: f64,
         high: f64,
     ) -> (usize, f64, f64, Vec<f64>) {
-        let nsteps = nsteps.clamp(2, 101);
+        let nsteps = nsteps.max(2);
         let p = self.params.trafo().parameter(par);
         let val = p.value();
         let err = p.error();
@@ -356,6 +379,14 @@ pub struct MnScan<'a, F: FCN + ?Sized> {
     minimum: &'a FunctionMinimum,
 }
 
+impl<F: FCN + ?Sized> fmt::Debug for MnScan<'_, F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MnScan")
+            .field("minimum", &self.minimum)
+            .finish_non_exhaustive()
+    }
+}
+
 impl<'a, F: FCN + ?Sized> MnScan<'a, F> {
     /// Create a new high-level scan from a minimization result.
     pub fn new(fcn: &'a F, minimum: &'a FunctionMinimum) -> Self {
@@ -364,7 +395,8 @@ impl<'a, F: FCN + ?Sized> MnScan<'a, F> {
 
     /// Scan an external parameter, returning pairs of external values and objective values.
     ///
-    /// `nsteps` is clamped to 2 through 101 intervals; both endpoints are included.
+    /// `nsteps` is the number of intervals, at least 2. Both endpoints are included, so the result has
+    /// `nsteps + 1` points and takes as many calls. ROOT counts points and puts the start point in front.
     /// Nearly equal bounds select the current value plus or minus twice its error.
     /// Bounds are clipped to parameter limits.
     ///
@@ -383,6 +415,32 @@ impl<'a, F: FCN + ?Sized> MnScan<'a, F> {
     #[must_use]
     pub fn scan(&self, par: usize, nsteps: usize, low: f64, high: f64) -> Vec<(f64, f64)> {
         self.scan_serial(par, nsteps, low, high)
+    }
+
+    /// Scan one parameter, or say that it does not exist. A fixed parameter can be scanned.
+    /// # Examples
+    ///
+    /// ```
+    /// use minuit2::{MnMigrad, MnScan};
+    /// let f = |p: &[f64]| p[0] * p[0];
+    /// let minimum = MnMigrad::new().add("x", 1.0, 0.1).minimize(&f);
+    /// let scan = MnScan::new(&f, &minimum);
+    /// assert_eq!(scan.try_scan(0, 10, -1.0, 1.0)?.len(), 11);
+    /// assert!(scan.try_scan(1, 10, -1.0, 1.0).is_err());
+    /// # Ok::<(), minuit2::ParameterError>(())
+    /// ```
+    ///
+    /// # Errors
+    /// Returns an error if the parameter does not exist.
+    pub fn try_scan(
+        &self,
+        par: usize,
+        nsteps: usize,
+        low: f64,
+        high: f64,
+    ) -> Result<Vec<(f64, f64)>, ParameterError> {
+        check_known(self.minimum, par)?;
+        Ok(self.scan(par, nsteps, low, high))
     }
 
     /// Serial scan implementation.
@@ -404,6 +462,44 @@ impl<'a, F: FCN + ?Sized> MnScan<'a, F> {
         let mut scanner =
             MnParameterScan::new(self.fcn, self.build_user_parameters(), self.minimum.fval());
         scanner.scan_serial(par, nsteps, low, high)
+    }
+
+    /// Scan like [`scan`](Self::scan), but stop when `keep_going` returns false.
+    ///
+    /// `keep_going` is called after each call of the function. When it returns false, the scan ends,
+    /// and the result has the points before that call. Use it when the function can fail, or to cancel a
+    /// long scan.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use minuit2::MnMigrad;
+    /// use std::cell::Cell;
+    /// let minimum = MnMigrad::new().add("x", 0.0, 0.1).minimize(&|p: &[f64]| p[0] * p[0]);
+    /// let failed = Cell::new(false);
+    /// let f = |p: &[f64]| {
+    ///     failed.set(p[0] > 0.5);
+    ///     p[0] * p[0]
+    /// };
+    /// let points = minuit2::MnScan::new(&f, &minimum).scan_while(0, 4, 0.0, 1.0, || !failed.get());
+    /// assert_eq!(points, [(0.0, 0.0), (0.25, 0.0625), (0.5, 0.25)]);
+    /// ```
+    ///
+    /// # Panics
+    /// Panics if the external parameter index is out of range.
+    #[must_use]
+    pub fn scan_while(
+        &self,
+        par: usize,
+        nsteps: usize,
+        low: f64,
+        high: f64,
+        keep_going: impl FnMut() -> bool,
+    ) -> Vec<(f64, f64)> {
+        let scanner =
+            MnParameterScan::new(self.fcn, self.build_user_parameters(), self.minimum.fval());
+        let (nsteps, low, high, values) = scanner.setup_scan(par, nsteps, low, high);
+        scanner.scan_points(par, nsteps, low, high, &values, keep_going)
     }
 
     /// Parallel scan implementation (requires `parallel` feature).

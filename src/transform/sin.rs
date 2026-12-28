@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 use std::f64::consts::FRAC_PI_2;
 
 use super::ParameterTransform;
@@ -19,6 +20,7 @@ use crate::precision::MnMachinePrecision;
 /// let internal = t.ext2int(2.0, 4.0, 0.0, &MnMachinePrecision::new());
 /// assert!((t.int2ext(internal, 4.0, 0.0) - 2.0).abs() < 1e-12);
 /// ```
+#[derive(Debug)]
 pub struct SinTransform;
 
 impl SinTransform {
@@ -49,7 +51,21 @@ impl SinTransform {
 impl ParameterTransform for SinTransform {
     fn int2ext(&self, angle: f64, upper: f64, lower: f64) -> f64 {
         let width = upper - lower;
-        lower + 0.5 * width * (angle.sin() + 1.0)
+        let external = lower + 0.5 * width * (angle.sin() + 1.0);
+        // Rounding of the sum can go past a limit, and the function can be undefined there.
+        // ROOT computes the sum in long double and does not hold it.
+        if external.is_nan() || !width.is_finite() {
+            // The width of the limits is too large for a number. A limit would hide that.
+            return external;
+        }
+        let (lowest, highest) = (lower.min(upper), lower.max(upper));
+        if external > highest {
+            highest
+        } else if external < lowest {
+            lowest
+        } else {
+            external
+        }
     }
 
     fn ext2int(&self, value: f64, upper: f64, lower: f64, prec: &MnMachinePrecision) -> f64 {

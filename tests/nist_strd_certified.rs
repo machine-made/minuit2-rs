@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! NIST `StRD` certified-oracle integration tests.
 //!
 //! These tests fit official NIST Statistical Reference Datasets (`StRD`) for
@@ -23,6 +24,10 @@
 //!
 //! Run:
 //!   `cargo test --test nist_strd_certified -- --nocapture`
+#![expect(
+    clippy::print_stdout,
+    reason = "the test prints the accuracy that it measures"
+)]
 
 use std::fs::File;
 use std::io::{BufRead, BufReader};
@@ -41,11 +46,10 @@ struct NistDataset {
     name: String,
     x: Vec<f64>,
     y: Vec<f64>,
-    #[allow(dead_code)]
     start1: Vec<f64>,
     start2: Vec<f64>,
     certified: Vec<f64>,
-    #[allow(dead_code)]
+    #[expect(dead_code, reason = "part of the file format")]
     certified_rss: f64,
 }
 

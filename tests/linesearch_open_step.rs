@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Regression: after the line search opens the step from the best point, the
 //! bounds of the next parabola step must move with that point.
 //!

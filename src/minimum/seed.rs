@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Initial state for a minimizer: starting point + gradient + error matrix.
 //!
 //! The seed is constructed by a seed generator and passed to a minimum builder.

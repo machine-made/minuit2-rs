@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Internal parameter values at a point in the minimization.
 //!
 //! Stores the parameter vector in internal space, step sizes, and function

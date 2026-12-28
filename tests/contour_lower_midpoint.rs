@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Contour tracing stops if refinement disproves the fitted minimum.
 
 use minuit2::{MnContours, MnHesse, MnMigrad};

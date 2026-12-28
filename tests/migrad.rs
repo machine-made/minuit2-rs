@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Tests numerical Migrad minimization and result reporting.
 use nalgebra::DVector;
 mod common;

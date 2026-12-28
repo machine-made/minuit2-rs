@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Parameter transformations between external (user) and internal (optimizer) spaces.
 //!
 //! Bounded parameters are transformed to an unbounded internal space so the
