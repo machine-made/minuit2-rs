@@ -387,15 +387,13 @@ fn escape_negative_curvature_with(
     recompute_gradient: &mut impl FnMut(&MinimumParameters, &FunctionGradient) -> FunctionGradient,
 ) -> (MinimumParameters, FunctionGradient) {
     let n = gradient.g2().len();
-    let mut iter = 0usize;
 
     // Mirrors ROOT NegativeG2LineSearch.cxx:62-123 (v6-36-08): repair one
     // offending coordinate per pass, then recompute the full gradient before
     // scanning again. Rust permits one extra pass to preserve the established
     // start-at-limit escape regression at zero-Jacobian transform singularities.
-    loop {
-        let mut iterate = false;
-
+    let passes = n.saturating_add(1).saturating_mul(2);
+    'pass: for _ in 0..passes {
         for i in 0..n {
             if gradient.g2()[i] <= 0.0 {
                 let mut step = DVector::zeros(n);
@@ -439,15 +437,12 @@ fn escape_negative_curvature_with(
                     return (params, gradient);
                 }
 
-                iterate = true;
-                break;
+                continue 'pass;
             }
         }
 
-        if !(iter <= n.saturating_mul(2) && iterate) {
-            break;
-        }
-        iter = iter.saturating_add(1);
+        // No coordinate needs a repair.
+        break;
     }
 
     (params, gradient)
@@ -619,6 +614,37 @@ mod tests {
             &mut |_, _| FunctionGradient::new(one(0.0), one(1.0), one(0.1)),
         );
         points.take().first().copied()
+    }
+
+    /// Each pass repairs one coordinate. It ends after two passes per coordinate and two more, one
+    /// of them more than in ROOT, also if the curvature stays negative.
+    #[test]
+    fn repairs_of_a_negative_curvature_come_to_an_end() {
+        for n in 1..=3 {
+            let trafo = MnUserTransformation::new(
+                (0..n)
+                    .map(|i| MinuitParameter::new(i, format!("x{i}"), 0.0, 0.1))
+                    .collect(),
+            );
+            let all = |x| DVector::from_element(n, x);
+            let repairs = |curvature_after: f64| {
+                let mut count = 0;
+                let _ = escape_negative_curvature_with(
+                    &MnFcn::new(&|p: &[f64]| p.iter().sum(), &trafo),
+                    MinimumParameters::new(all(0.0), 0.0),
+                    FunctionGradient::new(all(1.0), all(-1.0), all(0.1)),
+                    &trafo,
+                    true,
+                    &mut |_, _| {
+                        count += 1;
+                        FunctionGradient::new(all(1.0), all(curvature_after), all(0.1))
+                    },
+                );
+                count
+            };
+            assert_eq!(repairs(-1.0), 2 * n + 2);
+            assert_eq!(repairs(1.0), 1);
+        }
     }
 
     #[test]
