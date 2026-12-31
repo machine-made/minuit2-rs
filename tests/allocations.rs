@@ -58,3 +58,25 @@ fn rosenbrock_migrad_allocation_budget() {
     // out of the full fit, including construction and the final Hesse pass.
     assert!(allocations.count_total <= 500, "{allocations:?}");
 }
+
+#[test]
+fn adding_parameters_grows_the_index_with_the_vectors() {
+    let mut params: Vec<_> = (0..1024)
+        .map(|i| MinuitParameter::new(i, format!("p{i}"), 1.0, 0.1))
+        .collect();
+    let mut trafo = MnUserTransformation::new(Vec::new());
+    // Names belong to the caller. Count the parameter vector and the two
+    // index vectors while adding a mix of free and fixed parameters.
+    let allocations = measure(|| {
+        for param in params.drain(..) {
+            let ext = trafo.add(param);
+            if ext % 2 == 0 {
+                trafo.fix(ext);
+            }
+        }
+    });
+    assert_eq!(trafo.variable_parameters(), 512);
+    // Three doubling vectors grow at most 11 times each to reach 1024.
+    // Allow another doubling series for allocator and toolchain variation.
+    assert!(allocations.count_total <= 44, "{allocations:?}");
+}

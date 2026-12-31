@@ -95,13 +95,8 @@ impl FunctionMinimum {
         let trafo = seed.trafo();
         let internal = last.parameters().vec().as_slice();
         let valid = last.is_valid();
-        let external = if valid {
-            trafo.transform(internal)
-        } else {
-            trafo.params()
-        };
         let cov_is_valid = valid && last.error().is_valid();
-        let mut ext_cov_opt = if cov_is_valid {
+        let ext_cov_opt = if cov_is_valid {
             let mut cov = trafo.int2ext_covariance(internal, last.error().matrix());
             for v in cov.data_mut().iter_mut() {
                 *v *= 2.0 * up;
@@ -128,7 +123,12 @@ impl FunctionMinimum {
             // Without an error matrix the error is the step, as in ROOT
             // MnUserParameterState(MinimumState, ...): Parameters().Dirin() mapped by Int2extError.
             let no_matrix = last.error().status() == ErrorMatrixStatus::NotAvailable;
-            let err = match trafo.int_of_ext(i) {
+            let index = trafo.int_of_ext(i);
+            let value = match index {
+                Some(int) if valid => trafo.int2ext(i, internal[int]),
+                _ => p.value(),
+            };
+            let err = match index {
                 Some(int) if cov_is_valid => {
                     let sigma = (2.0 * up * last.error().matrix()[(int, int)]).sqrt();
                     trafo.int2ext_error(i, internal[int], sigma)
@@ -138,7 +138,7 @@ impl FunctionMinimum {
                 }
                 _ => p.error(),
             };
-            Self::add_parameter_from_state(&mut uparams, p, external[i], err);
+            Self::add_parameter_from_state(&mut uparams, p, value, err);
         }
 
         let mut state = MnUserParameterState::new(uparams);
@@ -146,9 +146,9 @@ impl FunctionMinimum {
         state.set_edm(last.edm());
         state.set_nfcn(last.nfcn());
 
-        if let Some(ext_cov) = ext_cov_opt.take() {
-            state.set_covariance(ext_cov.clone());
+        if let Some(ext_cov) = ext_cov_opt {
             let (gcc, _) = global_correlation_coefficients(&ext_cov.to_matrix());
+            state.set_covariance(ext_cov);
             state.set_global_cc(gcc);
         }
         state.set_valid(valid && state.has_finite_errors());

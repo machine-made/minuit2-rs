@@ -44,17 +44,29 @@ struct ParameterIndex {
 
 impl ParameterIndex {
     fn new(parameters: &[MinuitParameter]) -> Self {
-        let mut external = Vec::new();
-        let mut internal = Vec::with_capacity(parameters.len());
-        for (ext, p) in parameters.iter().enumerate() {
+        let mut index = Self {
+            external: Vec::new(),
+            internal: Vec::with_capacity(parameters.len()),
+        };
+        index.update_from(parameters, 0);
+        index
+    }
+
+    /// An edit at `start` cannot change any earlier index. In particular,
+    /// appending a parameter only appends its entries to the two vectors.
+    fn update_from(&mut self, parameters: &[MinuitParameter], start: usize) {
+        self.internal.truncate(start);
+        while self.external.last().is_some_and(|&ext| ext >= start) {
+            self.external.pop();
+        }
+        for (ext, p) in parameters.iter().enumerate().skip(start) {
             if p.is_fixed() {
-                internal.push(None);
+                self.internal.push(None);
             } else {
-                internal.push(Some(external.len()));
-                external.push(ext);
+                self.internal.push(Some(self.external.len()));
+                self.external.push(ext);
             }
         }
-        Self { external, internal }
     }
 }
 
@@ -503,7 +515,7 @@ impl MnUserTransformation {
     pub fn add(&mut self, param: MinuitParameter) -> usize {
         let ext = self.parameters.len();
         self.parameters.push(param);
-        self.rebuild_index();
+        self.update_index(ext);
         ext
     }
 
@@ -513,7 +525,7 @@ impl MnUserTransformation {
     /// Panics if the external parameter index is out of range.
     pub fn fix(&mut self, ext: usize) {
         self.parameter_to_set(ext).fix();
-        self.rebuild_index();
+        self.update_index(ext);
     }
 
     /// Release parameter at external index. Adds back to internal space.
@@ -522,11 +534,13 @@ impl MnUserTransformation {
     /// Panics if the external parameter index is out of range.
     pub fn release(&mut self, ext: usize) {
         self.parameter_to_set(ext).release();
-        self.rebuild_index();
+        self.update_index(ext);
     }
 
-    fn rebuild_index(&mut self) {
-        self.index = ParameterIndex::new(&self.parameters);
+    fn update_index(&mut self, ext: usize) {
+        // An earlier direct edit through parameter_mut may affect any index.
+        let start = if self.index_is_stale { 0 } else { ext };
+        self.index.update_from(&self.parameters, start);
         self.index_is_stale = false;
     }
 
@@ -563,6 +577,43 @@ impl MnUserTransformation {
 mod tests {
     use super::*;
     use nalgebra::DMatrix;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn editing_the_index_preserves_free_parameter_order(
+            edits in proptest::collection::vec((0u8..6, 0usize..64), 1..100),
+        ) {
+            let mut t = MnUserTransformation::new(Vec::new());
+            for (action, position) in edits {
+                let n = t.parameters_len();
+                let i = position % n.max(1);
+                match action {
+                    0 if n > 0 => t.fix(i),
+                    1 if n > 0 => t.release(i),
+                    2 if n > 0 => t.parameter_mut(i).fix(),
+                    3 if n > 0 => t.parameter_mut(i).release(),
+                    4 => { t.add(MinuitParameter::constant(n, "constant", 0.0)); }
+                    _ => { t.add(MinuitParameter::new(n, "free", 1.0, 0.1)); }
+                }
+
+                // Reconstruct both directions independently from the flags.
+                let index = t.current_index();
+                let mut free = 0;
+                for (ext, p) in t.parameters().iter().enumerate() {
+                    if p.is_fixed() {
+                        prop_assert_eq!(index.internal[ext], None);
+                    } else {
+                        prop_assert_eq!(index.internal[ext], Some(free));
+                        prop_assert_eq!(index.external[free], ext);
+                        free += 1;
+                    }
+                }
+                prop_assert_eq!(index.external.len(), free);
+                prop_assert_eq!(index.internal.len(), t.parameters_len());
+            }
+        }
+    }
 
     #[test]
     fn variable_count() {
