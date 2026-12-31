@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `FCN::second_derivative_always_vanishes` for objectives with known zero mixed derivatives. Numerical Hesse saves one call for each declared pair. The default still evaluates every pair
 - Improved Migrad and Hesse reuse storage across objective calls and derivative probes. Migrad updates the covariance in one pass without forming temporary matrices
 - Fixed `MnLeastSquares` accepts a tolerance of zero, and a fit without free parameters, for any call limit. Both were reported as not valid. With a tolerance of zero, the fit now ends at the same smallest stopping value as Migrad
 - Fixed `MnLeastSquares` accepts a parameter that moves far from its start but stays within its own error. The result was right, but `FunctionMinimum::is_unproven` was set. You notice this if a parameter has a weak effect or a very small unit

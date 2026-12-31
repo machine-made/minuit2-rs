@@ -123,7 +123,8 @@ pub fn calculate(
         return super::analytical::calculate(fcn.fcn(), state, trafo);
     }
 
-    let n = trafo.variable_parameters();
+    let external = trafo.variable_indices();
+    let n = external.len();
     let eps2 = trafo.precision().eps2();
     let up = fcn.up();
     let x = state.parameters().vec();
@@ -159,8 +160,7 @@ pub fn calculate(
     let mut probe = x.clone();
     let mut yy = DVector::zeros(n);
 
-    for i in 0..n {
-        let ext_idx = trafo.ext_of_int(i);
+    for (i, &ext_idx) in external.iter().enumerate() {
         let xi = x[i];
         let p = trafo.parameter(ext_idx);
         let has_limits = p.has_limits() || p.has_lower_limit() || p.has_upper_limit();
@@ -273,10 +273,15 @@ pub fn calculate(
     }
 
     // Off-diagonal: H(i,j) = (f(x+di*ei+dj*ej) + f0 - f(x+di*ei) - f(x+dj*ej)) / (di*dj)
-    for i in 0..n {
+    for (i, &ext_i) in external.iter().enumerate() {
         let di = hessian_gstep[i];
         probe[i] = x[i] + di;
-        for j in i.saturating_add(1)..n {
+        for (j, &ext_j) in external.iter().enumerate().skip(i.saturating_add(1)) {
+            // The matrix starts at zero. ROOT 6.42 asks the objective about
+            // external indices, since fixed parameters have no matrix row.
+            if fcn.fcn().second_derivative_always_vanishes(ext_i, ext_j) {
+                continue;
+            }
             let dj = hessian_gstep[j];
             probe[j] = x[j] + dj;
             let fpp = fcn.call(probe.as_slice());

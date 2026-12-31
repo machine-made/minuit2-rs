@@ -147,6 +147,15 @@ impl MnUserTransformation {
         }
     }
 
+    /// External indices in free-parameter order. A matrix sweep needs the
+    /// current mapping once, even if `parameter_mut` invalidated the cache.
+    pub(crate) fn variable_indices(&self) -> Cow<'_, [usize]> {
+        match self.current_index() {
+            Cow::Borrowed(index) => Cow::Borrowed(&index.external),
+            Cow::Owned(index) => Cow::Owned(index.external),
+        }
+    }
+
     /// Return all parameter values in external order.
     #[must_use]
     pub fn params(&self) -> Vec<f64> {
