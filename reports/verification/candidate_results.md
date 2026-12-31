@@ -29,7 +29,7 @@ python3 -I scripts/parity_ulp.py --workloads "$spec" --ref-dir "$out/raw/ref" --
 
 ## Independent checks
 
-- [Christoph Deil’s circle](https://github.com/cdeil/minuit-checks/tree/becd2699babe37caf4425f8f7a3b2340e71ac526/checks/profiles)
+- [Circle profile check](https://github.com/cdeil/minuit-checks/tree/becd2699babe37caf4425f8f7a3b2340e71ac526/checks/profiles)
   has 64 vertices. Maximum absolute error in squared radius was 1.55% for
   all three references and 0.96% for default Rust. Both exceed the 0.1%
   target. The separate correction at `2bd94cc` reached 3.33e-16. It changed
