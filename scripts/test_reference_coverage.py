@@ -123,6 +123,43 @@ class CoverageTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "missing definition"):
                     mapping.executed_symbols(csv_path)
 
+    def test_only_code_and_tests_that_run_count_as_definitions(self) -> None:
+        source = mapping.read_csv(mapping.EXECUTED_SYMBOLS)[0]
+        csv_path = self.root / "links.csv"
+        with csv_path.open("w", newline="") as output:
+            writer = csv.DictWriter(output, fieldnames=list(source))
+            writer.writeheader()
+            names = {"rust_symbol": "work", "test_symbol": "works"}
+            files = {"rust_file": "src/a.rs", "test_file": "src/a.rs"}
+            writer.writerow({**source, **names, **files})
+        (self.root / "src").mkdir()
+        work = "pub(crate) fn work() {}\n"
+        accepted = (
+            work + "#[test]\nfn works() {}",
+            work + '#[test]\n#[should_panic(expected = "ignore")]\nfn works() {}',
+            "#[must_use]\n" + work + "/// \u00c9tat\n#[cfg(a)]\n#[test]\nfn works() {}",
+        )
+        rejected = (
+            "// " + work + "#[test]\nfn works() {}",
+            "/*\n" + work + "*/\n#[test]\nfn works() {}",
+            'const A: &str = "\n' + work + '";\n#[test]\nfn works() {}',
+            work + "fn works() {}",
+            work + "/*\n#[test]\nfn works() {}\n*/",
+            work + "// #[test]\nfn works() {}",
+            work + "#[test]\n#[ignore]\nfn works() {}",
+            work + "#[ignore]\n#[test]\nfn works() {}",
+            work + '#[test]\n#[cfg(a)]\n#[ignore = "slow"]\nfn works() {}',
+        )
+        with patch.object(mapping, "REPO_ROOT", self.root):
+            for text in accepted + rejected:
+                (self.root / "src/a.rs").write_text(text, encoding="utf-8")
+                with self.subTest(text=text):
+                    if text in accepted:
+                        self.assertEqual(len(mapping.executed_symbols(csv_path)), 1)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "missing definition"):
+                            mapping.executed_symbols(csv_path)
+
 
 if __name__ == "__main__":
     unittest.main()

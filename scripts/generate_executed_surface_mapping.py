@@ -24,6 +24,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
+from check_rules import code_only
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_EXECUTED_CSV = (
     REPO_ROOT
@@ -136,11 +138,22 @@ def executed_symbols(path: Path) -> dict[tuple[str, str], dict[str, str]]:
                     0
                 ] not in {"src", "tests"}:
                     raise ValueError(f"expected Rust source for {key}: {file}")
-                sources[file] = source.read_text()
-            definition = rf"^\s*(?:pub(?:\([^)]*\))?\s+)?fn\s+{re.escape(name)}\b"
-            if kind == "test":
-                definition = r"^\s*#\[test\]\s*(?:#\[[^\]]*\]\s*)*" + definition[1:]
-            if not re.search(definition, sources[file], re.MULTILINE):
+                sources[file] = code_only(source.read_text(encoding="utf-8"))
+            definitions = re.finditer(
+                r"^\s*((?:#\s*\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?"
+                rf"fn\s+{re.escape(name)}\b",
+                sources[file],
+                re.MULTILINE,
+            )
+            # A regression must be a test that the normal run does not skip.
+            if not any(
+                kind == "rust"
+                or (
+                    re.search(r"#\s*\[\s*test\s*\]", found[1])
+                    and not re.search(r"\bignore\b", found[1])
+                )
+                for found in definitions
+            ):
                 raise ValueError(f"missing definition for {key}: {file}::{name}")
         links[key] = row
     return links
