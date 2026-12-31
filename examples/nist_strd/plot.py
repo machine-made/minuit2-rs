@@ -3,8 +3,8 @@
 Create NIST StRD fit figures from examples/nist_strd/output/nist_*.csv.
 """
 
-from pathlib import Path
 import csv
+from pathlib import Path
 
 import matplotlib
 

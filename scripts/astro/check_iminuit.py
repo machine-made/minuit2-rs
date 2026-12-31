@@ -400,6 +400,13 @@ def make_fit(
     return fit
 
 
+def fitted_value(fit: Minuit) -> float:
+    """Return the function value of a fit. A fit without one stops the check."""
+    if fit.fval is None:
+        raise SystemExit("iminuit gave no function value")
+    return fit.fval
+
+
 def compare_errors(
     parameters: Sequence[Mapping[str, Any]],
     errors: Mapping[str, float],
@@ -471,7 +478,7 @@ def compare_contour(
         for axis in axes:
             profile.fixed[names[axis]] = True
         profile.migrad()
-        dev = abs(profile.fval - minimum - 1.0)
+        dev = abs(fitted_value(profile) - minimum - 1.0)
         if math.isnan(dev) or dev > max_dev:
             max_dev = dev
         passed = passed and profile.valid and not (dev > 0.01 or math.isnan(dev))
@@ -491,7 +498,9 @@ def compare_case(name: str) -> bool:
     fit = make_fit(name, chi2, starts, steps, limits, names)
     fit.strategy = 2
     fit.migrad()
-    chi2_rel = abs(fit.fval - reference["chi2"]) / max(abs(reference["chi2"]), 1e-12)
+    chi2_rel = abs(fitted_value(fit) - reference["chi2"]) / max(
+        abs(reference["chi2"]), 1e-12
+    )
     chi2_ok = math.isfinite(chi2_rel) and chi2_rel <= 1e-6
     fresh = make_fit(
         name,
@@ -507,7 +516,9 @@ def compare_case(name: str) -> bool:
     max_value = 0.0
     worst_value = ""
     max_error, worst_error = compare_errors(
-        reference["parameters"], fresh.errors.to_dict(), fresh.fixed.to_dict()
+        reference["parameters"],
+        fresh.errors.to_dict(),
+        dict(zip(names, map(bool, fresh.fixed))),
     )
     for parameter in reference["parameters"]:
         key = parameter["name"]
@@ -515,7 +526,9 @@ def compare_case(name: str) -> bool:
         rel = abs(fit.values[key] - value) / max(abs(value), 1e-12)
         if math.isnan(rel) or rel > max_value:
             max_value, worst_value = rel, key
-    contour_ok, max_contour_dev = compare_contour(name, chi2, reference, fit.fval)
+    contour_ok, max_contour_dev = compare_contour(
+        name, chi2, reference, fitted_value(fit)
+    )
     passed = (
         fit.valid
         and fresh.valid

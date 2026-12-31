@@ -23,14 +23,13 @@ import re
 import shutil
 import statistics
 import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-
 
 CASES: list[tuple[str, str]] = [
     ("noaa_co2", "NOAA CO2"),
@@ -47,8 +46,8 @@ def quantile(values: list[float], q: float) -> float:
         return values[0]
     s = sorted(values)
     idx = q * (len(s) - 1)
-    lo = int(math.floor(idx))
-    hi = int(math.ceil(idx))
+    lo = math.floor(idx)
+    hi = math.ceil(idx)
     if lo == hi:
         return s[lo]
     w = idx - lo
@@ -128,7 +127,7 @@ def parse_bench_times(stdout: str, stderr: str, cmd: list[str]) -> list[float]:
 
 
 def run_capture(cmd: list[str]) -> tuple[int, str, str]:
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, check=False, capture_output=True, text=True)
     return p.returncode, p.stdout, p.stderr
 
 
@@ -143,7 +142,7 @@ def collect_environment(
     cpu_core: int | None, strict_env: bool
 ) -> tuple[dict[str, object], list[str], list[str], bool]:
     env: dict[str, object] = {
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "timestamp_utc": datetime.now(UTC).isoformat(),
         "platform": platform.platform(),
         "system": platform.system(),
         "release": platform.release(),
@@ -190,7 +189,7 @@ def collect_environment(
                 governors.append(gp.read_text(encoding="utf-8").strip())
             except OSError:
                 continue
-        unique_governors = sorted(set(g for g in governors if g))
+        unique_governors = sorted({g for g in governors if g})
 
         no_turbo = None
         no_turbo_path = Path("/sys/devices/system/cpu/intel_pstate/no_turbo")
@@ -623,7 +622,12 @@ def main() -> None:
             ha="center",
             va="bottom",
             fontsize=8,
-            bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="#888", alpha=0.7),
+            bbox={
+                "boxstyle": "round,pad=0.2",
+                "fc": "white",
+                "ec": "#888",
+                "alpha": 0.7,
+            },
         )
 
     fig.text(

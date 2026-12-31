@@ -12,9 +12,8 @@ Output:
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
-
+from pathlib import Path
 
 BLOCK_RE = re.compile(
     r"(?m)^(?P<name>[^\n].+?)\n"

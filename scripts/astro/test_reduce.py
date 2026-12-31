@@ -35,7 +35,7 @@ class TransitReductionTest(unittest.TestCase):
                 reduce.check_pins()
 
     def test_phase_in_days_becomes_orbital_cycles(self) -> None:
-        points = [
+        points: list[dict[str, float | None]] = [
             {"PHASE": phase * reduce.WASP18_PERIOD_DAYS, "LC_DETREND": 0.99}
             for phase in (-0.08, 0.08)
             for _ in range(5)

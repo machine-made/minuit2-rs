@@ -256,10 +256,7 @@ def _run(fn, M):
 
 
 def _to_floats(v):
-    out = []
-    for x in v:
-        out.append(float(x) if not isinstance(x, bool) else float(x))
-    return out
+    return [float(x) for x in v]
 
 
 def main():

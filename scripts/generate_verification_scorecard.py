@@ -24,9 +24,9 @@ import json
 import re
 import subprocess
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-
+from typing import TypedDict
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKLOADS_PATH = REPO_ROOT / "verification" / "workloads" / "root_minuit2_v6_36_08.json"
@@ -180,7 +180,17 @@ def parse_reference_coverage_manifest(path: Path) -> dict[str, object] | None:
     }
 
 
-def parse_executed_surface_manifest(path: Path) -> dict[str, object] | None:
+class ExecutedSurface(TypedDict):
+    """The counts of the executed-surface manifest that the scorecard shows."""
+
+    executed_functions_total: int
+    mapped_implemented_total: int
+    unmapped_total: int
+    priority_counts: dict[str, int]
+    gate_pass: bool
+
+
+def parse_executed_surface_manifest(path: Path) -> ExecutedSurface | None:
     if not path.exists():
         return None
     data = json.loads(path.read_text())
@@ -241,7 +251,7 @@ def main() -> int:
     full_100_verifiable = full_1to1_gate and diff_counts["warn"] == 0
 
     manifest = {
-        "generated_at_utc": datetime.now(timezone.utc)
+        "generated_at_utc": datetime.now(UTC)
         .replace(microsecond=0)
         .isoformat()
         .replace("+00:00", "Z"),

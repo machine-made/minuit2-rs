@@ -22,7 +22,6 @@ import tempfile
 from pathlib import Path
 from types import ModuleType
 
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROGRAM = Path(__file__).resolve().parent / "random_fits.rs"
 

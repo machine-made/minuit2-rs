@@ -61,7 +61,7 @@ class ResultParser(html.parser.HTMLParser):
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
-    def log_message(self, *_args: object) -> None:
+    def log_message(self, format: str, *args: object) -> None:
         pass
 
     def translate_path(self, path: str) -> str:

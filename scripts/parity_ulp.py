@@ -247,11 +247,14 @@ def compare_number(result: FieldResult, reference: Number, candidate: Number) ->
         if error:
             result.worst_abs_index = result.path
         failed |= a == b == 0.0 and bool(result.sign_mismatch)
-        if not exact and result.tolerance is not None:
-            if "bound" not in result.tolerance:
-                atol = cast("float", result.tolerance["atol"])
-                rtol = cast("float", result.tolerance["rtol"])
-                failed |= error > max(atol, rtol * scale)
+        if (
+            not exact
+            and result.tolerance is not None
+            and "bound" not in result.tolerance
+        ):
+            atol = cast("float", result.tolerance["atol"])
+            rtol = cast("float", result.tolerance["rtol"])
+            failed |= error > max(atol, rtol * scale)
     # A bound holds for each value, also for integers and nonfinite values.
     if result.tolerance is not None and "bound" in result.tolerance:
         bound = cast("float", result.tolerance["bound"])

@@ -10,6 +10,7 @@ import argparse
 import csv
 import hashlib
 import io
+import itertools
 import json
 import math
 import re
@@ -88,7 +89,7 @@ def blazar(data: bytes) -> None:
     ts = sed["ts"]
     rows = []
     edges = [10 ** (-1 + 0.1 * i) for i in range(35)]
-    for lo, hi in zip(edges[:-1], edges[1:]):
+    for lo, hi in itertools.pairwise(edges):
         keep = (
             (energy >= lo)
             & (energy < hi)

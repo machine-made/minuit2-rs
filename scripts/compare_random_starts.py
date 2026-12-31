@@ -25,7 +25,6 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PROGRAM = REPO_ROOT / "verification" / "random_starts.rs"
 TOOLCHAIN = REPO_ROOT / "rust-toolchain.toml"

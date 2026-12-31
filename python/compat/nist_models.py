@@ -8,10 +8,10 @@ transcribed from the NIST Model sections (also mirrored in
 
 from __future__ import annotations
 
+import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
-import math
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = ROOT / "examples" / "data" / "nist"
@@ -49,7 +49,9 @@ def _parse_floats(text: str) -> list[float]:
 
 def _parse_dat(
     name: str, nparams: int
-) -> tuple[tuple[float, ...], tuple[float, ...], tuple[float, ...], float]:
+) -> tuple[
+    tuple[float, ...], tuple[float, ...], tuple[float, ...], tuple[float, ...], float
+]:
     path = DATA_DIR / f"{name}.dat"
     if not path.exists():
         raise FileNotFoundError(f"missing NIST data file: {path}")

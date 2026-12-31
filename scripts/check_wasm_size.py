@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Check the optimized browser package's compressed WebAssembly size."""
 
-import subprocess
 import os
+import subprocess
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent

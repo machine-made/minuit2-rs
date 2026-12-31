@@ -208,7 +208,12 @@ def our_results(revision: str, cases: list[Case]) -> list[Result]:
         }
         # The test compares with ROOT, so it fails here. It writes the results before that.
         run = subprocess.run(
-            TEST, cwd=source, env=environment, capture_output=True, text=True
+            TEST,
+            check=False,
+            cwd=source,
+            env=environment,
+            capture_output=True,
+            text=True,
         )
         if not path.is_file():
             sys.exit(f"{revision} gives no results\n{run.stderr}")
@@ -307,7 +312,11 @@ def quadratic_profile(case: Case, held: int, places: Array) -> Array:
     lowest = np.full(len(places), np.inf)
     # Each other parameter is at its lower limit, at its upper limit, or inside.
     for choice in itertools.product((0, 1, 2), repeat=len(others)):
-        at_limit = {i: limits[i][end] for i, end in zip(others, choice) if end < 2}
+        at_limit = {
+            i: limits[i][0] if end == 0 else limits[i][1]
+            for i, end in zip(others, choice)
+            if end < 2
+        }
         if not all(np.isfinite(limit) for limit in at_limit.values()):
             continue
         point = np.zeros((size, len(places)))
@@ -378,7 +387,7 @@ def decay_profile(case: Case, held: int, places: Array) -> Array:
         best = values.argmin(axis=1)[:, None]
         # Look closer between the neighbours of the best rate.
         left = np.take_along_axis(steps, np.maximum(best - 1, 0), 1)
-        right = np.take_along_axis(steps, np.minimum(best + 1, steps.shape[1] - 1), 1)
+        right = np.take_along_axis(steps, np.minimum(best + 1, steps.shape[-1] - 1), 1)
         steps = left + (right - left) * np.linspace(0, 1, 25)
     return lowest
 

@@ -30,8 +30,7 @@ def run(cmd: list[str], env: dict[str, str]) -> None:
         cwd=REPO,
         env=env,
         check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         text=True,
     )
 

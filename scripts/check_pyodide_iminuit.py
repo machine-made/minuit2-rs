@@ -17,7 +17,7 @@ X_TOLERANCE = 1e-6
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
-    def log_message(self, *_args: object) -> None:
+    def log_message(self, format: str, *args: object) -> None:
         pass
 
 

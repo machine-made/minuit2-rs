@@ -3,8 +3,8 @@
 Create CERN dimuon fit figures from examples/cern_dimuon/output/cern_*_curve.csv.
 """
 
-from pathlib import Path
 import csv
+from pathlib import Path
 
 import matplotlib
 

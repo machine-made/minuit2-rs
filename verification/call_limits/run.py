@@ -23,7 +23,6 @@ import tempfile
 from pathlib import Path
 from types import ModuleType
 
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 SOURCE = REPO_ROOT / "third_party" / "root_ref"
@@ -53,7 +52,12 @@ def root_lines(starts: int, work: Path) -> list[str]:
         sys.exit("No ROOT library. Run scripts/build_root_reference_runner.sh first.")
     program = work / "fits"
     includes = ["math/minuit2/inc", "math/mathcore/inc", "core/foundation/inc"]
-    command = ["c++", "-std=c++17", "-O2", *(f"-I{SOURCE / path}" for path in includes)]
+    command: list[str | Path] = [
+        "c++",
+        "-std=c++17",
+        "-O2",
+        *(f"-I{SOURCE / path}" for path in includes),
+    ]
     command += [
         HERE / "fits.cpp",
         LIBRARY / "libMinuit2.a",
@@ -65,10 +69,10 @@ def root_lines(starts: int, work: Path) -> list[str]:
 
 def read(name: str, lines: list[str], starts: int) -> Fits:
     """Return the fits of a program by function, start and limit."""
-    fits = {}
+    fits: Fits = {}
     for line in lines:
-        numbers = [int(text) for text in line.split()[:6]]
-        fits[tuple(numbers[:3])] = tuple(numbers[3:])
+        function, start, limit, valid, reported, made = map(int, line.split()[:6])
+        fits[function, start, limit] = valid, reported, made
     if not len(lines) == len(fits) == FUNCTIONS * LIMITS * starts:
         sys.exit(
             f"{name} gives {len(lines)} lines for {FUNCTIONS * LIMITS * starts} fits"

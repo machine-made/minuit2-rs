@@ -24,7 +24,6 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_WORKLOADS = (
     REPO_ROOT / "verification" / "workloads" / "root_minuit2_v6_36_08.json"
@@ -153,7 +152,7 @@ def normalize_file(path: str) -> str:
     p = Path(path)
     try:
         return str(p.resolve().relative_to(REPO_ROOT.resolve()))
-    except Exception:
+    except (OSError, RuntimeError, ValueError):
         return str(p)
 
 

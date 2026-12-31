@@ -15,7 +15,7 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-
+from typing import TypedDict
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ROOT_REF = REPO_ROOT / "third_party" / "root_ref" / "math" / "minuit2"
@@ -237,7 +237,27 @@ def common_strings(a: FileFeatures, b: FileFeatures) -> list[str]:
     return values[:5]
 
 
-def classify(row: dict[str, object]) -> str:
+class PairRow(TypedDict):
+    """One pair of files in the inventory."""
+
+    risk: str
+    rust_file: str
+    upstream_file: str
+    mapped_by_parity: str
+    rust_tokens: int
+    upstream_tokens: int
+    token_cosine: float
+    generic_token_cosine: float
+    identifier_jaccard: float
+    shared_identifiers: int
+    code_shingles: int
+    generic_code_shingles: int
+    comment_shingles: int
+    shared_string_literals: int
+    example_shared_strings: str
+
+
+def classify(row: PairRow) -> str:
     comment_shingles = int(row["comment_shingles"])
     code_shingles = int(row["code_shingles"])
     generic_shingles = int(row["generic_code_shingles"])
@@ -285,7 +305,7 @@ def compare_pair(
     mapped_by_parity: bool,
     code_width: int,
     comment_width: int,
-) -> dict[str, object]:
+) -> PairRow:
     code_shingles = overlap_count(
         shingle_counts(rust.code_tokens, code_width),
         shingle_counts(upstream.code_tokens, code_width),
@@ -299,7 +319,7 @@ def compare_pair(
         shingle_counts(upstream.comment_words, comment_width),
     )
     strings = common_strings(rust, upstream)
-    row: dict[str, object] = {
+    row: PairRow = {
         "risk": "",
         "rust_file": rust.rel,
         "upstream_file": upstream.rel,
@@ -326,7 +346,7 @@ def risk_rank(risk: str) -> int:
     return {"high": 0, "medium": 1, "low-review": 2, "low": 3}.get(risk, 9)
 
 
-def write_csv(rows: list[dict[str, object]], path: Path) -> None:
+def write_csv(rows: list[PairRow], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = [
         "risk",
@@ -352,7 +372,7 @@ def write_csv(rows: list[dict[str, object]], path: Path) -> None:
 
 
 def write_markdown(
-    rows: list[dict[str, object]], path: Path, root_ref: Path, parity_csv: Path
+    rows: list[PairRow], path: Path, root_ref: Path, parity_csv: Path
 ) -> None:
     counts = Counter(str(row["risk"]) for row in rows)
     mapped_counts = Counter(
@@ -526,7 +546,7 @@ def main() -> None:
             if upstream_file in upstream_features:
                 mapped_pairs.add((rust_file, upstream_file))
 
-    rows: list[dict[str, object]] = []
+    rows: list[PairRow] = []
     for rust_file, rust in rust_features.items():
         mapped_upstream = parity.get(rust_file, set())
         candidates = set(mapped_upstream)

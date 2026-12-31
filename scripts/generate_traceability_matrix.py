@@ -19,7 +19,6 @@ import csv
 from collections import Counter, defaultdict
 from pathlib import Path
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_PARITY_CSV = REPO_ROOT / "reports" / "parity" / "functions.csv"
 DEFAULT_WAIVERS_CSV = REPO_ROOT / "verification" / "traceability" / "waivers.csv"

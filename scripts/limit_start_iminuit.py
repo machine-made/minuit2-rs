@@ -17,7 +17,7 @@ Output: one line per case with fval, values, nfcn and valid, then one line with
 the number of cases that failed the check.
 """
 
-from typing import Final, Optional
+from typing import Final
 
 # iminuit 2.33.0 has no type stubs, so basedpyright strict reports them.
 import iminuit  # pyright: ignore[reportMissingTypeStubs]
@@ -26,7 +26,7 @@ from iminuit import Minuit  # pyright: ignore[reportMissingTypeStubs]
 NONE: Final[None] = None
 
 # lower and upper limit of one parameter; None leaves that side open
-Limits = tuple[Optional[float], Optional[float]]
+Limits = tuple[float | None, float | None]
 # name, x start, x limits, y start, y limits, step of x, step of y
 Case = tuple[str, float, Limits, float, Limits, float, float]
 

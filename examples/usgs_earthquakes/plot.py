@@ -3,8 +3,8 @@
 Create USGS Gutenberg-Richter figures from examples/usgs_earthquakes/output/usgs_gutenberg_richter_curve.csv.
 """
 
-from pathlib import Path
 import csv
+from pathlib import Path
 
 import matplotlib
 

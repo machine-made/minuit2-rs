@@ -5,16 +5,17 @@ from __future__ import annotations
 
 import argparse
 import math
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from python.compat.nist_models import dataset_names, load_dataset  # noqa: E402
-from iminuit import Minuit as IMinuit  # noqa: E402
-from minuit2 import Minuit as RMinuit  # noqa: E402
+from iminuit import Minuit as IMinuit
+from minuit2 import Minuit as RMinuit
+
+from python.compat.nist_models import dataset_names, load_dataset
 
 REPORT = ROOT / "reports" / "parity" / "nist_hard_baseline.md"
 
