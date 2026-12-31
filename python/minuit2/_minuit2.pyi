@@ -1,7 +1,7 @@
 """Types of the compiled module. The source is `src/python.rs`."""
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from typing import Any, final
+from typing import Any, Final, final
 
 import numpy as np
 from numpy.typing import NDArray
@@ -118,6 +118,8 @@ class LimitView:
 
 @final
 class Minuit:
+    LEAST_SQUARES: Final[float]
+    LIKELIHOOD: Final[float]
     def __new__(
         cls,
         fcn: Callable[..., float],
