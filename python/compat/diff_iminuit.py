@@ -256,10 +256,7 @@ def _run(fn, M):
 
 
 def _to_floats(v):
-    out = []
-    for x in v:
-        out.append(float(x) if not isinstance(x, bool) else float(x))
-    return out
+    return [float(x) for x in v]
 
 
 def main():
@@ -271,7 +268,9 @@ def main():
             try:
                 a = _to_floats(ri)
                 b = _to_floats(rr)
-                if len(a) == len(b) and np.allclose(a, b, rtol=1e-2, atol=1e-2, equal_nan=True):
+                if len(a) == len(b) and np.allclose(
+                    a, b, rtol=1e-2, atol=1e-2, equal_nan=True
+                ):
                     status = "PASS"
                     detail = ""
                 else:

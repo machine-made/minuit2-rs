@@ -12,9 +12,8 @@ Output:
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
-
+from pathlib import Path
 
 BLOCK_RE = re.compile(
     r"(?m)^(?P<name>[^\n].+?)\n"
@@ -64,11 +63,15 @@ def main() -> None:
     lines.append("# Benchmark Baseline")
     lines.append("")
     lines.append("- Command (default): `cargo bench --bench benchmarks -- --noplot`")
-    lines.append("- Command (parallel): `cargo bench --features parallel --bench benchmarks -- --noplot`")
+    lines.append(
+        "- Command (parallel): `cargo bench --features parallel --bench benchmarks -- --noplot`"
+    )
     lines.append("")
     lines.append("## Median Time By Benchmark")
     lines.append("")
-    lines.append("| Benchmark | Default Median | Parallel Median | Parallel vs Default |")
+    lines.append(
+        "| Benchmark | Default Median | Parallel Median | Parallel vs Default |"
+    )
     lines.append("|---|---:|---:|---:|")
     for name in all_names:
         d = default.get(name)

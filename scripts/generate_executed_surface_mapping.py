@@ -24,15 +24,30 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_EXECUTED_CSV = REPO_ROOT / "reports" / "verification" / "reference_coverage" / "executed_functions.csv"
-DEFAULT_TRACEABILITY_CSV = REPO_ROOT / "reports" / "verification" / "traceability_matrix.csv"
-DEFAULT_WAIVER_RULES_CSV = REPO_ROOT / "verification" / "traceability" / "waiver_rules.csv"
-DEFAULT_REF_COVERAGE_MANIFEST = REPO_ROOT / "reports" / "verification" / "reference_coverage" / "manifest.json"
+DEFAULT_EXECUTED_CSV = (
+    REPO_ROOT
+    / "reports"
+    / "verification"
+    / "reference_coverage"
+    / "executed_functions.csv"
+)
+DEFAULT_TRACEABILITY_CSV = (
+    REPO_ROOT / "reports" / "verification" / "traceability_matrix.csv"
+)
+DEFAULT_WAIVER_RULES_CSV = (
+    REPO_ROOT / "verification" / "traceability" / "waiver_rules.csv"
+)
+DEFAULT_REF_COVERAGE_MANIFEST = (
+    REPO_ROOT / "reports" / "verification" / "reference_coverage" / "manifest.json"
+)
 DEFAULT_OUT_MD = REPO_ROOT / "reports" / "verification" / "executed_surface_mapping.md"
-DEFAULT_OUT_GAPS_CSV = REPO_ROOT / "reports" / "verification" / "executed_surface_gaps.csv"
-DEFAULT_OUT_MANIFEST = REPO_ROOT / "reports" / "verification" / "executed_surface_manifest.json"
+DEFAULT_OUT_GAPS_CSV = (
+    REPO_ROOT / "reports" / "verification" / "executed_surface_gaps.csv"
+)
+DEFAULT_OUT_MANIFEST = (
+    REPO_ROOT / "reports" / "verification" / "executed_surface_manifest.json"
+)
 
 LOW_PRIORITY_WAIVERS = {
     "intentional",
@@ -70,15 +85,23 @@ def safe_output(path: Path) -> Path:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Generate executed-surface mapping and gap report")
+    parser = argparse.ArgumentParser(
+        description="Generate executed-surface mapping and gap report"
+    )
     parser.add_argument("--executed-csv", default=str(DEFAULT_EXECUTED_CSV))
     parser.add_argument("--traceability-csv", default=str(DEFAULT_TRACEABILITY_CSV))
     parser.add_argument("--waiver-rules-csv", default=str(DEFAULT_WAIVER_RULES_CSV))
-    parser.add_argument("--reference-manifest", default=str(DEFAULT_REF_COVERAGE_MANIFEST))
+    parser.add_argument(
+        "--reference-manifest", default=str(DEFAULT_REF_COVERAGE_MANIFEST)
+    )
     parser.add_argument("--out-md", default=str(DEFAULT_OUT_MD))
     parser.add_argument("--out-gaps-csv", default=str(DEFAULT_OUT_GAPS_CSV))
     parser.add_argument("--out-manifest", default=str(DEFAULT_OUT_MANIFEST))
-    parser.add_argument("--strict-gate", action="store_true", help="Fail if any P0/P1 unmapped executed gaps remain")
+    parser.add_argument(
+        "--strict-gate",
+        action="store_true",
+        help="Fail if any P0/P1 unmapped executed gaps remain",
+    )
     return parser.parse_args()
 
 
@@ -210,7 +233,13 @@ def extract_symbol_info(demangled: str) -> SymbolInfo:
     signature_prefix = extract_function_prefix(demangled)
     parts = split_cpp_scope(signature_prefix)
     if not parts:
-        return SymbolInfo(symbol=demangled, class_name="", is_constructor=False, is_destructor=False, is_operator=False)
+        return SymbolInfo(
+            symbol=demangled,
+            class_name="",
+            is_constructor=False,
+            is_destructor=False,
+            is_operator=False,
+        )
 
     symbol = canonical_symbol(parts[-1])
     class_name = canonical_symbol(parts[-2]) if len(parts) >= 2 else ""
@@ -234,7 +263,7 @@ def upstream_basename(path: str) -> str:
 
 
 def index_traceability(
-    rows: list[dict[str, str]]
+    rows: list[dict[str, str]],
 ) -> tuple[
     dict[tuple[str, str], list[dict[str, str]]],
     dict[str, list[dict[str, str]]],
@@ -245,7 +274,9 @@ def index_traceability(
     by_basename: dict[str, list[dict[str, str]]] = defaultdict(list)
     for row in rows:
         upstream_file = row.get("upstream_file", "").strip()
-        upstream_files = [p.strip() for p in upstream_file.split(";") if p.strip()] or [upstream_file]
+        upstream_files = [p.strip() for p in upstream_file.split(";") if p.strip()] or [
+            upstream_file
+        ]
         upstream_symbol = row.get("upstream_symbol", "").strip().replace(" ", "")
         for upstream_path in upstream_files:
             by_key[(upstream_path, upstream_symbol)].append(row)
@@ -338,7 +369,11 @@ def classify_gap_priority(
             return "P2"
         return "P1"
 
-    waiver_types = {r.get("waiver_type", "").strip() for r in matched_rows if r.get("waiver_type", "").strip()}
+    waiver_types = {
+        r.get("waiver_type", "").strip()
+        for r in matched_rows
+        if r.get("waiver_type", "").strip()
+    }
     if not waiver_types:
         return "P1"
     if waiver_types <= LOW_PRIORITY_WAIVERS:
@@ -368,10 +403,14 @@ def main() -> int:
     executed_rows = read_csv(Path(args.executed_csv))
     traceability_rows = read_csv(Path(args.traceability_csv))
     waiver_rules = read_waiver_rules(Path(args.waiver_rules_csv))
-    trace_by_key, trace_by_file, trace_by_basename = index_traceability(traceability_rows)
+    trace_by_key, trace_by_file, trace_by_basename = index_traceability(
+        traceability_rows
+    )
     workload_ids = load_workloads_from_reference_manifest(Path(args.reference_manifest))
 
-    mangled_names = [extract_mangled_name(row.get("function", "")) for row in executed_rows]
+    mangled_names = [
+        extract_mangled_name(row.get("function", "")) for row in executed_rows
+    ]
     demangled_map = demangle_cpp_symbols(mangled_names)
 
     gaps: list[dict[str, str]] = []
@@ -398,7 +437,8 @@ def main() -> int:
             matches = [
                 r
                 for r in file_rows
-                if r.get("upstream_symbol", "").strip().replace(" ", "").lower() == key_lower[1]
+                if r.get("upstream_symbol", "").strip().replace(" ", "").lower()
+                == key_lower[1]
             ]
         if not matches:
             base_rows = trace_by_basename.get(file_basename, [])
@@ -411,7 +451,8 @@ def main() -> int:
                 matches = [
                     r
                     for r in base_rows
-                    if r.get("upstream_symbol", "").strip().replace(" ", "").lower() == info.symbol.lower()
+                    if r.get("upstream_symbol", "").strip().replace(" ", "").lower()
+                    == info.symbol.lower()
                 ]
             if matches:
                 file_rows = base_rows
@@ -444,7 +485,11 @@ def main() -> int:
             file_gap_counts[upstream_file] += 1
 
         waiver_types = sorted(
-            {r.get("waiver_type", "").strip() for r in matches if r.get("waiver_type", "").strip()}
+            {
+                r.get("waiver_type", "").strip()
+                for r in matches
+                if r.get("waiver_type", "").strip()
+            }
         )
         rust_refs = sorted(
             {
@@ -454,7 +499,11 @@ def main() -> int:
             }
         )
         rationale = sorted(
-            {r.get("rationale", "").strip() for r in matches if r.get("rationale", "").strip()}
+            {
+                r.get("rationale", "").strip()
+                for r in matches
+                if r.get("rationale", "").strip()
+            }
         )
 
         gaps.append(
@@ -473,7 +522,14 @@ def main() -> int:
             }
         )
 
-    gaps.sort(key=lambda r: (r["gap_priority"], r["upstream_file"], r["upstream_symbol"], r["function_mangled"]))
+    gaps.sort(
+        key=lambda r: (
+            r["gap_priority"],
+            r["upstream_file"],
+            r["upstream_symbol"],
+            r["function_mangled"],
+        )
+    )
 
     out_gaps.parent.mkdir(parents=True, exist_ok=True)
     with out_gaps.open("w", newline="") as f:
@@ -524,7 +580,9 @@ def main() -> int:
     lines: list[str] = []
     lines.append("# Executed Surface Mapping")
     lines.append("")
-    lines.append("Join of reference executed C++ functions with traceability matrix mappings.")
+    lines.append(
+        "Join of reference executed C++ functions with traceability matrix mappings."
+    )
     lines.append("")
     lines.append("## Summary")
     lines.append("")
@@ -535,7 +593,9 @@ def main() -> int:
         f"- Unmapped priority split: P0={priority_counts['P0']}, "
         f"P1={priority_counts['P1']}, P2={priority_counts['P2']}"
     )
-    lines.append(f"- Gate (`P0 == 0 and P1 == 0`): **{'PASS' if gate_pass else 'FAIL'}**")
+    lines.append(
+        f"- Gate (`P0 == 0 and P1 == 0`): **{'PASS' if gate_pass else 'FAIL'}**"
+    )
     if workload_ids:
         lines.append(f"- Coverage workloads used: **{len(workload_ids)}**")
     lines.append("")

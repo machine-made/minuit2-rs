@@ -23,7 +23,6 @@ import tempfile
 from pathlib import Path
 from types import ModuleType
 
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 SOURCE = REPO_ROOT / "third_party" / "root_ref"
@@ -53,20 +52,31 @@ def root_lines(starts: int, work: Path) -> list[str]:
         sys.exit("No ROOT library. Run scripts/build_root_reference_runner.sh first.")
     program = work / "fits"
     includes = ["math/minuit2/inc", "math/mathcore/inc", "core/foundation/inc"]
-    command = ["c++", "-std=c++17", "-O2", *(f"-I{SOURCE / path}" for path in includes)]
-    command += [HERE / "fits.cpp", LIBRARY / "libMinuit2.a", LIBRARY / "libMinuit2Math.a"]
+    command: list[str | Path] = [
+        "c++",
+        "-std=c++17",
+        "-O2",
+        *(f"-I{SOURCE / path}" for path in includes),
+    ]
+    command += [
+        HERE / "fits.cpp",
+        LIBRARY / "libMinuit2.a",
+        LIBRARY / "libMinuit2Math.a",
+    ]
     subprocess.run([*command, "-lpthread", "-o", program], check=True)
     return subprocess.check_output([program, str(starts)], text=True).splitlines()
 
 
 def read(name: str, lines: list[str], starts: int) -> Fits:
     """Return the fits of a program by function, start and limit."""
-    fits = {}
+    fits: Fits = {}
     for line in lines:
-        numbers = [int(text) for text in line.split()[:6]]
-        fits[tuple(numbers[:3])] = tuple(numbers[3:])
+        function, start, limit, valid, reported, made = map(int, line.split()[:6])
+        fits[function, start, limit] = valid, reported, made
     if not len(lines) == len(fits) == FUNCTIONS * LIMITS * starts:
-        sys.exit(f"{name} gives {len(lines)} lines for {FUNCTIONS * LIMITS * starts} fits")
+        sys.exit(
+            f"{name} gives {len(lines)} lines for {FUNCTIONS * LIMITS * starts} fits"
+        )
     return fits
 
 
@@ -82,10 +92,14 @@ def row(name: str, fits: Fits, root: Fits) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Compare the call limits of two revisions with ROOT.")
+    parser = argparse.ArgumentParser(
+        description="Compare the call limits of two revisions with ROOT."
+    )
     parser.add_argument("old")
     parser.add_argument("new", nargs="?", default="HEAD")
-    parser.add_argument("--starts", type=int, default=400, help="random starts for each function")
+    parser.add_argument(
+        "--starts", type=int, default=400, help="random starts for each function"
+    )
     args = parser.parse_args()
     if args.starts <= 0:
         parser.error("--starts must be positive")
@@ -97,20 +111,26 @@ def main() -> int:
     programs = [("ROOT", root)]
     for revision in (args.old, args.new):
         with tempfile.TemporaryDirectory() as work:
-            lines = runner.results(revision, Path(work), program, toolchain, str(args.starts))
+            lines = runner.results(
+                revision, Path(work), program, toolchain, str(args.starts)
+            )
         programs.append((revision, read(revision, lines, args.starts)))
 
     print(f"{len(root):,} fits, {FUNCTIONS * args.starts:,} with the default limit")
-    print("| | validity differs from ROOT | too few calls reported "
-          "| most calls at limit 200 | valid at the default limit |")
+    print(
+        "| | validity differs from ROOT | too few calls reported "
+        "| most calls at limit 200 | valid at the default limit |"
+    )
     print("|---|---|---|---|---|")
     for name, fits in programs:
         print(row(name, fits, root))
     _, newest = programs[-1]
     for key, fit in newest.items():
         if fit[VALID] != root[key][VALID]:
-            print("function {}, start {}, limit {}:".format(*key),
-                  f"valid {fit[VALID]}, ROOT {root[key][VALID]}")
+            print(
+                "function {}, start {}, limit {}:".format(*key),
+                f"valid {fit[VALID]}, ROOT {root[key][VALID]}",
+            )
     return 0
 
 

@@ -17,7 +17,7 @@ Output: one line per case with fval, values, nfcn and valid, then one line with
 the number of cases that failed the check.
 """
 
-from typing import Final, Optional
+from typing import Final
 
 # iminuit 2.33.0 has no type stubs, so basedpyright strict reports them.
 import iminuit  # pyright: ignore[reportMissingTypeStubs]
@@ -26,15 +26,31 @@ from iminuit import Minuit  # pyright: ignore[reportMissingTypeStubs]
 NONE: Final[None] = None
 
 # lower and upper limit of one parameter; None leaves that side open
-Limits = tuple[Optional[float], Optional[float]]
+Limits = tuple[float | None, float | None]
 # name, x start, x limits, y start, y limits, step of x, step of y
 Case = tuple[str, float, Limits, float, Limits, float, float]
 
 CASES: Final[list[Case]] = [
     ("1 both limited, y on upper end", 0.4, (0.0, 2.0), -1.0, (-3.0, -1.0), 0.1, 0.1),
     ("2 case 1 with step 0.5 for y", 0.4, (0.0, 2.0), -1.0, (-3.0, -1.0), 0.1, 0.5),
-    ("3 x free, y limited on upper end", 0.4, (NONE, NONE), -1.0, (-3.0, -1.0), 0.1, 0.1),
-    ("4 x lower limit, y limited on upper end", 0.4, (0.0, NONE), -1.0, (-3.0, -1.0), 0.1, 0.1),
+    (
+        "3 x free, y limited on upper end",
+        0.4,
+        (NONE, NONE),
+        -1.0,
+        (-3.0, -1.0),
+        0.1,
+        0.1,
+    ),
+    (
+        "4 x lower limit, y limited on upper end",
+        0.4,
+        (0.0, NONE),
+        -1.0,
+        (-3.0, -1.0),
+        0.1,
+        0.1,
+    ),
     ("5 x free, y upper limit only", 0.4, (NONE, NONE), -1.0, (NONE, -1.0), 0.1, 0.1),
     ("6 both on one-sided limits", 0.0, (0.0, NONE), -1.0, (NONE, -1.0), 0.1, 0.1),
     ("7 both on double limits", 0.0, (0.0, 2.0), -1.0, (-3.0, -1.0), 0.1, 0.1),

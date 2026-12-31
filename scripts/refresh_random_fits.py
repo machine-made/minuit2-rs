@@ -92,7 +92,10 @@ def line(case: Case) -> str:
         len(case["parameters"]),
     ]
     for p in case["parameters"]:
-        limits = ["none" if limit is None else limit for limit in (p.get("lower"), p.get("upper"))]
+        limits = [
+            "none" if limit is None else limit
+            for limit in (p.get("lower"), p.get("upper"))
+        ]
         words += [p["value"], p["error"], *limits, int(p.get("fixed", False))]
     words += counted(case.get("minos", [])) + counted(case.get("contour", []))
     return " ".join(map(str, [*words, int(case.get("hesse", False))]))
@@ -135,11 +138,15 @@ def write(document: Document) -> None:
     """Write one case per line, so that a change shows which fits it touches."""
     lines = (json.dumps(case, separators=(",", ":")) for case in document["cases"])
     reference = json.dumps(document["reference"])
-    CASES.write_text(f'{{"reference":{reference},"cases":[\n' + ",\n".join(lines) + "\n]}\n")
+    CASES.write_text(
+        f'{{"reference":{reference},"cases":[\n' + ",\n".join(lines) + "\n]}\n"
+    )
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Refresh the results of the random fits.")
+    parser = argparse.ArgumentParser(
+        description="Refresh the results of the random fits."
+    )
     parser.add_argument("runner", type=Path)
     args = parser.parse_args()
 

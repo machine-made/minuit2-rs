@@ -50,7 +50,7 @@ Cases: 3C 454.3 gamma-ray spectrum (`blazar`), WASP-18 b transit
 ## Build
 
 The browser checks need Python 3 and Chromium. Set `CHROMIUM` if it is not on the `PATH`.
-The build needs Bun 1.4.5, the `wasm32-unknown-unknown` Rust target, and the
+The build needs the latest stable Bun, the `wasm32-unknown-unknown` Rust target, and the
 wasm tools (`wasm-bindgen-cli` 0.2.108 and `binaryen` `wasm-opt`).
 
 ```sh
@@ -85,14 +85,14 @@ runs the same check.
 
 ## Budgets (measured by `bun run check`, gzip)
 
-| Artifact | Measured | Budget |
-| --- | ---: | ---: |
-| wasm | 199,924 B | 250,000 B |
-| JS | 131,195 B | 150,000 B |
-| CSS | 6,784 B | 150,000 B |
-| JS + CSS + worker | 140,163 B | 150,000 B |
+| Artifact                             |  Measured |    Budget |
+| ------------------------------------ | --------: | --------: |
+| wasm                                 | 199,924 B | 250,000 B |
+| JS                                   | 131,195 B | 150,000 B |
+| CSS                                  |   6,784 B | 150,000 B |
+| JS + CSS + worker                    | 140,163 B | 150,000 B |
 | First load (html+js+css+wasm+worker) | 340,568 B | 600,000 B |
-| Largest dataset (transit samples) | 50,302 B | 200,000 B |
+| Largest dataset (transit samples)    |  50,302 B | 200,000 B |
 
 ## Browser == native
 

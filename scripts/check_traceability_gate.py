@@ -14,17 +14,20 @@ import csv
 from collections import Counter
 from pathlib import Path
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MATRIX = REPO_ROOT / "reports" / "verification" / "traceability_matrix.csv"
-DEFAULT_BASELINE = REPO_ROOT / "verification" / "traceability" / "traceability_baseline.csv"
+DEFAULT_BASELINE = (
+    REPO_ROOT / "verification" / "traceability" / "traceability_baseline.csv"
+)
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Check legacy->Rust traceability gate")
     parser.add_argument("--matrix", default=str(DEFAULT_MATRIX))
     parser.add_argument("--baseline", default=str(DEFAULT_BASELINE))
-    parser.add_argument("--mode", choices=["strict", "non-regression"], default="non-regression")
+    parser.add_argument(
+        "--mode", choices=["strict", "non-regression"], default="non-regression"
+    )
     return parser.parse_args()
 
 
@@ -91,7 +94,9 @@ def run_non_regression(
 
     missing_from_current = sorted(baseline_ids - current_ids)
     if missing_from_current:
-        print(f"FAIL: {len(missing_from_current)} baseline legacy IDs missing in current matrix")
+        print(
+            f"FAIL: {len(missing_from_current)} baseline legacy IDs missing in current matrix"
+        )
         print(f"Sample: {', '.join(missing_from_current[:5])}")
         return 1
 
@@ -128,7 +133,9 @@ def run_non_regression(
 
     if regressed:
         failed = True
-        print(f"FAIL: {len(regressed)} IDs regressed from implemented/waived to unresolved")
+        print(
+            f"FAIL: {len(regressed)} IDs regressed from implemented/waived to unresolved"
+        )
         print(f"Sample: {', '.join(regressed[:5])}")
 
     if counts_cur["unresolved"] > counts_base["unresolved"]:
@@ -142,7 +149,9 @@ def run_non_regression(
         return 1
 
     improved = counts_base["unresolved"] - counts_cur["unresolved"]
-    print(f"PASS: non-regression traceability gate (unresolved improvement: {improved})")
+    print(
+        f"PASS: non-regression traceability gate (unresolved improvement: {improved})"
+    )
     return 0
 
 

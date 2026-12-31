@@ -6,4 +6,4 @@ its public surface so users can ``from minuit2 import Minuit``.
 
 from ._minuit2 import FMin, MError, Minuit, Param, __version__
 
-__all__ = ["Minuit", "FMin", "Param", "MError", "__version__"]
+__all__ = ["FMin", "MError", "Minuit", "Param", "__version__"]

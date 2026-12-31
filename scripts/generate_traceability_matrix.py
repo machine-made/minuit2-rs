@@ -19,11 +19,12 @@ import csv
 from collections import Counter, defaultdict
 from pathlib import Path
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_PARITY_CSV = REPO_ROOT / "reports" / "parity" / "functions.csv"
 DEFAULT_WAIVERS_CSV = REPO_ROOT / "verification" / "traceability" / "waivers.csv"
-DEFAULT_WAIVER_RULES_CSV = REPO_ROOT / "verification" / "traceability" / "waiver_rules.csv"
+DEFAULT_WAIVER_RULES_CSV = (
+    REPO_ROOT / "verification" / "traceability" / "waiver_rules.csv"
+)
 DEFAULT_OUT_CSV = REPO_ROOT / "reports" / "verification" / "traceability_matrix.csv"
 DEFAULT_OUT_MD = REPO_ROOT / "reports" / "verification" / "traceability_summary.md"
 
@@ -38,7 +39,9 @@ WAIVER_TYPES_RESOLVE = {
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Generate legacy->Rust traceability matrix")
+    parser = argparse.ArgumentParser(
+        description="Generate legacy->Rust traceability matrix"
+    )
     parser.add_argument("--parity-csv", default=str(DEFAULT_PARITY_CSV))
     parser.add_argument("--waivers-csv", default=str(DEFAULT_WAIVERS_CSV))
     parser.add_argument("--waiver-rules-csv", default=str(DEFAULT_WAIVER_RULES_CSV))
@@ -136,17 +139,25 @@ def map_effective_status(
     return "unresolved"
 
 
-def apply_rule_waiver(row: dict[str, str], rules: list[dict[str, str]]) -> dict[str, str] | None:
+def apply_rule_waiver(
+    row: dict[str, str], rules: list[dict[str, str]]
+) -> dict[str, str] | None:
     import re
 
     for rule in rules:
         if rule["raw_status"] and rule["raw_status"] != row["status"]:
             continue
-        if rule["rationale_contains"] and rule["rationale_contains"] not in row.get("rationale", ""):
+        if rule["rationale_contains"] and rule["rationale_contains"] not in row.get(
+            "rationale", ""
+        ):
             continue
-        if rule["upstream_file_regex"] and not re.search(rule["upstream_file_regex"], row.get("upstream_file", "")):
+        if rule["upstream_file_regex"] and not re.search(
+            rule["upstream_file_regex"], row.get("upstream_file", "")
+        ):
             continue
-        if rule["upstream_symbol_regex"] and not re.search(rule["upstream_symbol_regex"], row.get("upstream_symbol", "")):
+        if rule["upstream_symbol_regex"] and not re.search(
+            rule["upstream_symbol_regex"], row.get("upstream_symbol", "")
+        ):
             continue
         return {
             "waiver_type": rule["waiver_type"],
@@ -167,7 +178,9 @@ def write_csv(path: Path, rows: list[dict[str, str]]) -> None:
         writer.writerows(rows)
 
 
-def render_summary(rows: list[dict[str, str]], waivers_path: Path, waiver_rules_path: Path) -> str:
+def render_summary(
+    rows: list[dict[str, str]], waivers_path: Path, waiver_rules_path: Path
+) -> str:
     by_effective = Counter(row["effective_status"] for row in rows)
     by_raw = Counter(row["raw_status"] for row in rows)
 
@@ -176,14 +189,18 @@ def render_summary(rows: list[dict[str, str]], waivers_path: Path, waiver_rules_
         if row["effective_status"] == "unresolved":
             unresolved_by_file[row["upstream_file"]] += 1
 
-    top_unresolved = sorted(unresolved_by_file.items(), key=lambda x: (-x[1], x[0]))[:20]
+    top_unresolved = sorted(unresolved_by_file.items(), key=lambda x: (-x[1], x[0]))[
+        :20
+    ]
 
     lines: list[str] = []
     lines.append("# Traceability Summary")
     lines.append("")
     lines.append("Source parity file: `reports/parity/functions.csv`")
     lines.append(f"Waivers file: `{waivers_path.relative_to(REPO_ROOT)}` (optional)")
-    lines.append(f"Waiver rules file: `{waiver_rules_path.relative_to(REPO_ROOT)}` (optional)")
+    lines.append(
+        f"Waiver rules file: `{waiver_rules_path.relative_to(REPO_ROOT)}` (optional)"
+    )
     lines.append("")
     lines.append("## Effective Status Counts")
     lines.append("")
@@ -209,7 +226,9 @@ def render_summary(rows: list[dict[str, str]], waivers_path: Path, waiver_rules_
     if by_effective["unresolved"] == 0:
         lines.append("- Strict gate (`unresolved == 0`) is currently satisfied.")
     else:
-        lines.append("- Strict gate is **not** satisfied; use non-regression gate in CI.")
+        lines.append(
+            "- Strict gate is **not** satisfied; use non-regression gate in CI."
+        )
     lines.append("")
     return "\n".join(lines)
 
@@ -267,7 +286,9 @@ def main() -> int:
             waiver_type = (waiver or {}).get("waiver_type")
             raw_status = row["status"]
             ambiguous_implemented = classify_ambiguous_as_implemented(row)
-            effective_status = map_effective_status(raw_status, waiver_type, ambiguous_implemented)
+            effective_status = map_effective_status(
+                raw_status, waiver_type, ambiguous_implemented
+            )
 
             rows_out.append(
                 {
@@ -285,15 +306,23 @@ def main() -> int:
                     "raw_status": raw_status,
                     "effective_status": effective_status,
                     "waived": "true" if effective_status == "waived" else "false",
-                    "waiver_type": waiver_type or ("intentional" if raw_status == "intentionally-skipped" else ""),
+                    "waiver_type": waiver_type
+                    or ("intentional" if raw_status == "intentionally-skipped" else ""),
                     "waiver_reason": (waiver or {}).get(
                         "reason",
                         "constructor/destructor/operator handled idiomatically in Rust"
                         if raw_status == "intentionally-skipped"
                         else "",
                     ),
-                    "waiver_source": (waiver or {}).get("source", "auto-intentional" if raw_status == "intentionally-skipped" else ""),
-                    "ambiguous_implemented": "true" if ambiguous_implemented else "false",
+                    "waiver_source": (waiver or {}).get(
+                        "source",
+                        "auto-intentional"
+                        if raw_status == "intentionally-skipped"
+                        else "",
+                    ),
+                    "ambiguous_implemented": "true"
+                    if ambiguous_implemented
+                    else "false",
                     "rationale": row["rationale"],
                 }
             )
