@@ -63,6 +63,4 @@ the budgets on the hot paths.
 | 12-point contour | 3,161 | 2,215 |
 
 Rosenbrock allocated 22,242 bytes versus 34,156 before. All 3,000 random
-starts matched. Timing remains inconclusive. The five-round Criterion run
-covered 23 configurations and failed the 5% control threshold with 8.2%
-drift. Repeat the full run before claiming a speedup.
+starts matched. This report makes no claim about speed.
