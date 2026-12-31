@@ -53,6 +53,8 @@ def uv_command(script, *arguments):
 
 def load_cases():
     spec = importlib.util.spec_from_file_location("compare_cases", HERE / "cases.py")
+    if spec is None or spec.loader is None:
+        raise ImportError("Cannot load cases.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)

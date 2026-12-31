@@ -8,10 +8,10 @@ transcribed from the NIST Model sections (also mirrored in
 
 from __future__ import annotations
 
+import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
-import math
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = ROOT / "examples" / "data" / "nist"
@@ -47,7 +47,11 @@ def _parse_floats(text: str) -> list[float]:
     return [v for tok in text.split() if (v := _parse_float_token(tok)) is not None]
 
 
-def _parse_dat(name: str, nparams: int) -> tuple[tuple[float, ...], tuple[float, ...], tuple[float, ...], float]:
+def _parse_dat(
+    name: str, nparams: int
+) -> tuple[
+    tuple[float, ...], tuple[float, ...], tuple[float, ...], tuple[float, ...], float
+]:
     path = DATA_DIR / f"{name}.dat"
     if not path.exists():
         raise FileNotFoundError(f"missing NIST data file: {path}")
@@ -79,13 +83,24 @@ def _parse_dat(name: str, nparams: int) -> tuple[tuple[float, ...], tuple[float,
             if len(nums) >= 2:
                 y.append(nums[0])
                 x.append(nums[1])
-    if len(start2) != nparams or len(certified) != nparams or not x or not math.isfinite(rss):
-        raise ValueError(f"failed to parse {name}: start2={len(start2)} certified={len(certified)} points={len(x)} rss={rss}")
+    if (
+        len(start2) != nparams
+        or len(certified) != nparams
+        or not x
+        or not math.isfinite(rss)
+    ):
+        raise ValueError(
+            f"failed to parse {name}: start2={len(start2)} certified={len(certified)} points={len(x)} rss={rss}"
+        )
     return tuple(x), tuple(y), tuple(start2), tuple(certified), rss
 
 
 def model_lanczos3(p: tuple[float, ...], x: float) -> float:
-    return p[0] * math.exp(-p[1] * x) + p[2] * math.exp(-p[3] * x) + p[4] * math.exp(-p[5] * x)
+    return (
+        p[0] * math.exp(-p[1] * x)
+        + p[2] * math.exp(-p[3] * x)
+        + p[4] * math.exp(-p[5] * x)
+    )
 
 
 def model_boxbod(p: tuple[float, ...], x: float) -> float:

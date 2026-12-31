@@ -52,30 +52,72 @@ _EXPOSURE_SAMPLES = 3
 _OCCULT_TABLE = 512
 _PHASE_NORM = 1.0 + 1e-6 * (341.0 - 174.4)
 _GL_NODES = (
-    -9.97263861849481570e-01, -9.85611511545268382e-01, -9.64762255587506390e-01,
-    -9.34906075937739667e-01, -8.96321155766052091e-01, -8.49367613732569970e-01,
-    -7.94483795967942386e-01, -7.32182118740289711e-01, -6.63044266930215231e-01,
-    -5.87715757240762304e-01, -5.06899908932229359e-01, -4.21351276130635333e-01,
-    -3.31868602282127667e-01, -2.39287362252137065e-01, -1.44471961582796488e-01,
-    -4.83076656877383243e-02, 4.83076656877383243e-02, 1.44471961582796488e-01,
-    2.39287362252137065e-01, 3.31868602282127667e-01, 4.21351276130635333e-01,
-    5.06899908932229359e-01, 5.87715757240762304e-01, 6.63044266930215231e-01,
-    7.32182118740289711e-01, 7.94483795967942386e-01, 8.49367613732569970e-01,
-    8.96321155766052091e-01, 9.34906075937739667e-01, 9.64762255587506390e-01,
-    9.85611511545268382e-01, 9.97263861849481570e-01,
+    -9.97263861849481570e-01,
+    -9.85611511545268382e-01,
+    -9.64762255587506390e-01,
+    -9.34906075937739667e-01,
+    -8.96321155766052091e-01,
+    -8.49367613732569970e-01,
+    -7.94483795967942386e-01,
+    -7.32182118740289711e-01,
+    -6.63044266930215231e-01,
+    -5.87715757240762304e-01,
+    -5.06899908932229359e-01,
+    -4.21351276130635333e-01,
+    -3.31868602282127667e-01,
+    -2.39287362252137065e-01,
+    -1.44471961582796488e-01,
+    -4.83076656877383243e-02,
+    4.83076656877383243e-02,
+    1.44471961582796488e-01,
+    2.39287362252137065e-01,
+    3.31868602282127667e-01,
+    4.21351276130635333e-01,
+    5.06899908932229359e-01,
+    5.87715757240762304e-01,
+    6.63044266930215231e-01,
+    7.32182118740289711e-01,
+    7.94483795967942386e-01,
+    8.49367613732569970e-01,
+    8.96321155766052091e-01,
+    9.34906075937739667e-01,
+    9.64762255587506390e-01,
+    9.85611511545268382e-01,
+    9.97263861849481570e-01,
 )
 _GL_WEIGHTS = (
-    7.01861000947050576e-03, 1.62743947309057432e-02, 2.53920653092620241e-02,
-    3.42738629130217645e-02, 4.28358980222268357e-02, 5.09980592623760914e-02,
-    5.86840934785355650e-02, 6.58222227763616829e-02, 7.23457941088483381e-02,
-    7.81938957870702278e-02, 8.33119242269467070e-02, 8.76520930044037833e-02,
-    9.11738786957637798e-02, 9.38443990808045109e-02, 9.56387200792747083e-02,
-    9.65400885147276594e-02, 9.65400885147276594e-02, 9.56387200792747083e-02,
-    9.38443990808045109e-02, 9.11738786957637798e-02, 8.76520930044037833e-02,
-    8.33119242269467070e-02, 7.81938957870702278e-02, 7.23457941088483381e-02,
-    6.58222227763616829e-02, 5.86840934785355650e-02, 5.09980592623760914e-02,
-    4.28358980222268357e-02, 3.42738629130217645e-02, 2.53920653092620241e-02,
-    1.62743947309057432e-02, 7.01861000947050576e-03,
+    7.01861000947050576e-03,
+    1.62743947309057432e-02,
+    2.53920653092620241e-02,
+    3.42738629130217645e-02,
+    4.28358980222268357e-02,
+    5.09980592623760914e-02,
+    5.86840934785355650e-02,
+    6.58222227763616829e-02,
+    7.23457941088483381e-02,
+    7.81938957870702278e-02,
+    8.33119242269467070e-02,
+    8.76520930044037833e-02,
+    9.11738786957637798e-02,
+    9.38443990808045109e-02,
+    9.56387200792747083e-02,
+    9.65400885147276594e-02,
+    9.65400885147276594e-02,
+    9.56387200792747083e-02,
+    9.38443990808045109e-02,
+    9.11738786957637798e-02,
+    8.76520930044037833e-02,
+    8.33119242269467070e-02,
+    7.81938957870702278e-02,
+    7.23457941088483381e-02,
+    6.58222227763616829e-02,
+    5.86840934785355650e-02,
+    5.09980592623760914e-02,
+    4.28358980222268357e-02,
+    3.42738629130217645e-02,
+    2.53920653092620241e-02,
+    1.62743947309057432e-02,
+    7.01861000947050576e-03,
 )
 _OCCULT_CACHE: dict[float, list[float]] = {}
 _TRANSIT_CADENCES: list[list[tuple[list[float], list[float], float, float]]] = []
@@ -100,9 +142,9 @@ def _blocked_light(separation: float, radius_ratio: float) -> float:
             if covered:
                 fraction = 1.0
             else:
-                arg = (r * r + separation * separation - radius_ratio * radius_ratio) / (
-                    2.0 * r * separation
-                )
+                arg = (
+                    r * r + separation * separation - radius_ratio * radius_ratio
+                ) / (2.0 * r * separation)
                 fraction = math.acos(max(-1.0, min(1.0, arg))) / math.pi
             total += weight * 2.0 * r * intensity(r) * fraction
         return total * half
@@ -122,7 +164,8 @@ def _blocked_light(separation: float, radius_ratio: float) -> float:
 def _orbit_factors(phase: float) -> tuple[float, float]:
     f0 = math.pi / 2.0 - _TRANSIT_W
     e0 = 2.0 * math.atan(
-        math.sqrt((1.0 - _TRANSIT_E) / (1.0 + _TRANSIT_E)) * (math.sin(f0 / 2.0) / math.cos(f0 / 2.0))
+        math.sqrt((1.0 - _TRANSIT_E) / (1.0 + _TRANSIT_E))
+        * (math.sin(f0 / 2.0) / math.cos(f0 / 2.0))
     )
     mean = e0 - _TRANSIT_E * math.sin(e0) + 2.0 * math.pi * phase
     anomaly = mean
@@ -177,7 +220,9 @@ def _table_for(radius_ratio: float) -> list[float]:
     return table
 
 
-def _lookup_blocked(table: list[float], radius_ratio: float, separation: float) -> float:
+def _lookup_blocked(
+    table: list[float], radius_ratio: float, separation: float
+) -> float:
     if separation >= 1.0 + radius_ratio:
         return 0.0
     z_max = 1.0 + radius_ratio
@@ -230,7 +275,10 @@ def transit(p: Sequence[float], row: Sequence[float]) -> float:
             if z < 1.0 + p[0]:
                 covered = True
         if covered:
-            occulted = sum(_lookup_blocked(table, p[0], z) for z in samples) / _EXPOSURE_SAMPLES
+            occulted = (
+                sum(_lookup_blocked(table, p[0], z) for z in samples)
+                / _EXPOSURE_SAMPLES
+            )
         total += ((1.0 - occulted) * star + planet) / _PHASE_NORM - 1.0
     return total / len(cadences) + p[3]
 
@@ -238,15 +286,25 @@ def transit(p: Sequence[float], row: Sequence[float]) -> float:
 def rotation(p: Sequence[float], row: Sequence[float]) -> float:
     radius, _, _, gas, disk = row
     x = radius / p[2]
-    halo = math.pi * 4.30091e-6 * p[1] * 1e7 * p[2]**3 / radius * (math.log((1 + x)**2 * (1 + x*x)) - 2 * math.atan(x))
+    halo = (
+        math.pi
+        * 4.30091e-6
+        * p[1]
+        * 1e7
+        * p[2] ** 3
+        / radius
+        * (math.log((1 + x) ** 2 * (1 + x * x)) - 2 * math.atan(x))
+    )
     return math.sqrt(max(0, gas**2 + p[0] * disk**2 + halo))
 
 
 def supernova(p: Sequence[float], row: Sequence[float]) -> float:
     z = row[0]
+
     def inv_e(zz: float) -> float:
         zp1 = 1 + zz
-        return 1 / math.sqrt(p[0] * zp1**3 + (1 - p[0]) * zp1**(3 * (1 + p[1])))
+        return 1 / math.sqrt(p[0] * zp1**3 + (1 - p[0]) * zp1 ** (3 * (1 + p[1])))
+
     step = z / 64
     summation = inv_e(0) + inv_e(z)
     for i in range(1, 64):
@@ -259,21 +317,65 @@ def radial_velocity(p: Sequence[float], row: Sequence[float]) -> float:
     mean = 2 * math.pi * row[0] / p[0] + p[4]
     anomaly = mean
     for _ in range(12):
-        anomaly -= (anomaly - p[2] * math.sin(anomaly) - mean) / (1 - p[2] * math.cos(anomaly))
+        anomaly -= (anomaly - p[2] * math.sin(anomaly) - mean) / (
+            1 - p[2] * math.cos(anomaly)
+        )
     denominator = 1 - p[2] * math.cos(anomaly)
     cos_true = (math.cos(anomaly) - p[2]) / denominator
-    sin_true = math.sqrt(1 - p[2]**2) * math.sin(anomaly) / denominator
-    return p[5] + p[6] * row[3] + p[1] * (cos_true * math.cos(p[3]) - sin_true * math.sin(p[3]) + p[2] * math.cos(p[3]))
+    sin_true = math.sqrt(1 - p[2] ** 2) * math.sin(anomaly) / denominator
+    return (
+        p[5]
+        + p[6] * row[3]
+        + p[1]
+        * (
+            cos_true * math.cos(p[3])
+            - sin_true * math.sin(p[3])
+            + p[2] * math.cos(p[3])
+        )
+    )
 
 
 # Starts, limits and start steps mirror ParamSpec in
 # examples/astro_shared/fit.rs. The step tuple is in the same order.
 CASES = {
-    "blazar": (blazar, (3, 2.2, 0, 0), ((0, None), (0.5, 5), (-0.5, 0.5), (-0.5, 0.5)), (0.3, 0.1, 0.02, 0.01)),
-    "transit": (transit, (0.097, 0.33, 3.55, 0), ((0.01, 0.2), (0, 1), (1, 8), (None, None)), (0.005, 0.05, 0.2, 0.0001)),
-    "rotation": (rotation, (0.5, 1, 4), ((0, 2), (0.01, None), (0.1, None)), (0.1, 0.1, 0.3)),
-    "supernova": (supernova, (0.3, -1, -19.3), ((0.05, 0.95), (-2, -0.2), (None, None)), (0.02, 0.05, 0.02)),
-    "radial_velocity": (radial_velocity, (4.23, 55, 0, 0, 0, 0, 0), ((3.5, 5), (0, None), (None, None), (None, None), (None, None), (None, None), (None, None)), (0.01, 2.0, 0.1, 0.1, 0.1, 2.0, 2.0)),
+    "blazar": (
+        blazar,
+        (3, 2.2, 0, 0),
+        ((0, None), (0.5, 5), (-0.5, 0.5), (-0.5, 0.5)),
+        (0.3, 0.1, 0.02, 0.01),
+    ),
+    "transit": (
+        transit,
+        (0.097, 0.33, 3.55, 0),
+        ((0.01, 0.2), (0, 1), (1, 8), (None, None)),
+        (0.005, 0.05, 0.2, 0.0001),
+    ),
+    "rotation": (
+        rotation,
+        (0.5, 1, 4),
+        ((0, 2), (0.01, None), (0.1, None)),
+        (0.1, 0.1, 0.3),
+    ),
+    "supernova": (
+        supernova,
+        (0.3, -1, -19.3),
+        ((0.05, 0.95), (-2, -0.2), (None, None)),
+        (0.02, 0.05, 0.02),
+    ),
+    "radial_velocity": (
+        radial_velocity,
+        (4.23, 55, 0, 0, 0, 0, 0),
+        (
+            (3.5, 5),
+            (0, None),
+            (None, None),
+            (None, None),
+            (None, None),
+            (None, None),
+            (None, None),
+        ),
+        (0.01, 2.0, 0.1, 0.1, 0.1, 2.0, 2.0),
+    ),
 }
 
 
@@ -298,8 +400,17 @@ def make_fit(
     return fit
 
 
+def fitted_value(fit: Minuit) -> float:
+    """Return the function value of a fit. A fit without one stops the check."""
+    if fit.fval is None:
+        raise SystemExit("iminuit gave no function value")
+    return fit.fval
+
+
 def compare_errors(
-    parameters: Sequence[Mapping[str, Any]], errors: Mapping[str, float], fixed: Mapping[str, bool]
+    parameters: Sequence[Mapping[str, Any]],
+    errors: Mapping[str, float],
+    fixed: Mapping[str, bool],
 ) -> tuple[float, str]:
     """Return the largest relative difference of the fresh HESSE errors and its parameter.
 
@@ -311,7 +422,11 @@ def compare_errors(
         name, expected = parameter["name"], parameter["hesse_fresh"]
         if fixed[name]:
             difference = 0.0 if expected is None else math.inf
-        elif expected is None or not math.isfinite(expected) or not math.isfinite(errors[name]):
+        elif (
+            expected is None
+            or not math.isfinite(expected)
+            or not math.isfinite(errors[name])
+        ):
             difference = math.inf
         else:
             difference = abs(errors[name] - expected) / max(abs(expected), 1e-12)
@@ -336,7 +451,9 @@ def read_rows(name: str) -> list[tuple[float, ...]]:
     return [row + (float(index),) for index, row in enumerate(rows)]
 
 
-def compare_contour(name: str, chi2: Callable[..., float], reference: Mapping[str, Any], minimum: float) -> tuple[bool, float]:
+def compare_contour(
+    name: str, chi2: Callable[..., float], reference: Mapping[str, Any], minimum: float
+) -> tuple[bool, float]:
     """Check the contour points of the reference and return the largest distance from their level.
 
     Contour points must lie on the profiled level: fixing both axes at a
@@ -361,7 +478,7 @@ def compare_contour(name: str, chi2: Callable[..., float], reference: Mapping[st
         for axis in axes:
             profile.fixed[names[axis]] = True
         profile.migrad()
-        dev = abs(profile.fval - minimum - 1.0)
+        dev = abs(fitted_value(profile) - minimum - 1.0)
         if math.isnan(dev) or dev > max_dev:
             max_dev = dev
         passed = passed and profile.valid and not (dev > 0.01 or math.isnan(dev))
@@ -376,21 +493,32 @@ def compare_case(name: str) -> bool:
     names = [p["name"] for p in reference["parameters"]]
 
     def chi2(*parameters: float) -> float:
-        return sum(((row[1] - model(parameters, row)) / row[2])**2 for row in rows)
+        return sum(((row[1] - model(parameters, row)) / row[2]) ** 2 for row in rows)
 
     fit = make_fit(name, chi2, starts, steps, limits, names)
     fit.strategy = 2
     fit.migrad()
-    chi2_rel = abs(fit.fval - reference["chi2"]) / max(abs(reference["chi2"]), 1e-12)
+    chi2_rel = abs(fitted_value(fit) - reference["chi2"]) / max(
+        abs(reference["chi2"]), 1e-12
+    )
     chi2_ok = math.isfinite(chi2_rel) and chi2_rel <= 1e-6
-    fresh = make_fit(name, chi2, tuple(p["value"] for p in reference["parameters"]), steps, limits, names)
+    fresh = make_fit(
+        name,
+        chi2,
+        tuple(p["value"] for p in reference["parameters"]),
+        steps,
+        limits,
+        names,
+    )
     fresh.strategy = 1
     fresh.hesse()
 
     max_value = 0.0
     worst_value = ""
     max_error, worst_error = compare_errors(
-        reference["parameters"], fresh.errors.to_dict(), fresh.fixed.to_dict()
+        reference["parameters"],
+        fresh.errors.to_dict(),
+        dict(zip(names, map(bool, fresh.fixed))),
     )
     for parameter in reference["parameters"]:
         key = parameter["name"]
@@ -398,8 +526,16 @@ def compare_case(name: str) -> bool:
         rel = abs(fit.values[key] - value) / max(abs(value), 1e-12)
         if math.isnan(rel) or rel > max_value:
             max_value, worst_value = rel, key
-    contour_ok, max_contour_dev = compare_contour(name, chi2, reference, fit.fval)
-    passed = fit.valid and fresh.valid and chi2_ok and max_value <= 1e-6 and max_error <= 1e-4
+    contour_ok, max_contour_dev = compare_contour(
+        name, chi2, reference, fitted_value(fit)
+    )
+    passed = (
+        fit.valid
+        and fresh.valid
+        and chi2_ok
+        and max_value <= 1e-6
+        and max_error <= 1e-4
+    )
     passed = passed and contour_ok
     print(
         f"{name}: valid={fit.valid}, fresh_valid={fresh.valid}, "

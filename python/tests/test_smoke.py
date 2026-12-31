@@ -25,7 +25,7 @@ def test_migrad_chaining_and_results():
     assert m.valid
     assert abs(m.values["x"] - 1.0) < 1e-3
     assert abs(m.values["y"] - 2.0) < 1e-3
-    assert m.fval < 1e-6
+    assert m.fval is not None and m.fval < 1e-6
     assert m.npar == 2
     assert m.nfit == 2
     assert tuple(m.parameters) == ("x", "y")

@@ -43,7 +43,15 @@ from numpy.typing import NDArray
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FITS = Path("tests") / "random_fits"
-TEST = ["cargo", "test", "--release", "--quiet", "--test", "random_fits", "random_fits_match_root"]
+TEST = [
+    "cargo",
+    "test",
+    "--release",
+    "--quiet",
+    "--test",
+    "random_fits",
+    "random_fits_match_root",
+]
 
 Case = dict[str, Any]
 Result = dict[str, Any]
@@ -56,14 +64,20 @@ def rounded(value: float) -> float:
     return float(f"{value:.4g}")
 
 
-def random_limits(rng: random.Random, parameter: Case, share: float, widest: float) -> None:
+def random_limits(
+    rng: random.Random, parameter: Case, share: float, widest: float
+) -> None:
     """Give a share of the parameters a lower limit, an upper limit, or both."""
     if rng.random() < share:
         sides = rng.randrange(3)
         if sides != 1:
-            parameter["lower"] = rounded(parameter["value"] - 10 ** rng.uniform(-2, widest))
+            parameter["lower"] = rounded(
+                parameter["value"] - 10 ** rng.uniform(-2, widest)
+            )
         if sides != 0:
-            parameter["upper"] = rounded(parameter["value"] + 10 ** rng.uniform(-2, widest))
+            parameter["upper"] = rounded(
+                parameter["value"] + 10 ** rng.uniform(-2, widest)
+            )
 
 
 def migrad_cases(seed: int, count: int) -> list[Case]:
@@ -90,7 +104,9 @@ def migrad_cases(seed: int, count: int) -> list[Case]:
         for _ in range(3 if model == "quadratic" else 2):
             parameter = {
                 "value": rounded(rng.gauss(0, rng.choice([1, 3, 10]))),
-                "error": rng.choice([0.1, 0.01, 1.0, rounded(10 ** rng.uniform(-4, 0.5))]),
+                "error": rng.choice(
+                    [0.1, 0.01, 1.0, rounded(10 ** rng.uniform(-4, 0.5))]
+                ),
             }
             random_limits(rng, parameter, 0.6, 1.5)
             parameters.append(parameter)
@@ -112,7 +128,9 @@ def minos_cases(seed: int, count: int) -> list[Case]:
         case: Case = {
             "id": number,
             "model": model,
-            "up": rng.choice([1.0, 4.0, 10.0, 100.0] if model == "decay" else [0.5, 1.0, 4.0, 100.0]),
+            "up": rng.choice(
+                [1.0, 4.0, 10.0, 100.0] if model == "decay" else [0.5, 1.0, 4.0, 100.0]
+            ),
             "strategy": rng.randrange(3),
             "tolerance": rng.choice([0.1, 0.1, 0.01]),
             "method": "migrad",
@@ -157,7 +175,11 @@ def load_refresh_script() -> ModuleType:
 def fit_program() -> dict[Path, bytes]:
     """Read the fit program once, so all revisions run the same one if the working tree changes."""
     folder = REPO_ROOT / FITS
-    return {path.relative_to(folder): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+    return {
+        path.relative_to(folder): path.read_bytes()
+        for path in folder.rglob("*")
+        if path.is_file()
+    }
 
 
 def our_results(revision: str, cases: list[Case]) -> list[Result]:
@@ -165,7 +187,9 @@ def our_results(revision: str, cases: list[Case]) -> list[Result]:
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         source = work / "source"
-        archive = subprocess.check_output(["git", "archive", "--format=tar", revision], cwd=REPO_ROOT)
+        archive = subprocess.check_output(
+            ["git", "archive", "--format=tar", revision], cwd=REPO_ROOT
+        )
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(source, filter="data")
         shutil.rmtree(source / FITS, ignore_errors=True)
@@ -173,7 +197,9 @@ def our_results(revision: str, cases: list[Case]) -> list[Result]:
             path = source / FITS / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
-        (source / FITS / "cases.json").write_text(json.dumps({"reference": {}, "cases": cases}))
+        (source / FITS / "cases.json").write_text(
+            json.dumps({"reference": {}, "cases": cases})
+        )
         path = work / "results.json"
         environment = {
             **os.environ,
@@ -181,7 +207,14 @@ def our_results(revision: str, cases: list[Case]) -> list[Result]:
             "RANDOM_FITS_RESULTS": str(path),
         }
         # The test compares with ROOT, so it fails here. It writes the results before that.
-        run = subprocess.run(TEST, cwd=source, env=environment, capture_output=True, text=True)
+        run = subprocess.run(
+            TEST,
+            check=False,
+            cwd=source,
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
         if not path.is_file():
             sys.exit(f"{revision} gives no results\n{run.stderr}")
         results = json.loads(path.read_text())
@@ -233,7 +266,9 @@ def is_at_wrong_limit(case: Case, fit: Result) -> bool:
     value, gradient = objective(case)
     point = fit["values"]
     slopes, here = gradient(point), value(point)
-    goal = max(0.002 * max(case["tolerance"] * case["up"], 2e-8), 1e-12 * (1 + abs(here)))
+    goal = max(
+        0.002 * max(case["tolerance"] * case["up"], 2e-8), 1e-12 * (1 + abs(here))
+    )
     for i, parameter in enumerate(case["parameters"]):
         if parameter.get("fixed"):
             continue
@@ -245,21 +280,30 @@ def is_at_wrong_limit(case: Case, fit: Result) -> bool:
             limit = parameter[side]
             if abs(point[i] - limit) < 0.01 * width and inside * slopes[i] < 0:
                 for share in np.logspace(-6, -0.3, 40):
-                    other = [*point[:i], limit + inside * width * share, *point[i + 1 :]]
+                    other = [
+                        *point[:i],
+                        limit + inside * width * share,
+                        *point[i + 1 :],
+                    ]
                     if value(other) < here - goal:
                         return True
     return False
 
 
 def ranges(case: Case) -> list[tuple[float, float]]:
-    return [(p.get("lower", -np.inf), p.get("upper", np.inf)) for p in case["parameters"]]
+    return [
+        (p.get("lower", -np.inf), p.get("upper", np.inf)) for p in case["parameters"]
+    ]
 
 
 def quadratic_profile(case: Case, held: int, places: Array) -> Array:
     """Return the lowest value of a quadratic form with one parameter held at each place."""
     size = len(case["parameters"])
     if case["model"] == "quadratic":
-        matrix, center = np.array([[3, 0.5, 0], [0.5, 2, 0.25], [0, 0.25, 1]]), [1, -2, 0.5]
+        matrix, center = (
+            np.array([[3, 0.5, 0], [0.5, 2, 0.25], [0, 0.25, 1]]),
+            [1, -2, 0.5],
+        )
     else:
         share, middle = case["constants"]
         matrix, center = np.eye(size) - share / size, [middle] * size
@@ -268,7 +312,11 @@ def quadratic_profile(case: Case, held: int, places: Array) -> Array:
     lowest = np.full(len(places), np.inf)
     # Each other parameter is at its lower limit, at its upper limit, or inside.
     for choice in itertools.product((0, 1, 2), repeat=len(others)):
-        at_limit = {i: limits[i][end] for i, end in zip(others, choice) if end < 2}
+        at_limit = {
+            i: limits[i][0] if end == 0 else limits[i][1]
+            for i, end in zip(others, choice)
+            if end < 2
+        }
         if not all(np.isfinite(limit) for limit in at_limit.values()):
             continue
         point = np.zeros((size, len(places)))
@@ -278,9 +326,13 @@ def quadratic_profile(case: Case, held: int, places: Array) -> Array:
         fits = np.full(len(places), True)
         inside = [i for i in others if i not in at_limit]
         if inside:
-            point[inside] = np.linalg.solve(matrix[np.ix_(inside, inside)], -(matrix @ point)[inside])
+            point[inside] = np.linalg.solve(
+                matrix[np.ix_(inside, inside)], -(matrix @ point)[inside]
+            )
             for i in inside:
-                fits &= (point[i] >= limits[i][0] - 1e-12) & (point[i] <= limits[i][1] + 1e-12)
+                fits &= (point[i] >= limits[i][0] - 1e-12) & (
+                    point[i] <= limits[i][1] + 1e-12
+                )
         value = np.einsum("ik,ij,jk->k", point, matrix, point)
         lowest = np.where(fits, np.minimum(lowest, value), lowest)
     return lowest
@@ -335,20 +387,28 @@ def decay_profile(case: Case, held: int, places: Array) -> Array:
         best = values.argmin(axis=1)[:, None]
         # Look closer between the neighbours of the best rate.
         left = np.take_along_axis(steps, np.maximum(best - 1, 0), 1)
-        right = np.take_along_axis(steps, np.minimum(best + 1, steps.shape[1] - 1), 1)
+        right = np.take_along_axis(steps, np.minimum(best + 1, steps.shape[-1] - 1), 1)
         steps = left + (right - left) * np.linspace(0, 1, 25)
     return lowest
 
 
-def is_right_error(case: Case, fit: Result, parameter: int, side: int, error: float) -> bool:
+def is_right_error(
+    case: Case, fit: Result, parameter: int, side: int, error: float
+) -> bool:
     """Tell if a MINOS error ends where the profile first crosses the level."""
     profile = decay_profile if case["model"] == "decay" else quadratic_profile
-    start, level, sign = fit["values"][parameter], fit["fval"] + case["up"], (-1, 1)[side]
+    start, level, sign = (
+        fit["values"][parameter],
+        fit["fval"] + case["up"],
+        (-1, 1)[side],
+    )
     limit = ranges(case)[parameter][side]
     if case["model"] == "decay" and parameter == 1 and side == 0:
         limit = max(limit, POLE)
     # Small steps up to the error, then longer ones, to more than a thousand times the error.
-    steps = np.concatenate([[0], 0.05 * np.cumsum(1.15 ** np.arange(60))]) * max(abs(error), 1e-6)
+    steps = np.concatenate([[0], 0.05 * np.cumsum(1.15 ** np.arange(60))]) * max(
+        abs(error), 1e-6
+    )
     places = start + sign * steps
     places = np.maximum(places, limit) if sign < 0 else np.minimum(places, limit)
     # If the profile stays below the level up to the limit, the error ends there.
@@ -377,14 +437,18 @@ def count_minos(cases: list[Case], results: list[Result]) -> tuple[int, int, int
             for side in range(2):
                 if not minos["valid"][side]:
                     invalid += 1
-                elif not is_right_error(case, fit, parameter, side, minos["errors"][side]):
+                elif not is_right_error(
+                    case, fit, parameter, side, minos["errors"][side]
+                ):
                     wrong += 1
         empty += "contour" in case and not result["contour"]["points"]
     return wrong, invalid, empty
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Count the wrong results at parameter limits.")
+    parser = argparse.ArgumentParser(
+        description="Count the wrong results at parameter limits."
+    )
     parser.add_argument("runner", type=Path)
     parser.add_argument("old")
     parser.add_argument("new", nargs="?", default="HEAD")
@@ -400,7 +464,9 @@ def main() -> int:
     before, after = our_results(args.old, cases), our_results(args.new, cases)
 
     print(f"{len(fits):,} fits, and {len(minos):,} with MINOS and contours")
-    print("| | valid at a wrong limit | wrong MINOS errors | invalid MINOS errors | empty contours |")
+    print(
+        "| | valid at a wrong limit | wrong MINOS errors | invalid MINOS errors | empty contours |"
+    )
     print("|---|---|---|---|---|")
     wrong = []
     for name, results in (("ROOT", root), (args.old, before), (args.new, after)):
@@ -424,9 +490,13 @@ def main() -> int:
             lost += not is_valid(new)
             more += new["calls"] > old["calls"]
             most = max(most, new["calls"] - old["calls"])
-    print(f"Fits of {args.old} at a wrong limit: {right} are right in {args.new}, "
-          f"{still} are still there, {failed} are not valid.")
-    print(f"Other valid fits: {lost} are not valid in {args.new}, {more} take up to {most} more calls.")
+    print(
+        f"Fits of {args.old} at a wrong limit: {right} are right in {args.new}, "
+        f"{still} are still there, {failed} are not valid."
+    )
+    print(
+        f"Other valid fits: {lost} are not valid in {args.new}, {more} take up to {most} more calls."
+    )
     return 0
 
 

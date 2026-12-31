@@ -65,10 +65,10 @@ test("stopServer frees the port for the next bind", async () => {
   });
   const listenPort = probe.port;
   if (typeof listenPort !== "number") {
-    probe.stop(true);
+    await probe.stop(true);
     throw new Error("probe server has no port");
   }
-  probe.stop(true);
+  await probe.stop(true);
   const server = Bun.spawn(
     ["python3", "-m", "http.server", String(listenPort), "--bind", "127.0.0.1"],
     {
@@ -92,7 +92,7 @@ test("stopServer frees the port for the next bind", async () => {
       expect(response.status).toBe(200);
       expect(await response.text()).toBe("again");
     } finally {
-      again.stop(true);
+      await again.stop(true);
     }
   } finally {
     if (server.exitCode === null) {

@@ -1,4 +1,8 @@
 {
+  "packageManager": "bun@latest",
+  "engines": {
+    "bun": ">=1.5.0"
+  },
   "name": "minuit2-astro-web",
   "private": true,
   "type": "module",
