@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 
-def test_report_directory(tmp_path):
+def test_report_directory(tmp_path: Path) -> None:
     repo = tmp_path / "checkout"
     scripts = repo / "scripts"
     scripts.mkdir(parents=True)
