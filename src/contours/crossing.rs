@@ -6,7 +6,7 @@
 //! ROOT `MnFunctionCross` for two parameters, with three differences:
 //!
 //! - Trials and results stay inside the limits of both parameters.
-//! - A start point that is already on the level is returned as it is.
+//! - For a midpoint near the level we check a correction along the chord normal.
 //! - The result is checked against the level. ROOT returns points that can be off it.
 
 use crate::fcn::FCN;
@@ -75,6 +75,26 @@ impl Line {
     /// Move a proposed step into the allowed range.
     fn feasible(&self, step: f64) -> f64 {
         step.max(self.first_step).min(self.last_step)
+    }
+
+    /// For a quadratic profile, scaling the radius from the minimum by
+    /// sqrt(up / rise) puts the midpoint on the ellipse. Project that move
+    /// onto the chord normal. On a circle this reaches the level exactly.
+    /// A clipped chord need not have two ends on the ellipse.
+    fn midpoint_step(&self, centre: Point, up: f64, excess: f64) -> f64 {
+        if self
+            .limits
+            .iter()
+            .any(|(lo, hi)| lo.is_finite() || hi.is_finite())
+        {
+            return 0.0;
+        }
+        let (dx, dy) = self.direction;
+        let norm = dx.hypot(dy);
+        let (nx, ny) = (dx / norm, dy / norm);
+        let radius = (self.start.0 - centre.0) * nx + (self.start.1 - centre.1) * ny;
+        let step = ((up / (up + excess)).sqrt() - 1.0) * radius / norm;
+        if step.is_finite() { step } else { 0.0 }
     }
 
     /// Point at a step. Rounding can put a coordinate past its limit at the last step,
@@ -273,6 +293,7 @@ impl<'a> CrossingFinder<'a> {
             state.parameter(self.y),
         );
         let (x, y) = (self.x, self.y);
+        let centre = (state.parameter(x).value(), state.parameter(y).value());
         let (fitted, up) = (self.minimum.fval(), self.minimum.up());
         // Each refit starts from the result of the last one.
         let mut from = RefitStart::new(self.minimum);
@@ -280,37 +301,42 @@ impl<'a> CrossingFinder<'a> {
             step: 0.0,
             excess: f64::INFINITY,
         };
-        let mut trial = |step: f64| {
+        let mut trial = |step: f64, best: &mut Trial| {
             let feasible = line.feasible(step);
             let point = line.at(feasible);
             let fit = self.refit(&from, &[(x, point.0), (y, point.1)], REFIT_TOLERANCE)?;
             let excess = (fit.fval() - fitted) - up;
+            let observed = Trial {
+                step: feasible,
+                excess,
+            };
             if excess.abs() < best.excess.abs() {
-                best = Trial {
-                    step: feasible,
-                    excess,
-                };
+                *best = observed;
             }
             if step > line.last_step && excess < 0.0 {
                 return Err(CrossingError::NotFound);
             }
             from = RefitStart::new(&fit);
-            Ok(Trial {
-                step: feasible,
-                excess,
-            })
+            Ok(observed)
         };
-        let step =
-            CrossingSearch::new(&mut trial, up, None)
-                .run()
-                .map_err(|error| match error {
-                    SearchError::Refit(error) => error,
-                    SearchError::NotFound => CrossingError::NotFound,
-                })?;
+        let step = CrossingSearch::new(|step| trial(step, &mut best), up, None)
+            .run()
+            .map_err(|error| match error {
+                SearchError::Refit(error) => error,
+                SearchError::NotFound => CrossingError::NotFound,
+            })?;
+        // When the midpoint was close enough the search returned zero. Use
+        // the final refit to check a correction instead of repeating that point.
+        let correction = if step == 0.0 && best.step == 0.0 && best.excess.abs() < TOLERANCE * up {
+            line.midpoint_step(centre, up, best.excess)
+        } else {
+            0.0
+        };
         // The search returns an interpolated step. Where the profile is strongly curved, that step
         // can be off the level, but the last trials of the search are close to it.
         let is_on_level = |trial: Trial| trial.excess.abs() <= LEVEL_TOLERANCE * up;
-        match trial(step) {
+        match trial(step + correction, &mut best) {
+            Ok(_) if correction != 0.0 => Ok(line.at(best.step)),
             Ok(last) if is_on_level(last) => Ok(line.at(last.step)),
             // The level belongs to the old minimum, so no earlier trial is a contour point.
             Err(CrossingError::NewMinimum) => Err(CrossingError::NewMinimum),
