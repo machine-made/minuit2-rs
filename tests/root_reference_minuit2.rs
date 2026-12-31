@@ -18,6 +18,7 @@ fn internal_and_external_views_of_a_fit() {
     assert!(minimum.is_valid());
     let seed = minimum.seed();
     let initial = seed.trafo();
+    // The seed starts from exactly these values, without arithmetic, so they must be equal.
     assert_eq!(initial.params(), [1.0, 0.0, 0.5]);
     assert_eq!(
         seed.parameters().vec().as_slice(),
@@ -55,6 +56,7 @@ fn internal_and_external_views_of_a_fit() {
     // As in MnUserParameterState.cxx, apply the Jacobian and 2 * Up only
     // to the external matrix. All three independent entries must agree.
     let internal = last.parameters().vec().as_slice();
+    // Both sides map the same internal point with the same function, so they must be equal.
     assert_eq!(initial.transform(internal), trafo.params());
     let inverse = last.error().matrix();
     let covariance = user.covariance().expect("valid Hesse covariance");

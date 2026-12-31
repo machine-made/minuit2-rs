@@ -171,6 +171,32 @@ def test_fmin_keeps_the_statistics_of_its_fit() -> None:
     assert before[0] == 10 and m.ndof == 19
 
 
+def test_hesse_counts_the_free_parameters_of_its_result() -> None:
+    m = Minuit(Quadratic(), 1, 2).migrad()
+    m.fixed["x"] = True
+    # Numerical Hesse refines the stored fit, in which both parameters are free.
+    m.hesse()
+    assert m.fmin is not None
+    assert m.fmin.ndof == 10 and m.ndof == 11
+
+
+@pytest.mark.parametrize("value", (np.nan, np.inf))
+@pytest.mark.parametrize("migrad_first", (False, True))
+def test_hesse_is_not_valid_without_a_finite_value(
+    value: float, migrad_first: bool
+) -> None:
+    m = Minuit(
+        lambda x: value,
+        x=-1,
+        grad=lambda x: (1 / x + 2 * x,),
+        hessian=lambda x: ((2 - 1 / x**2,),),
+    )
+    if migrad_first:
+        m.migrad()
+    m.hesse()
+    assert not m.valid and m.covariance is None
+
+
 @pytest.mark.parametrize(
     "name, malformed",
     [("grad", (1,)), ("g2", (1,)), ("hessian", ((1, 2), (3,)))],

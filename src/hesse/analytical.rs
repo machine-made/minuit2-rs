@@ -93,6 +93,11 @@ pub(super) fn calculate(
     state: &MinimumState,
     trafo: &MnUserTransformation,
 ) -> HesseResult {
+    // This path does not use the function value, and neither does ROOT here. A finite Hessian
+    // would then give a valid result at a point where the function has no finite value.
+    if !state.parameters().fval().is_finite() {
+        return hesse_failed(state);
+    }
     let saved_gradient = state.gradient();
     let point = state.parameters().vec();
     let Some(hessian) = internal_hessian(fcn, trafo, point, saved_gradient) else {

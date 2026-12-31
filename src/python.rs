@@ -153,12 +153,18 @@ impl FMin {
 
 impl FMin {
     /// Read the counts and the degrees of freedom once, when the result is ready.
+    ///
+    /// The free parameters are those of the result, because a flag can change before Hesse.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "the number of Python parameters fits in 53 bits"
+    )]
     fn from_minimum(m: &FunctionMinimum, fit: &Minuit, py: Python<'_>) -> PyResult<Self> {
         Ok(Self {
             ngrad: fit.get_ngrad(),
             ng2: fit.get_ng2(),
             nhessian: fit.get_nhessian(),
-            ndof: fit.get_ndof(py)?,
+            ndof: data_count(fit.fcn.bind(py))? - m.n_variable_params() as f64,
             fval: m.fval(),
             edm: m.edm(),
             nfcn: m.nfcn(),
