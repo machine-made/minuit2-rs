@@ -260,7 +260,11 @@ def load_parity(path: Path) -> dict[str, set[str]]:
     with path.open(newline="") as f:
         reader = csv.DictReader(f)
         for row in reader:
-            rust_files = [item.strip() for item in row.get("rust_file", "").split(";") if item.strip()]
+            rust_files = [
+                item.strip()
+                for item in row.get("rust_file", "").split(";")
+                if item.strip()
+            ]
             upstream_file = row.get("upstream_file", "").strip()
             if not upstream_file:
                 continue
@@ -270,7 +274,9 @@ def load_parity(path: Path) -> dict[str, set[str]]:
 
 
 def collect_files(root: Path, suffixes: set[str]) -> list[Path]:
-    return sorted(path for path in root.rglob("*") if path.is_file() and path.suffix in suffixes)
+    return sorted(
+        path for path in root.rglob("*") if path.is_file() and path.suffix in suffixes
+    )
 
 
 def compare_pair(
@@ -301,7 +307,9 @@ def compare_pair(
         "rust_tokens": len(rust.code_tokens),
         "upstream_tokens": len(upstream.code_tokens),
         "token_cosine": round(cosine(rust.code_tokens, upstream.code_tokens), 4),
-        "generic_token_cosine": round(cosine(rust.generic_tokens, upstream.generic_tokens), 4),
+        "generic_token_cosine": round(
+            cosine(rust.generic_tokens, upstream.generic_tokens), 4
+        ),
         "identifier_jaccard": round(jaccard(rust.identifiers, upstream.identifiers), 4),
         "shared_identifiers": len(rust.identifiers & upstream.identifiers),
         "code_shingles": code_shingles,
@@ -343,9 +351,13 @@ def write_csv(rows: list[dict[str, object]], path: Path) -> None:
         writer.writerows(rows)
 
 
-def write_markdown(rows: list[dict[str, object]], path: Path, root_ref: Path, parity_csv: Path) -> None:
+def write_markdown(
+    rows: list[dict[str, object]], path: Path, root_ref: Path, parity_csv: Path
+) -> None:
     counts = Counter(str(row["risk"]) for row in rows)
-    mapped_counts = Counter(str(row["risk"]) for row in rows if row["mapped_by_parity"] == "yes")
+    mapped_counts = Counter(
+        str(row["risk"]) for row in rows if row["mapped_by_parity"] == "yes"
+    )
     top_rows = rows[:25]
     high_rows = [row for row in rows if row["risk"] == "high"]
     medium_rows = [row for row in rows if row["risk"] == "medium"]
@@ -353,28 +365,46 @@ def write_markdown(rows: list[dict[str, object]], path: Path, root_ref: Path, pa
     lines: list[str] = []
     lines.append("# Similarity Audit")
     lines.append("")
-    lines.append("This is a mechanical provenance triage report, not a legal conclusion.")
+    lines.append(
+        "This is a mechanical provenance triage report, not a legal conclusion."
+    )
     lines.append("")
     lines.append("## Inputs")
     lines.append("")
     lines.append(f"- ROOT reference: `{root_ref.relative_to(REPO_ROOT)}`")
     lines.append(f"- Parity mapping: `{parity_csv.relative_to(REPO_ROOT)}`")
     lines.append("- Rust implementation scope: `src/**/*.rs`")
-    lines.append("- ROOT scope: `third_party/root_ref/math/minuit2/**/*.{h,cxx,cpp,cc,c}`")
+    lines.append(
+        "- ROOT scope: `third_party/root_ref/math/minuit2/**/*.{h,cxx,cpp,cc,c}`"
+    )
     lines.append("")
     lines.append("## Method")
     lines.append("")
     lines.append("- Strip comments and string literals before code-token comparison.")
-    lines.append("- Compare retained lexical tokens and generic tokens, where identifiers become `ID` and numbers become `NUM`.")
-    lines.append("- Compare exact code token shingles, exact generic code shingles, exact comment word shingles, and string literals.")
-    lines.append("- Mark ROOT/Rust pairs from `reports/parity/functions.csv` as mapped; also scan all unmapped pairs for stronger accidental matches.")
+    lines.append(
+        "- Compare retained lexical tokens and generic tokens, where identifiers become `ID` and numbers become `NUM`."
+    )
+    lines.append(
+        "- Compare exact code token shingles, exact generic code shingles, exact comment word shingles, and string literals."
+    )
+    lines.append(
+        "- Mark ROOT/Rust pairs from `reports/parity/functions.csv` as mapped; also scan all unmapped pairs for stronger accidental matches."
+    )
     lines.append("")
     lines.append("Risk labels are triage labels:")
     lines.append("")
-    lines.append("- `high`: copied comments/strings or exact retained code-token shingles need immediate human review.")
-    lines.append("- `medium`: mapped pair with enough lexical/structural overlap to inspect manually.")
-    lines.append("- `low-review`: mapped pair with weak signals worth keeping in the inventory.")
-    lines.append("- `low`: no mechanical similarity signal beyond normal algorithm/API vocabulary.")
+    lines.append(
+        "- `high`: copied comments/strings or exact retained code-token shingles need immediate human review."
+    )
+    lines.append(
+        "- `medium`: mapped pair with enough lexical/structural overlap to inspect manually."
+    )
+    lines.append(
+        "- `low-review`: mapped pair with weak signals worth keeping in the inventory."
+    )
+    lines.append(
+        "- `low`: no mechanical similarity signal beyond normal algorithm/API vocabulary."
+    )
     lines.append("")
     lines.append("## Summary")
     lines.append("")
@@ -396,14 +426,20 @@ def write_markdown(rows: list[dict[str, object]], path: Path, root_ref: Path, pa
                 f"comments={row['comment_shingles']}, code={row['code_shingles']}, "
                 f"strings={row['shared_string_literals']}"
             )
-            lines.append(f"| `{row['rust_file']}` | `{row['upstream_file']}` | {signals} |")
+            lines.append(
+                f"| `{row['rust_file']}` | `{row['upstream_file']}` | {signals} |"
+            )
     else:
-        lines.append("No high-risk exact-copy signals were found by this mechanical pass.")
+        lines.append(
+            "No high-risk exact-copy signals were found by this mechanical pass."
+        )
     lines.append("")
     lines.append("## Medium-Risk Triage Queue")
     lines.append("")
     if medium_rows:
-        lines.append("| Rust file | ROOT file | token cosine | generic cosine | generic shingles |")
+        lines.append(
+            "| Rust file | ROOT file | token cosine | generic cosine | generic shingles |"
+        )
         lines.append("|---|---|---:|---:|---:|")
         for row in medium_rows[:25]:
             lines.append(
@@ -415,7 +451,9 @@ def write_markdown(rows: list[dict[str, object]], path: Path, root_ref: Path, pa
     lines.append("")
     lines.append("## Top Mechanical Similarity Rows")
     lines.append("")
-    lines.append("| Risk | Rust file | ROOT file | mapped | token cosine | generic shingles | comments | strings |")
+    lines.append(
+        "| Risk | Rust file | ROOT file | mapped | token cosine | generic shingles | comments | strings |"
+    )
     lines.append("|---|---|---|---|---:|---:|---:|---:|")
     for row in top_rows:
         lines.append(
@@ -427,11 +465,17 @@ def write_markdown(rows: list[dict[str, object]], path: Path, root_ref: Path, pa
     lines.append("## Next Manual Review")
     lines.append("")
     lines.append("1. Inspect every `high` row first, if any.")
-    lines.append("2. Inspect every `medium` row and decide `keep`, `document`, or `rewrite`.")
-    lines.append("3. For algorithm hot spots, compare against papers/manuals rather than ROOT source when rewriting.")
+    lines.append(
+        "2. Inspect every `medium` row and decide `keep`, `document`, or `rewrite`."
+    )
+    lines.append(
+        "3. For algorithm hot spots, compare against papers/manuals rather than ROOT source when rewriting."
+    )
     lines.append("4. Rerun this script after wording cleanup or rewrites.")
     lines.append("")
-    lines.append("Current human triage notes, if present: `reports/provenance/manual_review.md`.")
+    lines.append(
+        "Current human triage notes, if present: `reports/provenance/manual_review.md`."
+    )
     lines.append("")
     lines.append("## Reproduce")
     lines.append("")
@@ -444,7 +488,9 @@ def write_markdown(rows: list[dict[str, object]], path: Path, root_ref: Path, pa
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Generate ROOT-vs-Rust similarity audit")
+    parser = argparse.ArgumentParser(
+        description="Generate ROOT-vs-Rust similarity audit"
+    )
     parser.add_argument("--root-ref", default=str(DEFAULT_ROOT_REF))
     parser.add_argument("--parity-csv", default=str(DEFAULT_PARITY_CSV))
     parser.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR))
@@ -467,7 +513,10 @@ def main() -> None:
     rust_paths = collect_files(REPO_ROOT / "src", {".rs"})
     upstream_paths = collect_files(root_ref, SOURCE_SUFFIXES - {".rs"})
     rust_features = {rel(path): file_features(path) for path in rust_paths}
-    upstream_features = {str(path.relative_to(root_ref)): file_features(path, root_ref) for path in upstream_paths}
+    upstream_features = {
+        str(path.relative_to(root_ref)): file_features(path, root_ref)
+        for path in upstream_paths
+    }
 
     mapped_pairs: set[tuple[str, str]] = set()
     for rust_file, upstream_files in parity.items():
@@ -525,7 +574,11 @@ def main() -> None:
     rows.sort(
         key=lambda row: (
             risk_rank(str(row["risk"])),
-            -(int(row["comment_shingles"]) + int(row["code_shingles"]) + int(row["shared_string_literals"])),
+            -(
+                int(row["comment_shingles"])
+                + int(row["code_shingles"])
+                + int(row["shared_string_literals"])
+            ),
             -float(row["token_cosine"]),
             str(row["rust_file"]),
             str(row["upstream_file"]),

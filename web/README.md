@@ -85,14 +85,14 @@ runs the same check.
 
 ## Budgets (measured by `bun run check`, gzip)
 
-| Artifact | Measured | Budget |
-| --- | ---: | ---: |
-| wasm | 199,924 B | 250,000 B |
-| JS | 131,195 B | 150,000 B |
-| CSS | 6,784 B | 150,000 B |
-| JS + CSS + worker | 140,163 B | 150,000 B |
+| Artifact                             |  Measured |    Budget |
+| ------------------------------------ | --------: | --------: |
+| wasm                                 | 199,924 B | 250,000 B |
+| JS                                   | 131,195 B | 150,000 B |
+| CSS                                  |   6,784 B | 150,000 B |
+| JS + CSS + worker                    | 140,163 B | 150,000 B |
 | First load (html+js+css+wasm+worker) | 340,568 B | 600,000 B |
-| Largest dataset (transit samples) | 50,302 B | 200,000 B |
+| Largest dataset (transit samples)    |  50,302 B | 200,000 B |
 
 ## Browser == native
 

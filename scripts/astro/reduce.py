@@ -49,14 +49,20 @@ SOURCES = {
 def get(name: str, directory: Path | None) -> bytes:
     url, expected = SOURCES[name]
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    data = (directory / name).read_bytes() if directory else urllib.request.urlopen(request, timeout=60).read()
+    data = (
+        (directory / name).read_bytes()
+        if directory
+        else urllib.request.urlopen(request, timeout=60).read()
+    )
     actual = hashlib.sha256(data).hexdigest()
     if actual != expected:
         raise ValueError(f"{name}: sha256 {actual}, expected {expected}")
     return data
 
 
-def write(name: str, header: tuple[str, ...], rows: Sequence[tuple[float, ...]]) -> None:
+def write(
+    name: str, header: tuple[str, ...], rows: Sequence[tuple[float, ...]]
+) -> None:
     path = ROOT / name / "data.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as output:
@@ -83,14 +89,22 @@ def blazar(data: bytes) -> None:
     rows = []
     edges = [10 ** (-1 + 0.1 * i) for i in range(35)]
     for lo, hi in zip(edges[:-1], edges[1:]):
-        keep = (energy >= lo) & (energy < hi) & np.isfinite(flux) & np.isfinite(sigma) & (sigma > 0)
+        keep = (
+            (energy >= lo)
+            & (energy < hi)
+            & np.isfinite(flux)
+            & np.isfinite(sigma)
+            & (sigma > 0)
+        )
         if keep.any() and float(ts[keep].max()) > 25:
             weight = 1.0 / sigma[keep] ** 2
-            rows.append((
-                math.sqrt(lo * hi),
-                float(np.sum(weight * flux[keep]) / np.sum(weight)),
-                float(1.0 / math.sqrt(np.sum(weight))),
-            ))
+            rows.append(
+                (
+                    math.sqrt(lo * hi),
+                    float(np.sum(weight * flux[keep]) / np.sum(weight)),
+                    float(1.0 / math.sqrt(np.sum(weight))),
+                )
+            )
     write("blazar", ("energy_gev", "flux_1e-6_per_gev", "sigma_1e-6_per_gev"), rows)
 
 
@@ -126,8 +140,16 @@ def transit(data: bytes) -> None:
 def rotation(data: bytes) -> None:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         raw = archive.read("DDO154_rotmod.dat").decode()
-    rows = [tuple(map(float, line.split()[:5])) for line in raw.splitlines() if not line.startswith("#")]
-    write("rotation", ("radius_kpc", "vobs_km_s", "sigma_km_s", "vgas_km_s", "vdisk_km_s"), rows)
+    rows = [
+        tuple(map(float, line.split()[:5]))
+        for line in raw.splitlines()
+        if not line.startswith("#")
+    ]
+    write(
+        "rotation",
+        ("radius_kpc", "vobs_km_s", "sigma_km_s", "vgas_km_s", "vdisk_km_s"),
+        rows,
+    )
 
 
 def supernova(data: bytes) -> None:
@@ -139,14 +161,16 @@ def supernova(data: bytes) -> None:
         if not 0.01 <= z <= 1.5 or record["IS_CALIBRATOR"] != "0":
             continue
         index = min(79, int(math.log(z / 0.01) / math.log(150) * 80))
-        bins[index].append((z, float(record["m_b_corr"]), float(record["m_b_corr_err_DIAG"])))
+        bins[index].append(
+            (z, float(record["m_b_corr"]), float(record["m_b_corr_err_DIAG"]))
+        )
     rows = []
     for group in bins:
         if not group:
             continue
-        weight = sum(1 / sigma ** 2 for _, _, sigma in group)
-        z = sum(z / sigma ** 2 for z, _, sigma in group) / weight
-        magnitude = sum(m / sigma ** 2 for _, m, sigma in group) / weight
+        weight = sum(1 / sigma**2 for _, _, sigma in group)
+        z = sum(z / sigma**2 for z, _, sigma in group) / weight
+        magnitude = sum(m / sigma**2 for _, m, sigma in group) / weight
         rows.append((z, magnitude, 1 / math.sqrt(weight), len(group)))
     write("supernova", ("z_hd", "corrected_magnitude", "sigma_diag", "count"), rows)
 
@@ -160,22 +184,32 @@ def radial_velocity(data: bytes) -> None:
         pdf.write_bytes(data)
         text = subprocess.run(
             ["pdftotext", "-layout", str(pdf), "-"],
-            check=True, capture_output=True, encoding="utf-8",
+            check=True,
+            capture_output=True,
+            encoding="utf-8",
         ).stdout
-    pattern = re.compile(r"\s*(24[56]\d{4}\.\d+)\s+([−-]?\d+\.\d+)\s+(\d+\.\d+)\s+(APF|HIRES)\b")
+    pattern = re.compile(
+        r"\s*(24[56]\d{4}\.\d+)\s+([−-]?\d+\.\d+)\s+(\d+\.\d+)\s+(APF|HIRES)\b"
+    )
     rows = []
     for line in text.splitlines():
         match = pattern.match(line)
         if match:
-            rows.append((
-                float(match.group(1)) - 2450000.0,
-                float(match.group(2).replace("−", "-")),
-                float(match.group(3)),
-                1.0 if match.group(4) == "HIRES" else 0.0,
-            ))
+            rows.append(
+                (
+                    float(match.group(1)) - 2450000.0,
+                    float(match.group(2).replace("−", "-")),
+                    float(match.group(3)),
+                    1.0 if match.group(4) == "HIRES" else 0.0,
+                )
+            )
     if len(rows) != 27:
         raise ValueError(f"expected 27 Table 1 rows, found {len(rows)}")
-    write("radial_velocity", ("bjd_minus_2450000", "velocity_m_s", "sigma_m_s", "hires_flag"), rows)
+    write(
+        "radial_velocity",
+        ("bjd_minus_2450000", "velocity_m_s", "sigma_m_s", "hires_flag"),
+        rows,
+    )
 
 
 def check_pins() -> None:
@@ -185,12 +219,16 @@ def check_pins() -> None:
         if name.startswith("astro/"):
             actual = hashlib.sha256((ROOT.parent / name).read_bytes()).hexdigest()
             if actual != expected:
-                raise ValueError(f"{name}: sha256 {actual}, expected {expected}. Check the change, then update SHA256SUMS")
+                raise ValueError(
+                    f"{name}: sha256 {actual}, expected {expected}. Check the change, then update SHA256SUMS"
+                )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input-dir", type=Path, help="Use already downloaded source files")
+    parser.add_argument(
+        "--input-dir", type=Path, help="Use already downloaded source files"
+    )
     directory = parser.parse_args().input_dir
     blazar(get("3C454.3_data_seds.npy", directory))
     transit(get("tess.json", directory))

@@ -32,13 +32,21 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKLOADS_PATH = REPO_ROOT / "verification" / "workloads" / "root_minuit2_v6_36_08.json"
 DIFF_RESULTS_PATH = REPO_ROOT / "reports" / "verification" / "diff_results.csv"
 TRACEABILITY_PATH = REPO_ROOT / "reports" / "verification" / "traceability_matrix.csv"
-ROOT_TEST_STATUS_PATH = REPO_ROOT / "reports" / "verification" / "root_test_port_status.md"
+ROOT_TEST_STATUS_PATH = (
+    REPO_ROOT / "reports" / "verification" / "root_test_port_status.md"
+)
 CORE_COVERAGE_RAW_PATH = REPO_ROOT / "reports" / "coverage" / "core_coverage_raw.txt"
-ALL_COVERAGE_RAW_PATH = REPO_ROOT / "reports" / "coverage" / "all_features_coverage_raw.txt"
+ALL_COVERAGE_RAW_PATH = (
+    REPO_ROOT / "reports" / "coverage" / "all_features_coverage_raw.txt"
+)
 BENCH_DEFAULT_RAW_PATH = REPO_ROOT / "reports" / "benchmarks" / "default_raw.txt"
 BENCH_PARALLEL_RAW_PATH = REPO_ROOT / "reports" / "benchmarks" / "parallel_raw.txt"
-REF_COVERAGE_MANIFEST_PATH = REPO_ROOT / "reports" / "verification" / "reference_coverage" / "manifest.json"
-EXEC_SURFACE_MANIFEST_PATH = REPO_ROOT / "reports" / "verification" / "executed_surface_manifest.json"
+REF_COVERAGE_MANIFEST_PATH = (
+    REPO_ROOT / "reports" / "verification" / "reference_coverage" / "manifest.json"
+)
+EXEC_SURFACE_MANIFEST_PATH = (
+    REPO_ROOT / "reports" / "verification" / "executed_surface_manifest.json"
+)
 OUT_MANIFEST_PATH = REPO_ROOT / "reports" / "verification" / "manifest.json"
 OUT_SCORECARD_PATH = REPO_ROOT / "reports" / "verification" / "scorecard.md"
 
@@ -82,7 +90,11 @@ def parse_diff_results(path: Path) -> tuple[dict[str, int], int]:
             if status:
                 counts[status] += 1
             total += 1
-    return {"pass": counts["pass"], "warn": counts["warn"], "fail": counts["fail"]}, total
+    return {
+        "pass": counts["pass"],
+        "warn": counts["warn"],
+        "fail": counts["fail"],
+    }, total
 
 
 def parse_traceability(path: Path) -> tuple[dict[str, int], int, list[tuple[str, int]]]:
@@ -97,7 +109,9 @@ def parse_traceability(path: Path) -> tuple[dict[str, int], int, list[tuple[str,
             if effective == "unresolved":
                 unresolved_by_file[row.get("upstream_file", "")] += 1
             total += 1
-    top_unresolved = sorted(unresolved_by_file.items(), key=lambda x: (-x[1], x[0]))[:10]
+    top_unresolved = sorted(unresolved_by_file.items(), key=lambda x: (-x[1], x[0]))[
+        :10
+    ]
     return (
         {
             "implemented": counts["implemented"],
@@ -207,14 +221,23 @@ def main() -> int:
     scan_serial_parallel = bench_parallel.get(scan_serial_name)
     scan_parallel_parallel = bench_parallel.get(scan_parallel_name)
     scan_speedup = None
-    if scan_serial_parallel and scan_parallel_parallel and scan_parallel_parallel[0] > 0.0:
+    if (
+        scan_serial_parallel
+        and scan_parallel_parallel
+        and scan_parallel_parallel[0] > 0.0
+    ):
         scan_speedup = scan_serial_parallel[0] / scan_parallel_parallel[0]
 
     differential_gate = diff_counts["fail"] == 0
     traceability_gate = trace_counts["unresolved"] == 0
     root_p0_gate = p0_gap_count == 0
     executed_surface_gate = bool(exec_surface and exec_surface["gate_pass"])
-    full_1to1_gate = differential_gate and traceability_gate and root_p0_gate and executed_surface_gate
+    full_1to1_gate = (
+        differential_gate
+        and traceability_gate
+        and root_p0_gate
+        and executed_surface_gate
+    )
     full_100_verifiable = full_1to1_gate and diff_counts["warn"] == 0
 
     manifest = {
@@ -255,9 +278,15 @@ def main() -> int:
         "reference_coverage": ref_cov,
         "executed_surface": exec_surface,
         "benchmarks": {
-            "scan_serial_default": scan_serial_default[1] if scan_serial_default else None,
-            "scan_serial_parallel_feature": scan_serial_parallel[1] if scan_serial_parallel else None,
-            "scan_parallel_parallel_feature": scan_parallel_parallel[1] if scan_parallel_parallel else None,
+            "scan_serial_default": scan_serial_default[1]
+            if scan_serial_default
+            else None,
+            "scan_serial_parallel_feature": scan_serial_parallel[1]
+            if scan_serial_parallel
+            else None,
+            "scan_parallel_parallel_feature": scan_parallel_parallel[1]
+            if scan_parallel_parallel
+            else None,
             "scan_speedup_serial_over_parallel": scan_speedup,
         },
         "claims": {
@@ -312,14 +341,18 @@ def main() -> int:
             f"(gate={yes_no(bool(exec_surface['gate_pass']))})"
         )
     if scan_serial_default:
-        lines.append(f"- Benchmark serial scan (`default`): **{scan_serial_default[1]}**")
+        lines.append(
+            f"- Benchmark serial scan (`default`): **{scan_serial_default[1]}**"
+        )
     if scan_serial_parallel and scan_parallel_parallel:
         lines.append(
             "- Benchmark scan in `parallel` feature run: "
             f"serial={scan_serial_parallel[1]}, parallel={scan_parallel_parallel[1]}"
         )
     if scan_speedup is not None:
-        lines.append(f"- Scan speedup (`serial/parallel`, parallel feature run): **{scan_speedup:.2f}x**")
+        lines.append(
+            f"- Scan speedup (`serial/parallel`, parallel feature run): **{scan_speedup:.2f}x**"
+        )
     lines.append("")
     lines.append("## Claim Gates")
     lines.append("")
@@ -358,16 +391,29 @@ def main() -> int:
     lines.append("## Blocking Gaps")
     lines.append("")
     if not traceability_gate:
-        lines.append("- Unresolved traceability still present. Top unresolved upstream files:")
+        lines.append(
+            "- Unresolved traceability still present. Top unresolved upstream files:"
+        )
         for upstream_file, count in top_unresolved:
             lines.append(f"  - `{upstream_file}`: {count}")
     if not root_p0_gate:
-        lines.append("- Known ROOT P0 test-port gap(s) remain; see `reports/verification/root_test_port_status.md`.")
+        lines.append(
+            "- Known ROOT P0 test-port gap(s) remain; see `reports/verification/root_test_port_status.md`."
+        )
     if not executed_surface_gate:
-        lines.append("- Executed-surface mapping gate fails; see `reports/verification/executed_surface_mapping.md`.")
+        lines.append(
+            "- Executed-surface mapping gate fails; see `reports/verification/executed_surface_mapping.md`."
+        )
     if diff_counts["warn"] > 0:
-        lines.append("- Differential warnings remain (NFCN divergence); see `reports/verification/diff_summary.md`.")
-    if traceability_gate and root_p0_gate and executed_surface_gate and diff_counts["warn"] == 0:
+        lines.append(
+            "- Differential warnings remain (NFCN divergence); see `reports/verification/diff_summary.md`."
+        )
+    if (
+        traceability_gate
+        and root_p0_gate
+        and executed_surface_gate
+        and diff_counts["warn"] == 0
+    ):
         lines.append("- None.")
     lines.append("")
     lines.append("## Reproduce")
@@ -385,12 +431,20 @@ def main() -> int:
     lines.append("python3 scripts/check_executed_surface_gate.py --mode non-regression")
     lines.append("cargo test --no-default-features")
     lines.append("PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 cargo test --all-features")
-    lines.append("cargo llvm-cov --no-default-features --summary-only > reports/coverage/core_coverage_raw.txt")
-    lines.append("PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 cargo llvm-cov --all-features --summary-only > reports/coverage/all_features_coverage_raw.txt")
+    lines.append(
+        "cargo llvm-cov --no-default-features --summary-only > reports/coverage/core_coverage_raw.txt"
+    )
+    lines.append(
+        "PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 cargo llvm-cov --all-features --summary-only > reports/coverage/all_features_coverage_raw.txt"
+    )
     lines.append("python3 scripts/generate_coverage_reports.py")
     lines.append("python3 scripts/generate_reference_coverage.py --root-tag v6-36-08")
-    lines.append("cargo bench --bench benchmarks -- --noplot > reports/benchmarks/default_raw.txt")
-    lines.append("cargo bench --features parallel --bench benchmarks -- --noplot > reports/benchmarks/parallel_raw.txt")
+    lines.append(
+        "cargo bench --bench benchmarks -- --noplot > reports/benchmarks/default_raw.txt"
+    )
+    lines.append(
+        "cargo bench --features parallel --bench benchmarks -- --noplot > reports/benchmarks/parallel_raw.txt"
+    )
     lines.append("python3 scripts/generate_benchmark_report.py")
     lines.append("python3 scripts/generate_verification_scorecard.py")
     lines.append("```")

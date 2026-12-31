@@ -25,11 +25,29 @@ FIELDS = ("nfcn", "fval", "edm", "grad_norm", "dcovar")
 
 
 def run(cmd: list[str], env: dict[str, str]) -> None:
-    subprocess.run(cmd, cwd=REPO, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    subprocess.run(
+        cmd,
+        cwd=REPO,
+        env=env,
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
 
 
 def build_ref() -> Path:
-    out = subprocess.run(["bash", "scripts/build_root_reference_runner.sh", "v6-36-08"], cwd=REPO, check=True, stdout=subprocess.PIPE, text=True).stdout.strip().splitlines()
+    out = (
+        subprocess.run(
+            ["bash", "scripts/build_root_reference_runner.sh", "v6-36-08"],
+            cwd=REPO,
+            check=True,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        .stdout.strip()
+        .splitlines()
+    )
     path = Path(out[-1]) if out else REF_BIN
     return path if path.is_absolute() else REPO / path
 
@@ -64,7 +82,21 @@ def generate(workload: str) -> tuple[Path, Path]:
 
     env = os.environ.copy()
     env["MINUIT2_RS_TRACE_JSONL"] = str(rust_trace)
-    run(["cargo", "run", "--quiet", "--features", "trace", "--bin", "ref_compare_runner", "--", "--workload", workload], env)
+    run(
+        [
+            "cargo",
+            "run",
+            "--quiet",
+            "--features",
+            "trace",
+            "--bin",
+            "ref_compare_runner",
+            "--",
+            "--workload",
+            workload,
+        ],
+        env,
+    )
     return root_trace, rust_trace
 
 
@@ -77,7 +109,9 @@ def differs(a: object, b: object, tol: float) -> bool:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Diff ROOT and Rust Migrad iteration traces")
+    ap = argparse.ArgumentParser(
+        description="Diff ROOT and Rust Migrad iteration traces"
+    )
     ap.add_argument("--workload", required=True, choices=sorted(SUPPORTED))
     ap.add_argument("--tolerance", type=float, default=1e-12)
     args = ap.parse_args()
@@ -93,7 +127,9 @@ def main() -> int:
         if i >= len(root) or i >= len(rust):
             print(f"first divergent iteration: {i} (length mismatch)")
             return 0
-        diffs = [f for f in FIELDS if differs(root[i].get(f), rust[i].get(f), args.tolerance)]
+        diffs = [
+            f for f in FIELDS if differs(root[i].get(f), rust[i].get(f), args.tolerance)
+        ]
         if diffs:
             print(f"first divergent iteration: {i}")
             print("fields: " + ", ".join(diffs))

@@ -14,7 +14,10 @@ from scripts.astro import reduce
 class TransitReductionTest(unittest.TestCase):
     def test_reference_fit_matches_published_transit(self) -> None:
         reference = json.loads((reduce.ROOT / "transit/reference.json").read_text())
-        values = {parameter["name"]: parameter["value"] for parameter in reference["parameters"]}
+        values = {
+            parameter["name"]: parameter["value"]
+            for parameter in reference["parameters"]
+        }
         # The limits are the errors that Shporer et al. 2019 give in Table 2.
         depth_ppm = values["radius_ratio"] ** 2 * 1e6
         self.assertLessEqual(abs(depth_ppm - 9439), 27)
@@ -46,10 +49,21 @@ class TransitReductionTest(unittest.TestCase):
         ]
         points += [{"PHASE": 0.2 * period, "LC_DETREND": 0.99}] * 5
         points += [{"PHASE": 0.0, "LC_DETREND": 0.99}] * 4
-        with tempfile.TemporaryDirectory() as directory, patch.object(reduce, "ROOT", Path(directory)):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(reduce, "ROOT", Path(directory)),
+        ):
             reduce.transit(json.dumps({"data": points}).encode())
-            rows = list(csv.DictReader(io.StringIO((Path(directory) / "transit/data.csv").read_text())))
-            samples = list(csv.reader(io.StringIO((Path(directory) / "transit/samples.csv").read_text())))
+            rows = list(
+                csv.DictReader(
+                    io.StringIO((Path(directory) / "transit/data.csv").read_text())
+                )
+            )
+            samples = list(
+                csv.reader(
+                    io.StringIO((Path(directory) / "transit/samples.csv").read_text())
+                )
+            )
         self.assertEqual(2, len(rows))
         # Days to cycles and back, with the wrap, rounds a few times near 1: below 1e-15 each.
         tolerance = 1e-12

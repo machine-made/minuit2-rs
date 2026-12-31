@@ -271,7 +271,9 @@ def main():
             try:
                 a = _to_floats(ri)
                 b = _to_floats(rr)
-                if len(a) == len(b) and np.allclose(a, b, rtol=1e-2, atol=1e-2, equal_nan=True):
+                if len(a) == len(b) and np.allclose(
+                    a, b, rtol=1e-2, atol=1e-2, equal_nan=True
+                ):
                     status = "PASS"
                     detail = ""
                 else:

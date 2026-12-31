@@ -82,7 +82,11 @@ MANUAL_BASE_TO_RUST = {
     "AnalyticalGradientCalculator": ["src/gradient/analytical.rs"],
     "BFGSErrorUpdator": ["src/migrad/builder.rs"],
     "BasicFunctionGradient": ["src/minimum/gradient.rs"],
-    "BasicFunctionMinimum": ["src/minimum/mod.rs", "src/minimum/error.rs", "src/user_parameter_state.rs"],
+    "BasicFunctionMinimum": [
+        "src/minimum/mod.rs",
+        "src/minimum/error.rs",
+        "src/user_parameter_state.rs",
+    ],
     "BasicMinimumError": ["src/minimum/error.rs"],
     "BasicMinimumParameters": ["src/minimum/parameters.rs"],
     "BasicMinimumSeed": ["src/minimum/seed.rs"],
@@ -95,11 +99,19 @@ MANUAL_BASE_TO_RUST = {
     "FCNGradientBase": ["src/fcn.rs"],
     "FunctionGradient": ["src/minimum/gradient.rs"],
     "FunctionMinimizer": ["src/migrad/minimizer.rs", "src/simplex/minimizer.rs"],
-    "FunctionMinimum": ["src/minimum/mod.rs", "src/minimum/error.rs", "src/user_parameter_state.rs"],
+    "FunctionMinimum": [
+        "src/minimum/mod.rs",
+        "src/minimum/error.rs",
+        "src/user_parameter_state.rs",
+    ],
     "GradientCalculator": ["src/gradient/mod.rs"],
     "HessianGradientCalculator": ["src/hesse/gradient.rs"],
     "InitialGradientCalculator": ["src/gradient/initial.rs"],
-    "MinimumBuilder": ["src/migrad/builder.rs", "src/simplex/builder.rs", "src/minimize/mod.rs"],
+    "MinimumBuilder": [
+        "src/migrad/builder.rs",
+        "src/simplex/builder.rs",
+        "src/minimize/mod.rs",
+    ],
     "MinimumError": ["src/minimum/error.rs"],
     "MinimumErrorUpdator": ["src/migrad/builder.rs"],
     "MinimumParameters": ["src/minimum/parameters.rs"],
@@ -138,7 +150,11 @@ MANUAL_BASE_TO_RUST = {
     "MnTraceObject": [],
     "MnUserCovariance": ["src/user_covariance.rs"],
     "MnUserFcn": ["src/mn_fcn.rs", "src/fcn.rs"],
-    "MnUserParameterState": ["src/user_parameter_state.rs", "src/user_parameters.rs", "src/user_transformation.rs"],
+    "MnUserParameterState": [
+        "src/user_parameter_state.rs",
+        "src/user_parameters.rs",
+        "src/user_transformation.rs",
+    ],
     "MnUserParameters": ["src/user_parameters.rs"],
     "MnUserTransformation": ["src/user_transformation.rs", "src/user_parameters.rs"],
     "MnVectorTransform": ["src/user_transformation.rs"],
@@ -233,7 +249,12 @@ def repo_git_url(repo_slug: str) -> str:
 def resolve_git_ref(repo_slug: str, ref: str) -> str:
     url = repo_git_url(repo_slug)
     # Resolve annotated tags to the peeled commit first.
-    for query in [f"refs/tags/{ref}^{{}}", f"refs/tags/{ref}", f"refs/heads/{ref}", ref]:
+    for query in [
+        f"refs/tags/{ref}^{{}}",
+        f"refs/tags/{ref}",
+        f"refs/heads/{ref}",
+        ref,
+    ]:
         output = run(["git", "ls-remote", url, query])
         if output:
             return output.split()[0]
@@ -275,8 +296,16 @@ def parse_inventory_port_files() -> list[UpstreamFile]:
     return list(unique.values())
 
 
-def download_upstream_file(repo_slug: str, subdir: str, commit: str, rel_path: str) -> Path:
-    cache_path = CACHE_DIR / repo_slug.replace("/", "__") / subdir.replace("/", "__") / commit / rel_path
+def download_upstream_file(
+    repo_slug: str, subdir: str, commit: str, rel_path: str
+) -> Path:
+    cache_path = (
+        CACHE_DIR
+        / repo_slug.replace("/", "__")
+        / subdir.replace("/", "__")
+        / commit
+        / rel_path
+    )
     if cache_path.exists():
         return cache_path
     cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -367,7 +396,10 @@ def extract_cpp_symbols(path: Path, basename: str) -> list[Symbol]:
 
         if allowed_scope and "(" in line:
             # probable signature starts
-            if re.match(r"^\s*(?:inline|virtual|static|constexpr|friend|explicit|extern|template|[A-Za-z_~])", raw):
+            if re.match(
+                r"^\s*(?:inline|virtual|static|constexpr|friend|explicit|extern|template|[A-Za-z_~])",
+                raw,
+            ):
                 start = i + 1
                 sig = raw.strip()
                 # Multi-line declaration with return type above, e.g.
@@ -384,7 +416,10 @@ def extract_cpp_symbols(path: Path, basename: str) -> list[Symbol]:
                     sig += " " + lines[j].strip()
                 # consume trailing qualifiers / symbols if needed
                 while j + 1 < n and not re.search(r"(;|\{|:|}\s*;?)\s*$", sig):
-                    if re.match(r"^\s*(?:const|override|final|noexcept|->|\{|:|;|=)", lines[j + 1]):
+                    if re.match(
+                        r"^\s*(?:const|override|final|noexcept|->|\{|:|;|=)",
+                        lines[j + 1],
+                    ):
                         j += 1
                         sig += " " + lines[j].strip()
                     else:
@@ -436,7 +471,13 @@ def extract_cpp_symbols(path: Path, basename: str) -> list[Symbol]:
         if key in seen_line_name:
             continue
         seen_line_name.add(key)
-        symbols.append(Symbol(name=short_name, line=line_no, param_count=estimate_param_count(m.group("params"))))
+        symbols.append(
+            Symbol(
+                name=short_name,
+                line=line_no,
+                param_count=estimate_param_count(m.group("params")),
+            )
+        )
 
     # Deduplicate per basename by (name, arity), preferring earliest line.
     by_key: dict[tuple[str, int], Symbol] = {}
@@ -496,7 +537,9 @@ def alternative_upstream_names(name: str, basename: str) -> list[str]:
     return out
 
 
-def extract_rust_symbols() -> tuple[list[RustSymbol], dict[str, list[RustSymbol]], dict[str, list[RustSymbol]]]:
+def extract_rust_symbols() -> tuple[
+    list[RustSymbol], dict[str, list[RustSymbol]], dict[str, list[RustSymbol]]
+]:
     symbols: list[RustSymbol] = []
     by_file: dict[str, list[RustSymbol]] = defaultdict(list)
     by_norm: dict[str, list[RustSymbol]] = defaultdict(list)
@@ -519,7 +562,9 @@ def extract_rust_symbols() -> tuple[list[RustSymbol], dict[str, list[RustSymbol]
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Generate function-level parity report artifacts")
+    parser = argparse.ArgumentParser(
+        description="Generate function-level parity report artifacts"
+    )
     parser.add_argument(
         "--repo",
         default=DEFAULT_UPSTREAM_REPO,
@@ -605,7 +650,9 @@ def main() -> int:
                     "upstream_subdir": subdir,
                     "upstream_ref": ref,
                     "upstream_commit": commit,
-                    "upstream_file": ";".join(sorted({f.path for f in file_groups[basename]})),
+                    "upstream_file": ";".join(
+                        sorted({f.path for f in file_groups[basename]})
+                    ),
                     "upstream_symbol": "<no_symbol_extracted>",
                     "upstream_line": "",
                     "rust_file": ";".join(sorted(candidates)),
@@ -663,7 +710,9 @@ def main() -> int:
                 rationale = "symbol name match"
             elif candidate_matches and len(candidate_matches) > 1:
                 # Keep one evidence line, but mark for review.
-                match = sorted(candidate_matches, key=lambda m: (m.file, m.line, m.name))[0]
+                match = sorted(
+                    candidate_matches, key=lambda m: (m.file, m.line, m.name)
+                )[0]
                 rust_file = match.file
                 rust_symbol = match.name
                 rust_line = str(match.line)
@@ -672,10 +721,16 @@ def main() -> int:
             else:
                 if is_ctor or is_dtor or is_operator:
                     status = "intentionally-skipped"
-                    rationale = "constructor/destructor/operator handled idiomatically in Rust"
+                    rationale = (
+                        "constructor/destructor/operator handled idiomatically in Rust"
+                    )
                     # provide a best-effort constructor evidence if available
                     for rust_file_candidate in sorted(candidates):
-                        ctor_candidates = [rs for rs in rust_by_file.get(rust_file_candidate, []) if rs.name in {"new", "default"}]
+                        ctor_candidates = [
+                            rs
+                            for rs in rust_by_file.get(rust_file_candidate, [])
+                            if rs.name in {"new", "default"}
+                        ]
                         if ctor_candidates:
                             rs = ctor_candidates[0]
                             rust_file = rs.file
@@ -710,9 +765,13 @@ def main() -> int:
             )
 
     if not rows:
-        raise RuntimeError("parity report produced zero rows; refusing to overwrite report artifacts")
+        raise RuntimeError(
+            "parity report produced zero rows; refusing to overwrite report artifacts"
+        )
     if extracted_symbol_count == 0:
-        raise RuntimeError("extracted zero upstream symbols; refusing to overwrite report artifacts")
+        raise RuntimeError(
+            "extracted zero upstream symbols; refusing to overwrite report artifacts"
+        )
 
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -858,7 +917,9 @@ def main() -> int:
     print(f"Wrote {gaps_md.relative_to(REPO_ROOT)}")
     print(f"Wrote {missing_csv.relative_to(REPO_ROOT)}")
     print(f"Wrote {review_csv.relative_to(REPO_ROOT)}")
-    print(f"Status counts: implemented={implemented} missing={missing} needs-review={review} intentionally-skipped={skipped}")
+    print(
+        f"Status counts: implemented={implemented} missing={missing} needs-review={review} intentionally-skipped={skipped}"
+    )
     return 0
 
 

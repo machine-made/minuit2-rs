@@ -14,7 +14,13 @@ import matplotlib.pyplot as plt
 
 def main() -> None:
     repo = Path(__file__).resolve().parents[2]
-    csv_path = repo / "examples" / "usgs_earthquakes" / "output" / "usgs_gutenberg_richter_curve.csv"
+    csv_path = (
+        repo
+        / "examples"
+        / "usgs_earthquakes"
+        / "output"
+        / "usgs_gutenberg_richter_curve.csv"
+    )
     fig_dir = Path(__file__).resolve().parent / "figures"
     fig_dir.mkdir(parents=True, exist_ok=True)
 

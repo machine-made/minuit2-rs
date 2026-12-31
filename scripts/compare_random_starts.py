@@ -46,7 +46,9 @@ def results(
 ) -> list[str]:
     """Build the program against a revision and return its output lines."""
     source = work / "source"
-    archive = subprocess.check_output(["git", "archive", "--format=tar", revision], cwd=REPO_ROOT)
+    archive = subprocess.check_output(
+        ["git", "archive", "--format=tar", revision], cwd=REPO_ROOT
+    )
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(source, filter="data")
     crate = work / "crate"
@@ -59,7 +61,9 @@ def results(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Compare two revisions from random starts.")
+    parser = argparse.ArgumentParser(
+        description="Compare two revisions from random starts."
+    )
     parser.add_argument("old")
     parser.add_argument("new", nargs="?", default="HEAD")
     args = parser.parse_args()

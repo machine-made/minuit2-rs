@@ -301,8 +301,12 @@ def compare_workload(
     divergences: dict[str, object] | None = None,
     scan_parameter: int | None = None,
 ) -> list[FieldResult]:
-    left, left_nodes = flatten(from_lowest_x(without_start_point(reference, scan_parameter)[0]))
-    right, right_nodes = flatten(from_lowest_x(without_start_point(candidate, scan_parameter)[0]))
+    left, left_nodes = flatten(
+        from_lowest_x(without_start_point(reference, scan_parameter)[0])
+    )
+    right, right_nodes = flatten(
+        from_lowest_x(without_start_point(candidate, scan_parameter)[0])
+    )
     changed = {
         path
         for path in left_nodes.keys() | right_nodes.keys()
@@ -421,7 +425,9 @@ def build_report(ref_dir: Path, rust_dir: Path, manifest: Path) -> dict[str, obj
             {
                 "id": name,
                 "pass": not any(result.first_failures for result in fields),
-                "start_points_left_out": without_start_point(reference, scan_parameter)[1],
+                "start_points_left_out": without_start_point(reference, scan_parameter)[
+                    1
+                ],
                 "summary": summary(fields),
                 "fields": [result.name for result in fields],
             }

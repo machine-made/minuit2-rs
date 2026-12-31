@@ -15,14 +15,29 @@ CIRCLE = [[math.cos(0.5 * math.pi * k), math.sin(0.5 * math.pi * k)] for k in ra
 
 
 def run(points, valid=True):
-    contour = points if points is None else {"points": points, "xMinosValid": valid, "yMinosValid": True}
+    contour = (
+        points
+        if points is None
+        else {"points": points, "xMinosValid": valid, "yMinosValid": True}
+    )
     workload = "curved2_contours_01"
-    return {"workload": workload, "valid": True, "fval": 0.0, "edm": 0.0, "nfcn": 9, "contour": contour}
+    return {
+        "workload": workload,
+        "valid": True,
+        "fval": 0.0,
+        "edm": 0.0,
+        "nfcn": 9,
+        "contour": contour,
+    }
 
 
 def outcome(points, reference=CIRCLE, tolerance=1e-8, level=1e3, valid=True, count=4):
     # The circle is not a contour of the workload, so most tests give the level a lot of room.
-    tolerances = {"contour_abs": tolerance, "contour_level_abs": level, "contour_points": count}
+    tolerances = {
+        "contour_abs": tolerance,
+        "contour_level_abs": level,
+        "contour_points": count,
+    }
     return compare(run(reference), run(points, valid), tolerances)
 
 
