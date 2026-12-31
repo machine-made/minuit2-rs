@@ -17,20 +17,22 @@ from numpy.testing import assert_allclose
 from numpy.typing import NDArray
 
 
-def log_density(x: NDArray, mu: float, sigma: float) -> NDArray:
+def log_density(x: NDArray[np.float64], mu: float, sigma: float) -> NDArray[np.float64]:
     residual = (x - mu) / sigma
     return -0.5 * (np.log(2 * np.pi) + residual**2) - np.log(sigma)
 
 
-def density(x: NDArray, mu: float, sigma: float) -> NDArray:
+def density(x: NDArray[np.float64], mu: float, sigma: float) -> NDArray[np.float64]:
     return np.exp(log_density(x, mu, sigma))
 
 
-def cumulative(x: NDArray, mu: float, sigma: float) -> NDArray:
+def cumulative(x: NDArray[np.float64], mu: float, sigma: float) -> NDArray[np.float64]:
     return 0.5 * (1 + np.vectorize(erf)((x - mu) / (np.sqrt(2) * sigma)))
 
 
-def compare(sample: NDArray, cost: BinnedNLL | UnbinnedNLL, label: str) -> None:
+def compare(
+    sample: NDArray[np.float64], cost: BinnedNLL | UnbinnedNLL, label: str
+) -> None:
     names = ("mu", "sigma")
     estimate = (sample.mean(), sample.std(ddof=1))
     results = []
@@ -40,7 +42,9 @@ def compare(sample: NDArray, cost: BinnedNLL | UnbinnedNLL, label: str) -> None:
         fit.errors["sigma"] = 0.01
         fit.limits["sigma"] = (0.0, None)
         # These costs use -2 log L, so both fits must use Up = 1.
-        assert fit.errordef == cost.errordef == 1.0
+        # Zero tolerance: Up is stored, not computed.
+        assert_allclose(cost.errordef, 1.0, rtol=0, atol=0)
+        assert_allclose(fit.errordef, 1.0, rtol=0, atol=0)
         fit.migrad()
         assert fit.valid and fit.covariance is not None and fit.fval is not None
         point = np.array([fit.values[name] for name in names])

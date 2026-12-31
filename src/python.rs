@@ -152,12 +152,13 @@ impl FMin {
 }
 
 impl FMin {
-    fn from_minimum(m: &FunctionMinimum, fit: &Minuit) -> Self {
-        Self {
+    /// Read the counts and the degrees of freedom once, when the result is ready.
+    fn from_minimum(m: &FunctionMinimum, fit: &Minuit, py: Python<'_>) -> PyResult<Self> {
+        Ok(Self {
             ngrad: fit.get_ngrad(),
             ng2: fit.get_ng2(),
             nhessian: fit.get_nhessian(),
-            ndof: fit.get_ndof(),
+            ndof: fit.get_ndof(py)?,
             fval: m.fval(),
             edm: m.edm(),
             nfcn: m.nfcn(),
@@ -168,7 +169,7 @@ impl FMin {
             has_made_posdef_covar: m.has_made_pos_def_covar(),
             is_above_max_edm: m.is_above_max_edm(),
             has_reached_call_limit: m.reached_call_limit(),
-        }
+        })
     }
 }
 
@@ -689,6 +690,13 @@ impl LimitView {
     }
 }
 
+/// Read the data count of the objective. It is NaN if the objective has none.
+fn data_count(fcn: &Bound<'_, PyAny>) -> PyResult<f64> {
+    fcn.getattr_opt("ndata")?
+        .filter(|value| !value.is_none())
+        .map_or(Ok(f64::NAN), |value| value.extract())
+}
+
 /// Python interface for configuring fits, running minimizers, and estimating uncertainties.
 #[pyclass(name = "Minuit")]
 struct Minuit {
@@ -696,7 +704,6 @@ struct Minuit {
     grad: Callback,
     g2: Callback,
     hessian: Callback,
-    ndata: f64,
     names: Vec<String>,
     values: HashMap<String, f64>,
     errors: HashMap<String, f64>,
@@ -712,7 +719,8 @@ struct Minuit {
     init_errors: HashMap<String, f64>,
     init_fixed: HashSet<String>,
     init_limits: HashMap<String, (Option<f64>, Option<f64>)>,
-    scan_fmin: Option<FMin>,
+    /// Statistics of the last result, as they were when it was stored.
+    fmin: Option<FMin>,
 }
 
 #[pymethods]
@@ -748,11 +756,8 @@ impl Minuit {
         let grad = Callback::new(resolved.get_item(2)?.extract()?);
         let g2 = Callback::new(resolved.get_item(3)?.extract()?);
         let hessian = Callback::new(resolved.get_item(4)?.extract()?);
-        let ndata = fcn
-            .bind(py)
-            .getattr_opt("ndata")?
-            .filter(|value| !value.is_none())
-            .map_or(Ok(f64::NAN), |value| value.extract())?;
+        // Refuse an unusable data count here. A fit reads the current one again.
+        data_count(fcn.bind(py))?;
         let mut values = HashMap::new();
         let mut errors = HashMap::new();
         let fixed = HashSet::new();
@@ -791,7 +796,6 @@ impl Minuit {
             grad,
             g2,
             hessian,
-            ndata,
             names,
             values,
             errors,
@@ -807,7 +811,7 @@ impl Minuit {
             init_errors,
             init_fixed,
             init_limits,
-            scan_fmin: None,
+            fmin: None,
         })
     }
 
@@ -946,28 +950,19 @@ impl Minuit {
     /// Return the objective value of the last minimum.
     #[getter]
     fn get_fval(&self) -> Option<f64> {
-        self.scan_fmin.as_ref().map(|m| m.fval).or_else(|| {
-            self.last_minimum
-                .as_ref()
-                .map(super::minimum::FunctionMinimum::fval)
-        })
+        self.fmin.as_ref().map(|m| m.fval)
     }
 
     /// Return the validity flag of the last minimum.
     #[getter]
     fn get_valid(&self) -> Option<bool> {
-        self.scan_fmin.as_ref().map(|m| m.is_valid).or_else(|| {
-            self.last_minimum
-                .as_ref()
-                .map(super::minimum::FunctionMinimum::is_valid)
-        })
+        self.fmin.as_ref().map(|m| m.is_valid)
     }
 
     /// Return the external covariance matrix when available.
     #[getter]
     fn get_covariance(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
-        if self.scan_fmin.is_none()
-            && let Some(min) = &self.last_minimum
+        if let Some(min) = &self.last_minimum
             && let Some(cov) = min.user_state().covariance()
         {
             let n = cov.nrow();
@@ -997,11 +992,7 @@ impl Minuit {
     /// Return the last minimum statistics and validity flags.
     #[getter]
     fn get_fmin(&self) -> Option<FMin> {
-        self.scan_fmin.clone().or_else(|| {
-            self.last_minimum
-                .as_ref()
-                .map(|m| FMin::from_minimum(m, self))
-        })
+        self.fmin.clone()
     }
 
     /// Return the parameter snapshots in external order.
@@ -1044,15 +1035,7 @@ impl Minuit {
     /// Return the number of objective evaluations.
     #[getter]
     fn get_nfcn(&self) -> usize {
-        self.scan_fmin
-            .as_ref()
-            .map(|m| m.nfcn)
-            .or_else(|| {
-                self.last_minimum
-                    .as_ref()
-                    .map(super::minimum::FunctionMinimum::nfcn)
-            })
-            .unwrap_or(0)
+        self.fmin.as_ref().map_or(0, |m| m.nfcn)
     }
 
     /// Return the number of analytical gradient evaluations since reset.
@@ -1073,14 +1056,14 @@ impl Minuit {
         self.hessian.count()
     }
 
-    /// Return the number of data points less the number of free parameters.
+    /// Return the current number of data points less the number of free parameters.
     #[getter]
     #[expect(
         clippy::cast_precision_loss,
         reason = "the number of Python parameters fits in 53 bits"
     )]
-    fn get_ndof(&self) -> f64 {
-        self.ndata - self.get_nfit() as f64
+    fn get_ndof(&self, py: Python<'_>) -> PyResult<f64> {
+        Ok(data_count(self.fcn.bind(py))? - self.get_nfit() as f64)
     }
 
     /// Return the number of parameters.
@@ -1123,7 +1106,7 @@ impl Minuit {
         state.fixed.clone_from(&state.init_fixed);
         state.limits.clone_from(&state.init_limits);
         slf.last_minimum = None;
-        slf.scan_fmin = None;
+        slf.fmin = None;
         slf.merrors.clear();
         slf.into()
     }
@@ -1174,10 +1157,9 @@ impl Minuit {
         let fcn = PythonFCN::new(&slf, py);
         let result = fcn.minimize(&slf.build_migrad());
         fcn.finish()?;
+        let fmin = FMin::from_minimum(&result, &slf, py)?;
         slf.merrors.clear();
-        slf.scan_fmin = None;
-        slf.update_state_from_result(&result);
-        slf.last_minimum = Some(result);
+        slf.store_result(result, fmin);
         Ok(slf.into())
     }
 
@@ -1187,40 +1169,50 @@ impl Minuit {
             let fcn = PythonFCN::new(&slf, py);
             let result = slf.build_simplex().minimize(&fcn);
             fcn.finish()?;
+            let fmin = FMin::from_minimum(&result, &slf, py)?;
             slf.merrors.clear();
-            slf.scan_fmin = None;
-            slf.update_state_from_result(&result);
-            slf.last_minimum = Some(result);
+            slf.store_result(result, fmin);
         }
         Ok(slf.into())
     }
 
-    /// Estimate covariance at the minimum or at the current point when
-    /// both the analytical gradient and Hessian are provided.
+    /// Estimate the covariance at the last minimum.
+    ///
+    /// With both an analytical gradient and Hessian, use the current point if
+    /// there is no minimum, or if a value, limit, fixed flag or errordef has
+    /// changed since the last result. This also clears the Minos errors.
     fn hesse(mut slf: PyRefMut<'_, Self>, py: Python<'_>) -> PyResult<Py<Minuit>> {
         {
             let fcn = PythonFCN::new(&slf, py);
+            let analytical = fcn.has_gradient() && fcn.has_hessian();
+            let stored = slf
+                .last_minimum
+                .as_ref()
+                .filter(|min| !analytical || slf.describes_current_point(min));
             let current;
-            let min = if let Some(min) = slf.last_minimum.as_ref() {
+            let min = if let Some(min) = stored {
                 min
-            } else if fcn.has_gradient() && fcn.has_hessian() {
+            } else if analytical {
                 current = fcn.at_current_point();
                 &current
             } else {
                 return Err(PyRuntimeError::new_err("Run migrad/simplex first"));
             };
+            let moved = stored.is_none();
             let mut hesse = MnHesse::new().with_strategy(slf.strategy);
             if let Some(max) = slf.max_calls {
                 hesse = hesse.with_max_calls(max);
             }
-            // Note: unlike migrad/simplex, hesse refines the covariance without
-            // invalidating existing Minos errors, so merrors is preserved here
-            // (matches iminuit behavior).
             let result = hesse.calculate(&fcn, min);
             fcn.finish()?;
-            slf.scan_fmin = None;
-            slf.update_state_from_result(&result);
-            slf.last_minimum = Some(result);
+            let fmin = FMin::from_minimum(&result, &slf, py)?;
+            // Note: unlike migrad/simplex, hesse refines the covariance without
+            // invalidating existing Minos errors, so merrors is preserved here
+            // (matches iminuit behavior). At another point they no longer apply.
+            if moved {
+                slf.merrors.clear();
+            }
+            slf.store_result(result, fmin);
         }
         Ok(slf.into())
     }
@@ -1728,6 +1720,7 @@ impl Minuit {
             }
         }
         fcn.finish()?;
+        let ndof = slf.get_ndof(py)?;
         let state = &mut *slf;
         for (name, value) in state.names.iter().zip(best) {
             state.values.insert(name.clone(), value);
@@ -1735,11 +1728,11 @@ impl Minuit {
         let edm_goal = slf.tolerance * slf.errordef * 0.002;
         let is_valid = edm <= edm_goal;
         slf.last_minimum = None;
-        slf.scan_fmin = Some(FMin {
+        slf.fmin = Some(FMin {
             ngrad: slf.get_ngrad(),
             ng2: slf.get_ng2(),
             nhessian: slf.get_nhessian(),
-            ndof: slf.get_ndof(),
+            ndof,
             fval: best_f,
             edm,
             nfcn,
@@ -1831,6 +1824,34 @@ impl Minuit {
             }
         }
         m
+    }
+
+    /// Say whether the values, limits, fixed flags and errordef are still those of the result.
+    fn describes_current_point(&self, min: &FunctionMinimum) -> bool {
+        let trafo = min.user_state().params().trafo();
+        min.up().to_bits() == self.errordef.to_bits()
+            && self.names.iter().enumerate().all(|(i, name)| {
+                let p = trafo.parameter(i);
+                let fixed = self.fixed.contains(name);
+                let same_value = self
+                    .values
+                    .get(name)
+                    .is_some_and(|value| value.to_bits() == p.value().to_bits());
+                // A fit drops the limits of a fixed parameter.
+                let same_limits = fixed
+                    || self.limits.get(name).copied().unwrap_or((None, None))
+                        == (
+                            p.has_lower_limit().then(|| p.lower_limit()),
+                            p.has_upper_limit().then(|| p.upper_limit()),
+                        );
+                same_value && same_limits && fixed == p.is_fixed()
+            })
+    }
+
+    fn store_result(&mut self, result: FunctionMinimum, fmin: FMin) {
+        self.update_state_from_result(&result);
+        self.last_minimum = Some(result);
+        self.fmin = Some(fmin);
     }
 
     fn update_state_from_result(&mut self, result: &FunctionMinimum) {

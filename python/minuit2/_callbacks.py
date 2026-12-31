@@ -1,11 +1,26 @@
 """Python signature and array conventions used by the extension."""
 
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from inspect import Parameter, signature
+from typing import Any, Optional, SupportsIndex, Union, overload
+
+_Function = Callable[..., Any]
+# True or False asks for the method of the objective or refuses it.
+_Request = Union[_Function, bool, None]
+_Resolved = tuple[
+    Sequence[str],
+    dict[str, Any],
+    Optional[_Function],
+    Optional[_Function],
+    Optional[_Function],
+]
 
 
-def _names(fcn):
+def _names(fcn: _Function) -> list[str]:
     # iminuit cost objects expose names here because __call__ takes *args.
-    parameters = getattr(fcn, "_parameters", None)
+    parameters: object = getattr(fcn, "_parameters", None)
     if isinstance(parameters, dict) and parameters:
         return list(parameters)
     try:
@@ -19,12 +34,12 @@ def _names(fcn):
     ]
 
 
-def _callback(fcn, key, requested):
+def _callback(fcn: _Function, key: str, requested: _Request) -> _Function | None:
     if requested is False:
         return None
     if requested is None or requested is True:
         if getattr(fcn, "has_" + key, True):
-            callback = getattr(fcn, key, None)
+            callback: object = getattr(fcn, key, None)
             if callable(callback):
                 return callback
         if requested is True:
@@ -35,11 +50,13 @@ def _callback(fcn, key, requested):
     return requested
 
 
-def resolve(fcn, name, kwds):
+def resolve(
+    fcn: _Function, name: Sequence[str] | None, kwds: Mapping[str, Any] | None
+) -> _Resolved:
     """Separate fit parameters from opt-in derivative keywords."""
     values = dict(kwds or {})
     names = _names(fcn) if name is None else name
-    callbacks = []
+    callbacks: list[_Function | None] = []
     for key in ("grad", "g2", "hessian"):
         if key in names or key not in values:
             callbacks.append(None)
@@ -61,26 +78,43 @@ def resolve(fcn, name, kwds):
     return names, values, grad, g2, hessian
 
 
-class Covariance(list):
+class Covariance(list[list[float]]):
     """Keep nested list access and add named indexing for free parameters."""
 
-    def __init__(self, rows, names):
+    def __init__(self, rows: Iterable[list[float]], names: Iterable[str]) -> None:
         super().__init__(rows)
-        self._indices = {name: i for i, name in enumerate(names)}
+        self._indices: dict[str, int] = {name: i for i, name in enumerate(names)}
 
-    def _index(self, key):
+    def _index(self, key: SupportsIndex | str) -> SupportsIndex:
         return self._indices[key] if isinstance(key, str) else key
 
-    def __getitem__(self, key):
+    @overload
+    def __getitem__(self, key: SupportsIndex | str) -> list[float]: ...
+    @overload
+    def __getitem__(self, key: slice) -> list[list[float]]: ...
+    @overload
+    def __getitem__(
+        self, key: tuple[SupportsIndex | str, SupportsIndex | str]
+    ) -> float: ...
+    def __getitem__(
+        self,
+        key: SupportsIndex
+        | str
+        | slice
+        | tuple[SupportsIndex | str, SupportsIndex | str],
+    ) -> float | list[float] | list[list[float]]:
         if isinstance(key, tuple):
             row, col = key
             return super().__getitem__(self._index(row))[self._index(col)]
+        if isinstance(key, slice):
+            return super().__getitem__(key)
         return super().__getitem__(self._index(key))
 
-    def correlation(self):
+    def correlation(self) -> Covariance:
+        """Divide each entry by the errors of its two parameters."""
         import numpy as np
 
-        covariance = np.asarray(self)
+        covariance = np.asarray(self, dtype=np.float64)
         scale = np.sqrt(np.diag(covariance))
         matrix = covariance / np.outer(scale, scale)
         return Covariance(matrix.tolist(), self._indices)
