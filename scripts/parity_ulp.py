@@ -247,11 +247,14 @@ def compare_number(result: FieldResult, reference: Number, candidate: Number) ->
         if error:
             result.worst_abs_index = result.path
         failed |= a == b == 0.0 and bool(result.sign_mismatch)
-        if not exact and result.tolerance is not None:
-            if "bound" not in result.tolerance:
-                atol = cast("float", result.tolerance["atol"])
-                rtol = cast("float", result.tolerance["rtol"])
-                failed |= error > max(atol, rtol * scale)
+        if (
+            not exact
+            and result.tolerance is not None
+            and "bound" not in result.tolerance
+        ):
+            atol = cast("float", result.tolerance["atol"])
+            rtol = cast("float", result.tolerance["rtol"])
+            failed |= error > max(atol, rtol * scale)
     # A bound holds for each value, also for integers and nonfinite values.
     if result.tolerance is not None and "bound" in result.tolerance:
         bound = cast("float", result.tolerance["bound"])
@@ -301,8 +304,12 @@ def compare_workload(
     divergences: dict[str, object] | None = None,
     scan_parameter: int | None = None,
 ) -> list[FieldResult]:
-    left, left_nodes = flatten(from_lowest_x(without_start_point(reference, scan_parameter)[0]))
-    right, right_nodes = flatten(from_lowest_x(without_start_point(candidate, scan_parameter)[0]))
+    left, left_nodes = flatten(
+        from_lowest_x(without_start_point(reference, scan_parameter)[0])
+    )
+    right, right_nodes = flatten(
+        from_lowest_x(without_start_point(candidate, scan_parameter)[0])
+    )
     changed = {
         path
         for path in left_nodes.keys() | right_nodes.keys()
@@ -421,7 +428,9 @@ def build_report(ref_dir: Path, rust_dir: Path, manifest: Path) -> dict[str, obj
             {
                 "id": name,
                 "pass": not any(result.first_failures for result in fields),
-                "start_points_left_out": without_start_point(reference, scan_parameter)[1],
+                "start_points_left_out": without_start_point(reference, scan_parameter)[
+                    1
+                ],
                 "summary": summary(fields),
                 "fields": [result.name for result in fields],
             }

@@ -72,7 +72,7 @@ function readNumberList(value: unknown): number[] | null {
 function readErrorList(value: unknown): Array<number | null> | null {
   if (!Array.isArray(value)) return null;
   const errors: Array<number | null> = [];
-  for (const item of value) {
+  for (const item of value as unknown[]) {
     if (item !== null && typeof item !== "number") return null;
     errors.push(item);
   }

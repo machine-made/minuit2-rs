@@ -22,7 +22,6 @@ import tempfile
 from pathlib import Path
 from types import ModuleType
 
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROGRAM = Path(__file__).resolve().parent / "random_fits.rs"
 
@@ -39,7 +38,9 @@ def load_revision_runner() -> ModuleType:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Compare least-squares fits with Migrad.")
+    parser = argparse.ArgumentParser(
+        description="Compare least-squares fits with Migrad."
+    )
     parser.add_argument("revision", nargs="?", default="HEAD")
     args = parser.parse_args()
 
@@ -47,7 +48,10 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as work:
         try:
             lines = runner.results(
-                args.revision, Path(work), PROGRAM.read_text(), runner.TOOLCHAIN.read_text()
+                args.revision,
+                Path(work),
+                PROGRAM.read_text(),
+                runner.TOOLCHAIN.read_text(),
             )
         except subprocess.CalledProcessError as error:
             print(error.output)

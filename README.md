@@ -613,10 +613,12 @@ plotting and SciPy integration remain outside the supported subset.
 ```python
 from minuit2 import Minuit
 
+
 # Define objective function. Parameter names come from keyword arguments or
 # from signature introspection for positional starts.
 def fcn(x, y):
-    return (x - 1)**2 + (y - 2)**2
+    return (x - 1) ** 2 + (y - 2) ** 2
+
 
 # Create Minuit object with initial values.
 m = Minuit(fcn, x=0, y=0)
@@ -625,8 +627,8 @@ m = Minuit(fcn, x=0, y=0)
 m.migrad().hesse().minos()
 print(m.values.to_dict())  # {'x': ~1.0, 'y': ~2.0}
 print(m.errors.to_dict())  # approximate errors
-print(m.valid)             # True
-print(m.fval)              # ~0.0
+print(m.valid)  # True
+print(m.fval)  # ~0.0
 print(m.merrors["x"].lower, m.merrors["x"].upper)
 
 # Access covariance matrix
