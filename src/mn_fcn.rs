@@ -27,6 +27,8 @@ pub struct MnFcn<'a> {
     fcn: &'a dyn FCN,
     trafo: &'a MnUserTransformation,
     num_calls: Cell<usize>,
+    /// Free, unbounded parameters can go straight to the objective.
+    external: Option<Cell<Vec<f64>>>,
 }
 
 impl fmt::Debug for MnFcn<'_> {
@@ -50,10 +52,16 @@ impl<'a> MnFcn<'a> {
         trafo: &'a MnUserTransformation,
         num_calls: usize,
     ) -> Self {
+        let needs_transform = trafo
+            .parameters()
+            .iter()
+            .any(|p| p.is_fixed() || p.has_lower_limit() || p.has_upper_limit());
         Self {
             fcn,
             trafo,
             num_calls: Cell::new(num_calls),
+            external: needs_transform
+                .then(|| Cell::new(Vec::with_capacity(trafo.parameters_len()))),
         }
     }
 
@@ -68,10 +76,26 @@ impl<'a> MnFcn<'a> {
     ///
     /// # Panics
     /// Panics if the internal vector is too short for the variable parameters.
+    #[expect(
+        clippy::expect_used,
+        reason = "the documented length is the full parameter count for an identity transform"
+    )]
     pub fn call(&self, internal: &[f64]) -> f64 {
         self.num_calls.set(self.num_calls.get().saturating_add(1));
-        let external = self.trafo.transform(internal);
-        self.fcn.value(&external)
+        let Some(buffer) = &self.external else {
+            let values = internal
+                .get(..self.trafo.parameters_len())
+                .expect("internal vector is too short");
+            return self.fcn.value(values);
+        };
+
+        // Take ownership across the callback. A nested call gets its own buffer.
+        let mut external = buffer.take();
+        external.clear();
+        external.extend(self.trafo.external_values(internal));
+        let result = self.fcn.value(&external);
+        buffer.set(external);
+        result
     }
 
     /// Evaluate an FCN with already transformed (external) parameters.
@@ -114,6 +138,41 @@ impl<'a> MnFcn<'a> {
 mod tests {
     use super::*;
     use crate::parameter::MinuitParameter;
+
+    #[test]
+    fn identity_passes_only_the_parameters_and_preserves_signed_zero() {
+        let trafo = MnUserTransformation::new(vec![MinuitParameter::new(0, "x", 1.0, 0.1)]);
+        let f = |p: &[f64]| {
+            assert_eq!(p.len(), 1);
+            p[0]
+        };
+        let fcn = MnFcn::new(&f, &trafo);
+        assert_eq!(fcn.call(&[-0.0, 3.0]).to_bits(), (-0.0f64).to_bits());
+    }
+
+    #[test]
+    fn a_nested_call_does_not_change_the_outer_parameters() {
+        let trafo = MnUserTransformation::new(vec![
+            MinuitParameter::constant(0, "x", 2.0),
+            MinuitParameter::new(1, "y", 1.0, 0.1),
+        ]);
+        let nested = Cell::new(None::<&MnFcn<'_>>);
+        let f = |p: &[f64]| {
+            let inner = nested.take().map_or(0.0, |fcn| fcn.call(&[7.0]));
+            p[0] + p[1] + inner
+        };
+        let fcn = MnFcn::new(&f, &trafo);
+        nested.set(Some(&fcn));
+        assert_eq!(fcn.call(&[3.0]), 14.0);
+        assert_eq!(fcn.num_of_calls(), 2);
+    }
+
+    #[test]
+    #[should_panic(expected = "internal vector is too short")]
+    fn identity_rejects_a_short_vector() {
+        let trafo = MnUserTransformation::new(vec![MinuitParameter::new(0, "x", 1.0, 0.1)]);
+        MnFcn::new(&|_: &[f64]| 0.0, &trafo).call(&[]);
+    }
 
     /// The external entry points skip the limit transform and count their calls.
     #[test]

@@ -288,20 +288,28 @@ impl MnUserTransformation {
     /// # Panics
     /// Panics if the internal vector is too short for the variable parameters.
     #[must_use]
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "the documentation states this panic"
-    )]
     pub fn transform(&self, internal: &[f64]) -> Vec<f64> {
-        self.parameters
-            .iter()
-            .zip(&self.current_index().internal)
-            .enumerate()
-            .map(|(ext, (p, int))| match int {
-                Some(int) => self.int2ext(ext, internal[*int]),
-                None => p.value(),
-            })
-            .collect()
+        self.external_values(internal).collect()
+    }
+
+    /// Variable parameters appear in external order. Walking them in order also
+    /// works after `parameter_mut` without rebuilding a stale index.
+    #[expect(
+        clippy::expect_used,
+        reason = "transform and MnFcn::call document the panic for a short vector"
+    )]
+    pub(crate) fn external_values<'a>(
+        &'a self,
+        internal: &'a [f64],
+    ) -> impl Iterator<Item = f64> + 'a {
+        let mut values = internal.iter();
+        self.parameters.iter().enumerate().map(move |(ext, p)| {
+            if p.is_fixed() {
+                p.value()
+            } else {
+                self.int2ext(ext, *values.next().expect("internal vector is too short"))
+            }
+        })
     }
 
     /// Transform a single internal value to external.

@@ -126,7 +126,7 @@ pub fn calculate(
     let n = trafo.variable_parameters();
     let eps2 = trafo.precision().eps2();
     let up = fcn.up();
-    let x = state.parameters().vec().clone();
+    let x = state.parameters().vec();
     // ROOT MnHesse.cxx:184 evaluates the center before the diagonal probes.
     let amin = fcn.call(x.as_slice());
     let ncycles = strategy.hess_ncycles();
@@ -135,27 +135,28 @@ pub fn calculate(
 
     // Starting gradient info
     let g = state.gradient();
-    let mut g2 = g.g2().clone();
-    let mut gstep = g.gstep().clone();
     let mut grad = g.grad().clone();
 
     // ROOT MnHesse.cxx:202-210 recomputes numerical steps for an analytical gradient.
-    if g.is_analytical() {
+    let numerical;
+    let steps = if g.is_analytical() {
         let initial =
             InitialGradientCalculator::new(*strategy).compute(fcn, state.parameters(), trafo);
-        let numerical = Numerical2PGradientCalculator::new(*strategy).compute(
+        numerical = Numerical2PGradientCalculator::new(*strategy).compute(
             fcn,
             state.parameters(),
             trafo,
             &initial,
         );
-        g2 = numerical.g2().clone();
-        gstep = numerical.gstep().clone();
-    }
+        &numerical
+    } else {
+        g
+    };
+    let mut g2 = steps.g2().clone();
+    let mut gstep = steps.gstep().clone();
 
     // --- Step 1: Diagonal Hessian elements ---
-    let mut hessian_g2 = DVector::zeros(n);
-    let mut hessian_gstep = DVector::zeros(n);
+    let mut probe = x.clone();
     let mut yy = DVector::zeros(n);
 
     for i in 0..n {
@@ -175,13 +176,11 @@ pub fn calculate(
             let mut sag = 0.0;
             let mut found_sag = false;
             for _ in 0..5 {
-                let mut xp = x.clone();
-                let mut xm = x.clone();
-                xp[i] = xi + d;
-                xm[i] = xi - d;
-
-                fp = fcn.call(xp.as_slice());
-                fm = fcn.call(xm.as_slice());
+                probe[i] = xi + d;
+                fp = fcn.call(probe.as_slice());
+                probe[i] = xi - d;
+                fm = fcn.call(probe.as_slice());
+                probe[i] = xi;
                 sag = 0.5 * (fp + fm - 2.0 * amin);
                 if sag != 0.0 {
                     found_sag = true;
@@ -245,8 +244,6 @@ pub fn calculate(
             d = d.min(10.0 * dlast).max(0.1 * dlast);
         }
 
-        hessian_g2[i] = g2i;
-        hessian_gstep[i] = gstep[i];
         g2[i] = g2i;
         // ROOT MnHesse.cxx:296 checks only after each parameter's diagonal cycles.
         if fcn.num_of_calls() > maxcalls {
@@ -255,43 +252,41 @@ pub fn calculate(
     }
 
     // --- Step 2: Refine gradient using Hessian info (strategy > 0) ---
-    if strategy.strategy() > 0 {
-        let diagonal_gradient = FunctionGradient::new(grad, g2, gstep);
-        let refined_grad = HessianGradientCalculator::compute(
+    let diagonal_gradient = FunctionGradient::new(grad, g2, gstep);
+    let refined = (strategy.strategy() > 0).then(|| {
+        HessianGradientCalculator::compute(
             fcn,
             state.parameters(),
             trafo,
             strategy,
             &diagonal_gradient,
-        );
-        grad = refined_grad.grad().clone();
-        g2 = refined_grad.g2().clone();
-        gstep = refined_grad.gstep().clone();
-    }
+        )
+    });
 
     // --- Step 3: Off-diagonal Hessian elements ---
     let mut hessian = DMatrix::zeros(n, n);
 
-    // Fill diagonal
+    // The mixed differences use the original steps that produced yy.
+    let hessian_gstep = diagonal_gradient.gstep();
     for i in 0..n {
-        hessian[(i, i)] = hessian_g2[i];
+        hessian[(i, i)] = diagonal_gradient.g2()[i];
     }
 
     // Off-diagonal: H(i,j) = (f(x+di*ei+dj*ej) + f0 - f(x+di*ei) - f(x+dj*ej)) / (di*dj)
     for i in 0..n {
+        let di = hessian_gstep[i];
+        probe[i] = x[i] + di;
         for j in i.saturating_add(1)..n {
-            let di = hessian_gstep[i];
             let dj = hessian_gstep[j];
-
-            let mut xpp = x.clone();
-            xpp[i] += di;
-            xpp[j] += dj;
-            let fpp = fcn.call(xpp.as_slice());
+            probe[j] = x[j] + dj;
+            let fpp = fcn.call(probe.as_slice());
+            probe[j] = x[j];
 
             let cross = (fpp + amin - yy[i] - yy[j]) / (di * dj);
             hessian[(i, j)] = cross;
             hessian[(j, i)] = cross;
         }
+        probe[i] = x[i];
     }
 
     // --- Step 4: Make positive-definite ---
@@ -322,7 +317,7 @@ pub fn calculate(
     };
 
     // --- Step 6: EDM = 0.5 * g^T * V * g ---
-    let gradient = FunctionGradient::new(grad.clone(), g2, gstep);
+    let gradient = refined.unwrap_or(diagonal_gradient);
     let edm = {
         let g = gradient.grad();
         let e = error.matrix();
