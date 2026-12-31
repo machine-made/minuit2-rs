@@ -58,7 +58,7 @@ test("a closed socket rejects a pending command and a later send", async () => {
     "CDP websocket is not open",
   );
   page.close();
-  server.stop(true);
+  await server.stop(true);
 });
 
 test("an unanswered command times out", async () => {
@@ -83,7 +83,7 @@ test("an unanswered command times out", async () => {
     "CDP command timed out: Page.enable",
   );
   page.close();
-  server.stop(true);
+  await server.stop(true);
 });
 
 test("a chromium that exits does not leave a profile", async () => {
