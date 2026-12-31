@@ -186,6 +186,41 @@ fn hesse_global_correlations() {
     }
 }
 
+#[test]
+fn both_hesse_interfaces_preserve_the_fit_and_return_the_same_errors() {
+    let objective =
+        |x: &[f64]| (x[0] - x[1]).powi(2) + (x[1] - x[2]).powi(2) + (x[2] + 1.0).powi(2);
+    let fit = MnMigrad::new()
+        .add("fixed", 0.5, 0.1)
+        .fix(0)
+        .add_limited("x", 0.25, 0.1, -2.0, 1.0)
+        .add("y", 0.5, 0.1)
+        .minimize(&objective);
+    assert!(fit.is_valid());
+    let hesse = MnHesse::new();
+    let result = hesse.calculate(&objective, &fit);
+    let errors = hesse.calculate_errors(&objective, &fit);
+    assert!(result.is_valid() && errors.is_valid());
+    assert_eq!(result.states().len(), fit.states().len() + 1);
+    assert_eq!(result.params(), fit.params());
+    let user = result.user_state();
+    assert_eq!(user.fval().to_bits(), fit.user_state().fval().to_bits());
+    assert_eq!(user.edm().to_bits(), fit.user_state().edm().to_bits());
+    assert_eq!(user.nfcn(), result.nfcn());
+    assert_eq!(user.nfcn(), errors.nfcn());
+    assert_eq!(user.errors(), errors.errors());
+    assert_eq!(user.global_cc(), errors.global_cc());
+    let cov = user.covariance().expect("covariance from full Hesse");
+    assert_eq!(
+        cov.data(),
+        errors.covariance().expect("standalone covariance").data()
+    );
+    let dense = nalgebra::DMatrix::from_fn(cov.nrow(), cov.nrow(), |i, j| cov.get(i, j));
+    let (coefficients, valid) = minuit2::global_cc::global_correlation_coefficients(&dense);
+    assert!(valid);
+    assert_eq!(user.global_cc().expect("correlations"), coefficients);
+}
+
 /// Hesse with `calculate_errors` (doesn't modify minimum).
 #[test]
 fn hesse_calculate_errors() {

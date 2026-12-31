@@ -6,7 +6,7 @@ use std::hint::black_box;
 
 use allocation_counter::measure;
 use minuit2::mn_fcn::MnFcn;
-use minuit2::{MinuitParameter, MnMigrad, MnUserTransformation};
+use minuit2::{MinuitParameter, MnHesse, MnMigrad, MnUserTransformation};
 
 fn check_calls(trafo: &MnUserTransformation) {
     let sum = |p: &[f64]| p.iter().sum::<f64>();
@@ -54,9 +54,25 @@ fn rosenbrock_migrad_allocation_budget() {
             .minimize(&rosenbrock);
         assert!(minimum.is_valid());
     });
-    // Keep at least a quarter of the 667 allocations in the original benchmark
+    // Keep at least half of the 667 allocations in the original benchmark
     // out of the full fit, including construction and the final Hesse pass.
-    assert!(allocations.count_total <= 500, "{allocations:?}");
+    assert!(allocations.count_total <= 333, "{allocations:?}");
+}
+
+#[test]
+fn migrad_then_hesse_allocation_budget() {
+    let sum = |p: &[f64]| p.iter().map(|x| x * x).sum::<f64>();
+    let allocations = measure(|| {
+        let minimum = MnMigrad::new()
+            .add("x", 1.0, 0.1)
+            .add("y", 2.0, 0.1)
+            .minimize(&sum);
+        let result = MnHesse::new().calculate(&sum, &minimum);
+        assert!(result.is_valid());
+    });
+    // 266 before reuse, 162 when the user covariance was still built
+    // twice, 137 with a single construction. Allow 13 extra allocations.
+    assert!(allocations.count_total <= 150, "{allocations:?}");
 }
 
 #[test]

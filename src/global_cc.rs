@@ -6,6 +6,8 @@
 
 use nalgebra::DMatrix;
 
+use crate::user_covariance::MnUserCovariance;
+
 /// Compute global correlation coefficients from a covariance matrix.
 ///
 /// Returns `(coefficients, is_valid)`. If the matrix cannot be inverted,
@@ -15,17 +17,36 @@ use nalgebra::DMatrix;
 /// Panics if the covariance matrix is not square.
 #[must_use]
 pub fn global_correlation_coefficients(cov: &DMatrix<f64>) -> (Vec<f64>, bool) {
-    let n = cov.nrows();
-    assert_eq!(n, cov.ncols(), "covariance matrix must be square");
+    assert_eq!(cov.nrows(), cov.ncols(), "covariance matrix must be square");
+    coefficients(cov.clone(), diagonal(cov))
+}
 
-    let Some(inv) = cov.clone().try_inverse() else {
+/// Transfer the temporary dense matrix to the inverter. The packed input
+/// already holds the original variances needed after inversion.
+pub(crate) fn from_packed_covariance(cov: &MnUserCovariance) -> (Vec<f64>, bool) {
+    coefficients(cov.to_matrix(), (0..cov.nrow()).map(|i| cov.get(i, i)))
+}
+
+// A dense square matrix has one diagonal entry every n + 1 elements.
+// Borrow the entries directly instead of allocating two diagonal vectors.
+fn diagonal(matrix: &DMatrix<f64>) -> impl Iterator<Item = f64> + '_ {
+    matrix
+        .as_slice()
+        .iter()
+        .step_by(matrix.nrows().saturating_add(1))
+        .copied()
+}
+
+fn coefficients(cov: DMatrix<f64>, variances: impl Iterator<Item = f64>) -> (Vec<f64>, bool) {
+    let n = cov.nrows();
+    let Some(inv) = cov.try_inverse() else {
         return (vec![0.0; n], false);
     };
 
     let mut gcc = Vec::with_capacity(n);
     let mut valid = true;
 
-    for (inverse, variance) in inv.diagonal().iter().zip(cov.diagonal().iter()) {
+    for (inverse, variance) in diagonal(&inv).zip(variances) {
         let denom = inverse * variance;
         if denom < 1.0 {
             // Rounding: correlation should be 0 if denom < 1
