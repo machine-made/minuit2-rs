@@ -55,7 +55,7 @@ def run_backend(backend: str, output: Path) -> int:
     if backend == "rust":
         import minuit2
 
-        iminuit.Minuit = minuit2.Minuit
+        pytest.MonkeyPatch().setattr(iminuit, "Minuit", minuit2.Minuit)
     results = Outcomes()
     status = pytest.main(
         ["-o", "addopts=", "-ra", "-q", "--tb=short", "--color=no", *CASES],

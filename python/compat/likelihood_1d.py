@@ -42,7 +42,7 @@ def compare(sample: NDArray, cost: BinnedNLL | UnbinnedNLL, label: str) -> None:
         # These costs use -2 log L, so both fits must use Up = 1.
         assert fit.errordef == cost.errordef == 1.0
         fit.migrad()
-        assert fit.valid and fit.covariance is not None
+        assert fit.valid and fit.covariance is not None and fit.fval is not None
         point = np.array([fit.values[name] for name in names])
         errors = np.array([fit.errors[name] for name in names])
         covariance = np.asarray(fit.covariance)

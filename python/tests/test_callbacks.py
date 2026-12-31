@@ -1,5 +1,9 @@
 """Opt-in analytical derivatives keep the original fit-parameter namespace."""
 
+from __future__ import annotations
+
+from typing import Any
+
 import numpy as np
 import pytest
 from minuit2 import Minuit
@@ -9,6 +13,7 @@ def test_unknown_data_count_does_not_prevent_a_fit():
     cost = Quadratic()
     cost.ndata = None
     fit = Minuit(cost, 1, 2).migrad()
+    assert fit.fmin is not None
     assert fit.valid and np.isnan(fit.fmin.reduced_chi2)
 
 
@@ -25,7 +30,8 @@ def test_derivative_names_are_still_parameters():
 
 
 class Quadratic:
-    ndata = 12
+    ndata: int | None = 12
+    has_grad: bool
 
     def __init__(self):
         self.calls = {"grad": 0, "g2": 0, "hessian": 0}
@@ -49,7 +55,7 @@ class Quadratic:
 @pytest.mark.parametrize("which", ("grad", "g2", "hessian"))
 def test_explicit_callbacks_run_and_counts_reset(which):
     cost = Quadratic()
-    callbacks = {"grad": cost.grad, which: getattr(cost, which)}
+    callbacks: dict[str, Any] = {"grad": cost.grad, which: getattr(cost, which)}
     m = Minuit(cost, 1, 2, **callbacks)
     assert m.migrad(iterate=1, use_simplex=False) is m
     assert m.valid
@@ -57,6 +63,7 @@ def test_explicit_callbacks_run_and_counts_reset(which):
     for key, value in cost.calls.items():
         assert getattr(m, "n" + key) == getattr(m.fmin, "n" + key) == value
     assert m.ndof == 10
+    assert m.fmin is not None and m.fval is not None
     assert m.fmin.reduced_chi2 == pytest.approx(m.fval / 10)
     assert m.reset() is m
     assert m.ngrad == m.ng2 == m.nhessian == 0
@@ -64,7 +71,8 @@ def test_explicit_callbacks_run_and_counts_reset(which):
 
 def test_discovery_is_explicit_and_respects_availability():
     cost = Quadratic()
-    for options in ({}, {"grad": False}):
+    choices: tuple[dict[str, Any], ...] = ({}, {"grad": False})
+    for options in choices:
         assert Minuit(cost, 1, 2, **options).migrad().ngrad == 0
     m = Minuit(cost, 1, 2, grad=True, g2=True, hessian=True).migrad()
     assert m.ngrad > 0 and m.nhessian > 0 and m.ng2 == 0
@@ -94,6 +102,7 @@ def test_hesse_preserves_external_indices():
     m.fixed["x"] = True
     m.hesse()
     assert m.accurate
+    assert m.covariance is not None
     assert m.covariance["y", "y"] == pytest.approx(0.5)
     assert m.ndof == 11
 
@@ -104,7 +113,7 @@ def test_hesse_preserves_external_indices():
 )
 def test_shape_errors_are_reported(name, malformed):
     cost = Quadratic()
-    callbacks = {"grad": cost.grad, name: lambda x, y: malformed}
+    callbacks: dict[str, Any] = {"grad": cost.grad, name: lambda x, y: malformed}
     m = Minuit(cost, 1, 2, **callbacks)
     with pytest.raises(ValueError, match=name):
         m.migrad()
