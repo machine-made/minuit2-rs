@@ -50,7 +50,7 @@ Cases: 3C 454.3 gamma-ray spectrum (`blazar`), WASP-18 b transit
 ## Build
 
 The browser checks need Python 3 and Chromium. Set `CHROMIUM` if it is not on the `PATH`.
-The build needs Bun 1.4.5, the `wasm32-unknown-unknown` Rust target, and the
+The build needs the latest stable Bun, the `wasm32-unknown-unknown` Rust target, and the
 wasm tools (`wasm-bindgen-cli` 0.2.108 and `binaryen` `wasm-opt`).
 
 ```sh
