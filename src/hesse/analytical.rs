@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //! Covariance from the Hessian supplied by the function.
 
-use nalgebra::DMatrix;
+use nalgebra::{DMatrix, DVector};
 
 use crate::fcn::FCN;
 use crate::minimum::error::MinimumError;
+use crate::minimum::gradient::FunctionGradient;
 use crate::minimum::state::MinimumState;
 use crate::posdef::{force_pos_def, has_no_minimum_along_an_axis};
 use crate::user_covariance::{packed_index, packed_len};
@@ -12,18 +13,19 @@ use crate::user_transformation::MnUserTransformation;
 
 use super::calculator::HesseResult;
 
-/// Follow ROOT MnHesse.cxx:100-168 without evaluating the function.
+/// Translate the supplied Hessian before any positive-definiteness repair.
 #[expect(
     clippy::indexing_slicing,
     reason = "the packed length is checked, and every other index is below `n`"
 )]
-pub(super) fn calculate(
+fn internal_hessian(
     fcn: &dyn FCN,
-    state: &MinimumState,
     trafo: &MnUserTransformation,
-) -> HesseResult {
-    let n = state.parameters().vec().len();
-    let external = trafo.transform(state.parameters().vec().as_slice());
+    point: &DVector<f64>,
+    saved_gradient: &FunctionGradient,
+) -> Option<DMatrix<f64>> {
+    let n = point.len();
+    let external = trafo.transform(point.as_slice());
     let supplied = fcn.hessian(&external);
     let n_ext = external.len();
 
@@ -32,22 +34,21 @@ pub(super) fn calculate(
         || supplied.len() != packed_len(n_ext)
         || !supplied.iter().all(|entry| entry.is_finite())
     {
-        return hesse_failed(state);
+        return None;
     }
 
     // The second-order chain rule gives J_i H_ij J_j and a gradient term on
     // the diagonal for nonlinear parameter maps. See ROOT v6-42-00,
     // math/minuit2/src/AnalyticalGradientCalculator.cxx, Hessian() and G2().
     // Rust stores the lower triangle row by row instead of ROOT's full matrix.
-    let saved_gradient = state.gradient();
     let external_gradient = saved_gradient.external_gradient();
     let mut hessian = DMatrix::zeros(n, n);
     for i in 0..n {
         let ext_i = trafo.ext_of_int(i);
-        let jac_i = trafo.dint2ext(ext_i, state.parameters().vec()[i]);
+        let jac_i = trafo.dint2ext(ext_i, point[i]);
         for j in i..n {
             let ext_j = trafo.ext_of_int(j);
-            let jac_j = trafo.dint2ext(ext_j, state.parameters().vec()[j]);
+            let jac_j = trafo.dint2ext(ext_j, point[j]);
             let jacobian_term = jac_i * supplied[packed_index(ext_i, ext_j)] * jac_j;
             let value = if i == j {
                 let gradient = if let Some(external) = external_gradient {
@@ -58,22 +59,17 @@ pub(super) fn calculate(
                     // Jacobian so narrow external units remain usable.
                     let eps = trafo.precision().eps().max(f64::EPSILON);
                     let cutoff = if trafo.parameter(ext_i).has_limits() {
-                        let angle_scale = state.parameters().vec()[i].abs().max(1.0);
+                        let angle_scale = point[i].abs().max(1.0);
                         eps * angle_scale * trafo.dint2ext(ext_i, 0.0)
                     } else {
                         eps
                     };
                     if !jac_i.is_finite() || jac_i.abs() <= cutoff {
-                        return hesse_failed(state);
+                        return None;
                     }
                     saved_gradient.grad()[i] / jac_i
                 };
-                trafo.internal_curvature(
-                    ext_i,
-                    state.parameters().vec()[i],
-                    jacobian_term,
-                    gradient,
-                )
+                trafo.internal_curvature(ext_i, point[i], jacobian_term, gradient)
             } else {
                 jacobian_term
             };
@@ -85,9 +81,24 @@ pub(super) fn calculate(
     // Limits far from zero make a Jacobian large enough for a finite Hessian to overflow in the product.
     // ROOT does not test the products and would carry the infinity into g2 and the covariance.
     // This check is the only difference: it returns the failed-Hessian state instead.
-    if !hessian.iter().all(|entry| entry.is_finite()) {
+    hessian
+        .iter()
+        .all(|entry| entry.is_finite())
+        .then_some(hessian)
+}
+
+/// Follow ROOT MnHesse.cxx:100-168 without evaluating the function.
+pub(super) fn calculate(
+    fcn: &dyn FCN,
+    state: &MinimumState,
+    trafo: &MnUserTransformation,
+) -> HesseResult {
+    let saved_gradient = state.gradient();
+    let point = state.parameters().vec();
+    let Some(hessian) = internal_hessian(fcn, trafo, point, saved_gradient) else {
         return hesse_failed(state);
-    }
+    };
+    let n = point.len();
 
     // ROOT MnHesse.cxx:123-134 saves g2 before making the Hessian positive definite.
     let g2 = hessian.diagonal();
@@ -211,6 +222,9 @@ pub(super) fn invert(matrix: DMatrix<f64>) -> Option<DMatrix<f64>> {
         .or_else(|| matrix.try_inverse())
         .filter(is_finite)
 }
+
+#[cfg(test)]
+mod limit_test;
 
 #[cfg(test)]
 mod tests {
