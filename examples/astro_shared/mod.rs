@@ -31,14 +31,6 @@ pub(crate) enum Case {
 }
 
 impl Case {
-    pub(crate) const ALL: [Self; 5] = [
-        Self::Blazar,
-        Self::Transit,
-        Self::Rotation,
-        Self::Supernova,
-        Self::RadialVelocity,
-    ];
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Blazar => "blazar",

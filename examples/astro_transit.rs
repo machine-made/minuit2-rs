@@ -3,14 +3,11 @@
 #[path = "astro_shared/mod.rs"]
 #[expect(
     dead_code,
-    reason = "this example fits one case; the browser uses all five"
+    reason = "this example fits one case; its tests use all five"
 )]
 mod astro_shared;
 #[path = "astro_shared/fit.rs"]
-#[expect(
-    dead_code,
-    reason = "the browser uses the profiles, contours and curves"
-)]
+#[expect(dead_code, reason = "the tests use the profiles, contours and curves")]
 mod fit;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
