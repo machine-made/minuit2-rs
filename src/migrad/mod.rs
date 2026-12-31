@@ -38,6 +38,11 @@ pub struct MnMigrad {
 }
 
 impl MnMigrad {
+    #[cfg(feature = "python")]
+    pub(crate) fn transformation(&self) -> &crate::user_transformation::MnUserTransformation {
+        self.params.trafo()
+    }
+
     /// Create a new Migrad minimizer with default settings.
     #[must_use]
     pub fn new() -> Self {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added optional Python `grad`, `g2` and `hessian` callbacks for Migrad. Existing fit parameters with those names take precedence. Python callback errors now propagate to the caller
+- Added Python derivative counts, named covariance entries, correlations and analytical Hesse at the starting point with a gradient and Hessian
 - Added `FCN::second_derivative_always_vanishes` for objectives with known zero mixed derivatives. Numerical Hesse saves one call for each declared pair. The default still evaluates every pair
 - Improved Migrad and Hesse reuse storage across objective calls and derivative probes. Migrad updates the covariance in one pass without forming temporary matrices. Adding a parameter no longer rebuilds the full index
 - Improved Hesse builds the external covariance and computes global correlations only once on success
