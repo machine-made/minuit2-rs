@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Migrad seed.
 //!
 //! Evaluates the function and the gradient, then sets the covariance
@@ -6,6 +7,7 @@
 
 use nalgebra::{DMatrix, DVector};
 
+use crate::application::default_max_fcn;
 use crate::fcn::FCNGradient;
 use crate::gradient::{
     AnalyticalGradientCalculator, InitialGradientCalculator, Numerical2PGradientCalculator,
@@ -35,6 +37,7 @@ use crate::user_transformation::MnUserTransformation;
 /// assert!(seed.is_valid());
 /// assert_eq!(seed.gradient().grad().len(), 1);
 /// ```
+#[derive(Debug)]
 pub struct MigradSeedGenerator;
 
 impl MigradSeedGenerator {
@@ -44,7 +47,20 @@ impl MigradSeedGenerator {
         trafo: &MnUserTransformation,
         strategy: &MnStrategy,
     ) -> MinimumSeed {
-        let n = trafo.variable_parameters();
+        Self::generate_from(fcn, trafo, strategy, None)
+    }
+
+    /// Generate a seed with numerical gradients, from a known inverse Hessian if there is one.
+    ///
+    /// The matrix covers the free parameters in internal coordinates. As in ROOT
+    /// (MnSeedGenerator.cxx:78-128), it replaces the diagonal estimate, and no
+    /// repair and no Hesse run follow.
+    pub(crate) fn generate_from(
+        fcn: &MnFcn,
+        trafo: &MnUserTransformation,
+        strategy: &MnStrategy,
+        known: Option<&DMatrix<f64>>,
+    ) -> MinimumSeed {
         let eps = trafo.precision().eps();
 
         // 1. Get initial internal parameter values
@@ -63,6 +79,25 @@ impl MigradSeedGenerator {
         let numerical_calc = Numerical2PGradientCalculator::new(*strategy);
         let gradient = numerical_calc.compute(fcn, &params, trafo, &heuristic_grad);
 
+        let n = gradient.grad().len();
+        if let Some(known) = known.filter(|matrix| matrix.shape() == (n, n)) {
+            let mut matrix = known.clone();
+            #[expect(clippy::indexing_slicing, reason = "the matrix has a row for every g2")]
+            for (i, &g2) in gradient.g2().iter().enumerate() {
+                if matrix[(i, i)] <= eps {
+                    matrix[(i, i)] = if g2 > eps { 1.0 / g2 } else { 1.0 };
+                }
+            }
+            let mut error = MinimumError::new(matrix, 0.0);
+            let grad = gradient.grad();
+            let edm = 0.5 * grad.dot(&(error.matrix() * grad));
+            if edm < 0.0 {
+                error.set_invert_failed(true);
+            }
+            let state = MinimumState::new(params, error, gradient, edm, fcn.num_of_calls());
+            return MinimumSeed::new(state, trafo.clone());
+        }
+
         // ROOT NegativeG2LineSearch is a seed-only repair: when a diagonal
         // second derivative is non-positive, line-search along that coordinate
         // and recompute all gradients before building the initial covariance.
@@ -76,7 +111,7 @@ impl MigradSeedGenerator {
         // 5. Build V₀. ROOT's ordinary MnSeedGenerator site uses positive
         // fallback for non-positive G2; the post-NegativeG2LineSearch rebuild
         // keeps signed 1/G2 when |G2| is significant.
-        let (error, edm) = build_seed_error_and_edm(&gradient, n, eps, had_negative_g2);
+        let (error, edm) = build_seed_error_and_edm(&gradient, eps, had_negative_g2);
 
         let state = MinimumState::new(params, error, gradient, edm, fcn.num_of_calls());
         // Strategy 2 replaces the diagonal seed with the inverse Hessian.
@@ -88,23 +123,16 @@ impl MigradSeedGenerator {
     /// Generate a seed using external analytical gradients from the user.
     ///
     /// Internal derivatives produce an invalid seed without evaluating the function.
+    /// With g2 or a Hessian, a gradient that does not cover every free parameter also
+    /// produces an invalid seed. Without them the seed is numerical, as in ROOT, and Migrad
+    /// reads the gradient from its first iteration.
     pub fn generate_with_gradient(
         fcn: &dyn FCNGradient,
         trafo: &MnUserTransformation,
         strategy: &MnStrategy,
     ) -> MinimumSeed {
         if !AnalyticalGradientCalculator::supports_derivative_space(fcn) {
-            let parameters =
-                MinimumParameters::unevaluated(DVector::from_vec(trafo.initial_internal_values()));
-            let n = trafo.variable_parameters();
-            let state = MinimumState::new(
-                parameters,
-                MinimumError::not_available(n),
-                FunctionGradient::invalid_analytical(n),
-                f64::INFINITY,
-                0,
-            );
-            return MinimumSeed::new(state, trafo.clone());
+            return unusable_derivatives(trafo, 0);
         }
 
         // ROOT (MnSeedGenerator, CallWithAnalyticalGradientCalculator): a function
@@ -115,7 +143,6 @@ impl MigradSeedGenerator {
             return Self::generate(&mn_fcn, trafo, strategy);
         }
 
-        let n = trafo.variable_parameters();
         let eps = trafo.precision().eps();
 
         // 1. Get initial internal parameter values
@@ -129,12 +156,11 @@ impl MigradSeedGenerator {
         // The calculator stores a user g2 only when no Hessian exists.
         // The seed stores the Hessian diagonal when a Hessian exists.
         // The covariance diagonal is 1/g2.
-        let gradient = hessian_diagonal_g2(
-            fcn,
-            trafo,
-            &params,
-            AnalyticalGradientCalculator::compute(fcn, trafo, &params),
-        );
+        let gradient = AnalyticalGradientCalculator::compute(fcn, trafo, &params);
+        if !gradient.is_valid() {
+            return unusable_derivatives(trafo, 1);
+        }
+        let gradient = hessian_diagonal_g2(fcn, trafo, &params, gradient);
 
         // A user g2 or a Hessian diagonal can be non-positive.
         // The seed then runs the negative-curvature escape.
@@ -144,10 +170,14 @@ impl MigradSeedGenerator {
         } else {
             (params, gradient, 1)
         };
+        // The escape computes new gradients, and one of them can be incomplete.
+        if !gradient.is_valid() {
+            return unusable_derivatives(trafo, nfcn);
+        }
 
         // 4. Build V₀ using the same ordinary-vs-post-NG2LS split as the
         // numerical seed path.
-        let (error, edm) = build_seed_error_and_edm(&gradient, n, eps, had_negative_g2);
+        let (error, edm) = build_seed_error_and_edm(&gradient, eps, had_negative_g2);
 
         // The analytical seed counts the initial evaluation. A negative-curvature
         // escape adds its own evaluations to `nfcn`.
@@ -198,6 +228,10 @@ fn hessian_diagonal_g2(
 /// Transform and store an external curvature diagonal.
 ///
 /// A short diagonal leaves the gradient unchanged.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every index is a free parameter, and the vectors cover all of them"
+)]
 fn store_external_diagonal(
     trafo: &MnUserTransformation,
     params: &MinimumParameters,
@@ -208,12 +242,12 @@ fn store_external_diagonal(
     let mut g2 = gradient.g2().clone();
     for i in 0..n {
         let ext_idx = trafo.ext_of_int(i);
-        if ext_idx >= ext_g2.len() {
+        let Some(external_g2) = ext_g2.get(ext_idx) else {
             return gradient;
-        }
+        };
         let internal = params.vec()[i];
         let dxdi = trafo.dint2ext(ext_idx, internal);
-        let jacobian_term = dxdi * dxdi * ext_g2[ext_idx];
+        let jacobian_term = dxdi * dxdi * external_g2;
         g2[i] = gradient
             .external_gradient()
             .map_or(jacobian_term, |external| {
@@ -222,6 +256,19 @@ fn store_external_diagonal(
     }
     gradient.set_g2(g2);
     gradient
+}
+
+/// An invalid seed, for derivatives that the fit cannot use, after `nfcn` objective calls.
+fn unusable_derivatives(trafo: &MnUserTransformation, nfcn: usize) -> MinimumSeed {
+    let n = trafo.variable_parameters();
+    let state = MinimumState::new(
+        MinimumParameters::unevaluated(DVector::from_vec(trafo.initial_internal_values())),
+        MinimumError::not_available(n),
+        FunctionGradient::invalid_analytical(n),
+        f64::INFINITY,
+        nfcn,
+    );
+    MinimumSeed::new(state, trafo.clone())
 }
 
 fn has_negative_g2(gradient: &FunctionGradient) -> bool {
@@ -242,27 +289,24 @@ fn hesse_seed(
         return state;
     }
     let n = state.parameters().vec().len();
-    let maxcalls = 200 + 100 * n + 5 * n * n;
+    let maxcalls = default_max_fcn(n);
     hesse_calculator::calculate(fcn, &state, trafo, strategy, maxcalls).state
 }
 
 fn build_seed_error_and_edm(
     gradient: &FunctionGradient,
-    n: usize,
     eps: f64,
     signed_negative_g2_rebuild: bool,
 ) -> (MinimumError, f64) {
-    let mut v0 = DMatrix::zeros(n, n);
-    for i in 0..n {
-        let g2i = gradient.g2()[i];
-        v0[(i, i)] = if signed_negative_g2_rebuild {
-            if g2i.abs() > eps { 1.0 / g2i } else { 1.0 }
-        } else if g2i > eps {
-            1.0 / g2i
+    let variances = gradient.g2().map(|g2i| {
+        let usable = if signed_negative_g2_rebuild {
+            g2i.abs() > eps
         } else {
-            1.0
+            g2i > eps
         };
-    }
+        if usable { 1.0 / g2i } else { 1.0 }
+    });
+    let v0 = DMatrix::from_diagonal(&variances);
 
     let mut error = MinimumError::new(v0, 1.0);
     let edm = {
@@ -329,9 +373,13 @@ fn escape_negative_curvature_analytical(
         false,
         &mut recompute_gradient,
     );
-    (params, gradient, 1 + mn_fcn.num_of_calls())
+    (params, gradient, mn_fcn.num_of_calls().saturating_add(1))
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every index is a free parameter, and the vectors cover all of them"
+)]
 fn escape_negative_curvature_with(
     fcn: &MnFcn,
     mut params: MinimumParameters,
@@ -389,16 +437,19 @@ fn escape_negative_curvature_with(
                 params =
                     MinimumParameters::with_step(params.vec() + &actual_step, actual_step, ls.y);
                 gradient = recompute_gradient(&params, &gradient);
+                if !gradient.is_valid() {
+                    return (params, gradient);
+                }
 
                 iterate = true;
                 break;
             }
         }
 
-        if !(iter < 2 * n + 1 && iterate) {
+        if !(iter <= n.saturating_mul(2) && iterate) {
             break;
         }
-        iter += 1;
+        iter = iter.saturating_add(1);
     }
 
     (params, gradient)
@@ -423,7 +474,7 @@ mod tests {
             true
         }
 
-        /// Packed upper triangle: h00, h01, h11.
+        /// Lower triangle, row by row: h00, h10, h11.
         fn hessian(&self, p: &[f64]) -> Vec<f64> {
             vec![12.0 * p[0] * p[0] - 4.0, 0.0, 8.0]
         }
@@ -493,5 +544,100 @@ mod tests {
         // y is unbounded, so dxdi is exactly 1 and g2[1] is exactly 8. The bound
         // 1e-12 is about 560 ulp of 8 (ulp 1.8e-15).
         assert!((g2[1] - 8.0).abs() < 1e-12, "g2[1] = {}", g2[1]);
+    }
+
+    /// ROOT inverts a curvature only if it is larger than the precision, not equal to it.
+    #[test]
+    fn seed_variances_are_inverse_curvatures_above_the_precision() {
+        let eps = MnUserTransformation::new(Vec::new()).precision().eps();
+        let g2 = DVector::from_vec(vec![4.0, eps, 0.5 * eps, -4.0]);
+        let zero = DVector::zeros(4);
+        let gradient = FunctionGradient::new(zero.clone(), g2, zero);
+        let variances = |signed| {
+            let (error, _) = build_seed_error_and_edm(&gradient, eps, signed);
+            error.matrix().diagonal().as_slice().to_vec()
+        };
+        // Zero tolerance: the inverse of a power of two is exact.
+        assert_eq!(variances(false), [0.25, 1.0, 1.0, 1.0]);
+        assert_eq!(variances(true), [0.25, 1.0, 1.0, -0.25]);
+    }
+
+    #[test]
+    fn a_curvature_of_zero_counts_as_negative() {
+        let of = |g2: [f64; 2]| {
+            let zero = DVector::zeros(2);
+            has_negative_g2(&FunctionGradient::new(
+                zero.clone(),
+                DVector::from_row_slice(&g2),
+                zero,
+            ))
+        };
+        assert!(!of([1.0, 2.0]));
+        assert!(of([1.0, 0.0]));
+        assert!(of([-1.0, 2.0]));
+    }
+
+    /// The transformation of a limited parameter has no slope right at a limit.
+    #[test]
+    fn only_a_limited_parameter_at_its_limit_has_no_slope() {
+        use std::f64::consts::FRAC_PI_2;
+        let trafo = MnUserTransformation::new(vec![
+            MinuitParameter::new(0, "free", 0.0, 0.1),
+            MinuitParameter::with_limits(1, "both", 0.5, 0.1, 0.0, 1.0),
+            MinuitParameter::with_lower_limit(2, "lower", 0.5, 0.1, 0.0),
+            MinuitParameter::with_upper_limit(3, "upper", 0.5, 0.1, 1.0),
+        ]);
+        let at = |internal: [f64; 4]| {
+            let params = MinimumParameters::new(DVector::from_row_slice(&internal), 0.0);
+            [0, 1, 2, 3].map(|i| is_at_zero_jacobian_limit(&trafo, &params, i))
+        };
+        assert_eq!(at([0.0, FRAC_PI_2, 0.0, 0.0]), [false, true, true, true]);
+        assert_eq!(at([0.0, 0.5, 0.5, 0.5]), [false; 4]);
+    }
+
+    /// Where the function has neither slope nor curvature, the first step is the gradient step,
+    /// and a whole unit at a limit. Return the first two trial points, and the number of calls.
+    fn trials_on_a_plateau(limited: bool, grad: f64, g2: f64, gstep: f64) -> (Vec<f64>, usize) {
+        let parameter = if limited {
+            MinuitParameter::with_lower_limit(0, "x", 0.0, 0.1, 0.0)
+        } else {
+            MinuitParameter::new(0, "x", 0.0, 0.1)
+        };
+        let trafo = MnUserTransformation::new(vec![parameter]);
+        let points = std::cell::RefCell::new(Vec::new());
+        let bowl = |p: &[f64]| {
+            points.borrow_mut().push(p[0]);
+            (p[0] - 8.0).powi(2)
+        };
+        let fcn = MnFcn::new(&bowl, &trafo);
+        let one = |x| DVector::from_element(1, x);
+        let _ = escape_negative_curvature_with(
+            &fcn,
+            MinimumParameters::new(one(0.0), 64.0),
+            FunctionGradient::new(one(grad), one(g2), one(gstep)),
+            &trafo,
+            true,
+            &mut |_, _| FunctionGradient::new(one(0.0), one(1.0), one(0.1)),
+        );
+        let calls = points.borrow().len();
+        (points.take().into_iter().take(1).collect(), calls)
+    }
+
+    #[test]
+    fn a_plateau_is_left_by_the_gradient_step() {
+        // No slope, no curvature and no step: nothing to try.
+        assert_eq!(trials_on_a_plateau(false, 0.0, 0.0, 0.0), (vec![], 0));
+        // Zero tolerance: the first trial is the start at zero plus the step.
+        let first = |limited, grad, g2, gstep| trials_on_a_plateau(limited, grad, g2, gstep).0;
+        assert_eq!(first(false, 0.0, 0.0, 0.25), [0.25]);
+        assert_eq!(first(false, -1.0, 0.0, 0.25), [0.25]);
+        assert_eq!(first(false, 1.0, 0.0, 0.25), [-0.25]);
+        // ROOT takes the step backwards if only the slope is zero.
+        assert_eq!(first(false, 0.0, -1.0, 0.25), [-0.25]);
+        // At the lower limit an internal step of 1 is sqrt(2) - 1.
+        assert_eq!(
+            first(true, 0.0, 0.0, 0.25),
+            [std::f64::consts::SQRT_2 - 1.0]
+        );
     }
 }

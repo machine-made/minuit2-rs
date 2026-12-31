@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Hessian error analysis after minimization.
 //!
 //! Uses a supplied Hessian when the saved gradient is analytical and the function reports both a gradient and a Hessian.
@@ -27,6 +28,7 @@ use crate::user_parameter_state::MnUserParameterState;
 /// assert!(result.user_state().has_covariance());
 /// assert!((result.user_state().errors()[0] - 1.0).abs() < 1e-3);
 /// ```
+#[derive(Debug)]
 pub struct MnHesse {
     strategy: MnStrategy,
     max_calls: Option<usize>,
@@ -76,7 +78,9 @@ impl MnHesse {
 
     /// Run Hesse on a minimization result.
     ///
-    /// Returns a new `FunctionMinimum` with updated covariance and validity flags.
+    /// Returns a new `FunctionMinimum` with updated covariance and validity flags. A result that
+    /// [`MnLeastSquares`](crate::MnLeastSquares) rejected stays rejected, see
+    /// [`FunctionMinimum::is_unproven`].
     ///
     /// The call limit includes calls already made by the minimum. The default is
     /// `200 + 100n + 5n²`, where `n` is the number of variable parameters.
@@ -92,6 +96,15 @@ impl MnHesse {
     /// assert!((result.user_state().errors()[0] - 1.0).abs() < 1e-3);
     /// ```
     pub fn calculate(&self, fcn: &dyn FCN, minimum: &FunctionMinimum) -> FunctionMinimum {
+        let result = self.with_new_errors(fcn, minimum);
+        if minimum.is_unproven() {
+            result.with_failed_test()
+        } else {
+            result
+        }
+    }
+
+    fn with_new_errors(&self, fcn: &dyn FCN, minimum: &FunctionMinimum) -> FunctionMinimum {
         let trafo = minimum.seed().trafo();
         let n = trafo.variable_parameters();
         let maxcalls = self.max_calls.unwrap_or_else(|| default_max_fcn(n));
@@ -231,16 +244,30 @@ fn build_user_state_with_covariance(
 
     // Set covariance
     user_state.set_covariance(ext_cov.clone());
+    // The errors are new, so an old error that is not finite no longer counts.
+    let is_valid = minimum.state().is_valid() && !minimum.is_unproven();
+    user_state.set_valid(is_valid && user_state.has_finite_errors());
 
     // Compute and set global correlation coefficients
-    let mut cov_mat = nalgebra::DMatrix::zeros(n, n);
-    for i in 0..n {
-        for j in 0..n {
-            cov_mat[(i, j)] = ext_cov.get(i, j);
-        }
-    }
-    let (gcc, _) = global_correlation_coefficients(&cov_mat);
+    let (gcc, _) = global_correlation_coefficients(&ext_cov.to_matrix());
     user_state.set_global_cc(gcc);
 
     user_state
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The values of ROOT's `MnStrategy`.
+    #[test]
+    fn settings_follow_the_strategy() {
+        let settings = |level| {
+            let hesse = MnHesse::new().with_strategy(level);
+            (hesse.ncycles(), hesse.tolerstp(), hesse.toler_g2())
+        };
+        assert_eq!(settings(0), (3, 0.5, 0.1));
+        assert_eq!(settings(1), (5, 0.3, 0.05));
+        assert_eq!(settings(2), (7, 0.1, 0.02));
+    }
 }

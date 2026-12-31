@@ -1,4 +1,10 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Run local numerical reference comparisons from command line arguments.
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "the program prints its results and errors"
+)]
 
 use minuit2::{
     FCN, FCNGradient, MnContours, MnHesse, MnMigrad, MnMinimize, MnMinos, MnScan, MnSimplex,
@@ -412,7 +418,8 @@ fn run_quadratic2_scan_p0() -> RunResult {
         .add("y", -1.0, 0.1)
         .tolerance(0.1)
         .minimize(&f);
-    let points = MnScan::new(&f, &min).scan(0, 61, 0.0, 0.0);
+    // 60 steps are the grid of ROOT's `Scan(0, 61, 0, 0)`: ROOT counts points, and we count steps.
+    let points = MnScan::new(&f, &min).scan(0, 60, 0.0, 0.0);
     let mut result = common_result("quadratic2_scan_p0", "migrad+scan", &min);
     result.points = Some(points);
     result
@@ -425,7 +432,7 @@ fn run_quadratic2_scan_p1_limited() -> RunResult {
         .add_limited("y", -1.0, 0.1, -3.0, -1.0)
         .tolerance(0.1)
         .minimize(&f);
-    let points = MnScan::new(&f, &min).scan(1, 61, 0.0, 0.0);
+    let points = MnScan::new(&f, &min).scan(1, 60, 0.0, 0.0);
     let mut result = common_result("quadratic2_scan_p1_limited", "migrad+scan", &min);
     result.points = Some(points);
     result

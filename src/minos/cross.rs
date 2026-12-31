@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! `MnCross`: result of a single crossing-point search.
 //!
 //! Contains the crossing multiplier, user parameter state, number of function
@@ -23,7 +24,7 @@ use crate::user_parameter_state::MnUserParameterState;
 pub struct MnCross {
     /// Crossing parameter multiplier.
     value: f64,
-    /// Parameter state at the crossing.
+    /// Parameter state of the last refit.
     state: MnUserParameterState,
     /// Number of function calls used.
     nfcn: usize,
@@ -128,7 +129,9 @@ impl MnCross {
         self.value
     }
 
-    /// Return the external parameter state at the crossing.
+    /// Return the external parameter state of the last refit, close to the crossing.
+    ///
+    /// As in ROOT, the search can place the crossing between two refits.
     #[must_use]
     pub fn state(&self) -> &MnUserParameterState {
         &self.state
@@ -162,5 +165,23 @@ impl MnCross {
     #[must_use]
     pub fn new_minimum(&self) -> bool {
         self.new_minimum
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::user_parameters::MnUserParameters;
+
+    #[test]
+    fn a_call_limit_can_keep_the_state_of_the_last_refit() {
+        let mut parameters = MnUserParameters::new();
+        parameters.add("x", 2.5, 0.1);
+        let state = MnUserParameterState::new(parameters);
+        let cross = MnCross::call_limit_with_state(state.clone(), 9);
+        assert!(cross.at_max_fcn() && !cross.is_valid());
+        assert_eq!(cross.state().parameter(0).value(), 2.5);
+        let new_minimum = MnCross::new_minimum_found(state, 9);
+        assert!(new_minimum.new_minimum() && !new_minimum.at_max_fcn());
     }
 }

@@ -2,13 +2,15 @@
 
 [![CI](https://github.com/machine-made/minuit2-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/machine-made/minuit2-rs/actions/workflows/ci.yml)
 [![Crates.io](https://img.shields.io/crates/v/minuit2.svg)](https://crates.io/crates/minuit2)
-[![MSRV](https://img.shields.io/badge/MSRV-1.86-blue.svg)](Cargo.toml)
+[![MSRV](https://img.shields.io/badge/MSRV-1.88-blue.svg)](Cargo.toml)
 [![License](https://img.shields.io/badge/license-LGPL--2.1--or--later-blue.svg)](LICENSE)
 [![Documentation](https://docs.rs/minuit2/badge.svg)](https://docs.rs/minuit2)
 
 `minuit2-rs` is a pure Rust implementation of Minuit-style parameter optimization algorithms, tested against [ROOT Minuit2](https://github.com/root-project/root/tree/master/math/minuit2) as a numerical reference.
 
 No hand-written `unsafe`. No ROOT, GSL, C, or C++ dependency.
+
+**Live demo:** [Fit the sky](https://fit-the-sky.vercel.app) fits real telescope photos and measurements in your browser.
 
 ## Table of Contents
 
@@ -18,6 +20,7 @@ No hand-written `unsafe`. No ROOT, GSL, C, or C++ dependency.
   - [MnMigrad (Variable Metric)](#mnmigrad-variable-metric)
   - [MnSimplex (Derivative-Free)](#mnsimplex-derivative-free)
   - [MnMinimize (Combined Strategy)](#mnminimize-combined-strategy)
+  - [MnLeastSquares (Fits from Residuals)](#mnleastsquares-fits-from-residuals)
 - [Analytical Gradients](#analytical-gradients)
 - [Error Analysis](#error-analysis)
   - [MnHesse (Exact Covariance)](#mnhesse-exact-covariance)
@@ -66,7 +69,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-minuit2 = "0.7"
+minuit2 = "0.8"
 ```
 
 Minimize the Rosenbrock function:
@@ -152,7 +155,7 @@ println!("Simplex found minimum: fval = {:.6}", result.fval());
 
 ### MnMinimize (Combined Strategy)
 
-Runs Simplex first to find a good starting region (broad exploration), then refines with Migrad (fast local convergence). Reach for this when you don't trust the starting point or the landscape is complicated.
+Runs Migrad first. If that fit is not valid, it runs Simplex from the point where Migrad started, then Migrad again from Simplex's minimum. Reach for this when you don't trust the starting point or the landscape is complicated.
 
 ```rust
 use minuit2::MnMinimize;
@@ -165,7 +168,37 @@ let result = MnMinimize::new()
 assert!(result.is_valid());
 ```
 
-The Simplex phase uses a configurable fraction of the total function call budget before handing off to Migrad for the final refinement.
+One call limit, `max_fcn`, holds for all steps together, as in ROOT. If a difficult fit ends at the limit, raise it.
+
+### MnLeastSquares (Fits from Residuals)
+
+For a chi-square fit, return all residuals instead of their sum. A Levenberg-Marquardt search uses them, and Migrad takes over if it does not converge. ROOT does not have this fit. The result works with Hesse, Minos and contours like any other.
+
+```rust
+use minuit2::{MnHesse, MnLeastSquares, SumOfSquares};
+
+let x = [0.0, 1.0, 2.0, 3.0];
+let y = [2.1, 3.9, 6.1, 7.9];
+let residuals = |p: &[f64]| -> Vec<f64> {
+    x.iter().zip(&y).map(|(x, y)| (y - p[0] - p[1] * x) / 0.1).collect()
+};
+
+let result = MnLeastSquares::new()
+    .add("offset", 0.0, 0.1)
+    .add("slope", 1.0, 0.1)
+    .minimize(&residuals)
+    .unwrap();
+assert!(result.is_valid());
+
+// Hesse, Minos and contours take the sum of the squares.
+let result = MnHesse::new().calculate(&SumOfSquares(&residuals), &result);
+assert!(result.is_valid());
+```
+
+- **Use case:** data with errors that are independent of each other, also with a poor start or parameters of very different size.
+- **Avoid for:** likelihoods and other functions that are not a sum of squares. With parameter limits it usually takes more calls than Migrad.
+- **Validity is strict:** a result that it cannot show to be a minimum is not valid, and `is_unproven()` returns `true`. As with Migrad, a valid result can still be wrong, so look at the fit.
+
 
 ---
 
@@ -294,11 +327,16 @@ let min = MnMigrad::new()
 
 let scan = MnScan::new(&fcn, &min);
 
-// Scan parameter 0 ("x") with 50 points from -5 to 10
+// Scan parameter 0 ("x") in 50 steps from -5 to 10, which gives 51 points
 let points: Vec<(f64, f64)> = scan.scan(0, 50, -5.0, 10.0);
 
 // Auto-range: pass (0.0, 0.0) to scan +/- 2*sigma around the minimum
 let auto_points = scan.scan(0, 20, 0.0, 0.0);
+
+// `scan_while` asks after each call if it goes on. This scan returns all 51 points, or only those
+// from calls that end within half a second.
+let clock = std::time::Instant::now();
+let first_points = scan.scan_while(0, 50, -5.0, 10.0, || clock.elapsed().as_millis() < 500);
 
 for (x_val, f_val) in &points {
     println!("x = {:.4}, f = {:.4}", x_val, f_val);
@@ -378,7 +416,7 @@ let result = MnMigrad::new()
 | Scenario | Recommended Approach | Why |
 |----------|---------------------|-----|
 | Smooth chi-square/likelihood fit | `MnMigrad` | Quadratic convergence, produces covariance |
-| Unknown landscape, bad starting point | `MnMinimize` (Simplex + Migrad) | Simplex finds the basin, Migrad refines |
+| Unknown landscape, bad starting point | `MnMinimize` (Migrad, then Simplex + Migrad) | If Migrad fails, Simplex finds the basin and Migrad refines |
 | Noisy or discontinuous function | `MnSimplex` | No derivatives needed, tolerant of rough landscapes |
 | High-dimensional (>20 params) | `MnMigrad` + analytical gradients | Saves 2N evaluations per gradient step |
 | Need asymmetric errors | `MnMigrad` → `MnHesse` → `MnMinos` | Full error pipeline |
@@ -531,7 +569,7 @@ Run the full example: `cargo run --example gaussian_fit`
 
 ## Python Bindings
 
-Enabled with the `python` feature flag. Built with [PyO3](https://pyo3.rs/) (v0.29) and [maturin](https://www.maturin.rs/).
+Enabled with the `python` feature flag. Built with [PyO3](https://pyo3.rs/) (v0.30) and [maturin](https://www.maturin.rs/).
 
 The binding targets a measured `iminuit.Minuit`-compatible subset. The current
 claim is bounded by `python/compat/diff_iminuit.py` plus the Python runtime
@@ -604,7 +642,7 @@ Enabled with the `parallel` feature flag. Uses [`rayon`](https://docs.rs/rayon) 
 
 ```toml
 [dependencies]
-minuit2 = { version = "0.7", features = ["parallel"] }
+minuit2 = { version = "0.8", features = ["parallel"] }
 ```
 
 ```rust
@@ -613,7 +651,7 @@ use minuit2::MnScan;
 // After obtaining a minimum...
 let scan = MnScan::new(&fcn, &min);
 
-// Parallel scan: same API as scan(), but evaluates points in parallel
+// Parallel scan: same API as scan(), but evaluates the 1,001 points in parallel
 let points = scan.scan_parallel(0, 1000, -10.0, 10.0);
 ```
 
@@ -631,7 +669,7 @@ let points = scan.scan_parallel(0, 1000, -10.0, 10.0);
 ```toml
 # Enable both features
 [dependencies]
-minuit2 = { version = "0.7", features = ["python", "parallel"] }
+minuit2 = { version = "0.8", features = ["python", "parallel"] }
 ```
 
 ---
@@ -923,10 +961,11 @@ shows a two-parameter fit. The package is not published.
 ### What you give up / pay
 - **Sometimes different function-evaluation counts** when small convergence-path
   details differ from ROOT.
-- **Less field exposure** than 40+ years of MINUIT. Two ill-conditioned NIST
-  StRD datasets (Lanczos3, MGH09) are not solved out of the box — though the
-  C++ original fails them from the same starting values too; see
-  [Testing](#testing).
+- **Less field exposure** than 40+ years of MINUIT. With default settings,
+  Migrad misses 4 of the 26 committed NIST StRD fits: Lanczos3 from both NIST
+  starts, and MGH09 and Thurber from Start 1. One Migrad run of iminuit 2.34.0,
+  which uses the C++ original, misses the same four. `MnLeastSquares` solves
+  all 26; see [Testing](#testing).
 - **No rigorous wall-clock benchmark vs C++** yet.
 
 In short: algorithmically equivalent and numerically validated against ROOT, with
@@ -941,18 +980,20 @@ dependency-free, memory-safe, easy-to-embed pure-Rust library.
 |-----------|--------|-------------|
 | **MnMigrad** | Done | Quasi-Newton (DFP), recommended for smooth functions |
 | **MnSimplex** | Done | Nelder-Mead (Minuit variant), derivative-free |
-| **MnMinimize** | Done | Simplex → Migrad combined strategy |
+| **MnMinimize** | Done | Migrad, with Simplex → Migrad as a fallback |
 | **MnHesse** | Done | Full Hessian calculation for exact parabolic errors |
 | **MnMinos** | Done | Asymmetric error estimation via contour walking |
+| **MnLeastSquares** | Not in ROOT | Opt-in fit from all residuals; reaches all 26 committed NIST fits with default settings |
 | **MnScan** | Done | 1D parameter scans (serial + parallel with `rayon`) |
 | **MnContours** | Done | 2D confidence contours at f_min + UP |
 | **Analytical Gradients** | Done | `FCNGradient` trait for user-provided derivatives |
-| **Python Bindings** | Done | PyO3 v0.28 with a measured `iminuit.Minuit`-compatible subset |
+| **Python Bindings** | Done | PyO3 bindings with a measured `iminuit.Minuit`-compatible subset |
 | **Global Correlations** | Done | Global correlation coefficients from covariance |
 | **Covariance Squeeze** | Done | Remove parameter from covariance matrix |
 
-The project is feature-complete and in maintenance mode as of v0.5.2. No new
-features are planned; bug reports and correctness fixes are welcome.
+The port is feature-complete. Work continues on correctness and on improvements
+beyond ROOT. ROOT's behavior stays the default and is checked against ROOT; an
+improvement that changes the method is opt-in.
 
 ---
 
@@ -978,6 +1019,9 @@ files — `cargo test --all-features`):
   tolerance 0.1 it stops at the same point as ROOT Minuit2 (fval difference
   2.8e-8, 469 calls against 456). That point is 1.347e-2 (b1) and 1.678e-2 (b4)
   from the certified values (`tests/hahn1_core_parity.rs`).
+- **Least-squares fits** (`tests/nist_least_squares.rs`) — `MnLeastSquares` on 13
+  NIST datasets from both NIST starts, 26 fits, checked against the certified
+  values and standard deviations.
 - **Property-based metamorphic tests** (`tests/proptest_metamorphic.rs`) —
   randomized translation / scaling / permutation / start-point invariances via
   `proptest`; oracle-free, over many sampled inputs.
@@ -991,10 +1035,10 @@ files — `cargo test --all-features`):
 
 ## Verification (ROOT Parity)
 
-This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). `scripts/compare_ref_vs_rust.py` runs the 15-workload comparison, and the full verification script calls it. The same script compares contour points with `verification/workloads/root_contours.json`. `scripts/parity_ulp.py` is a separate manual step that compares the raw output field by field. CI checks the traced symbols and runs tests against stored ROOT results; it does not run the 15-workload comparison, which needs a ROOT build.
+This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). `scripts/compare_ref_vs_rust.py` runs the 15-workload comparison, and the full verification script calls it. The same script compares contour points with `verification/workloads/root_contours.json`. `scripts/parity_ulp.py` compares the raw output field by field, and `mise run check` runs it on fresh output through `scripts/check_root_parity.py`. CI checks the traced symbols and runs tests against stored ROOT results; it does not run the 15-workload comparison, which needs a ROOT build.
 
 **Verification snapshot in this checkout** (differential counts from
-`reports/verification/diff_summary.md`, checked again for v0.7.1; the
+`reports/verification/diff_summary.md`, checked again for v0.8.1; the
 traceability/coverage rows are from the full-run manifest of 2026-02-11):
 
 | Metric | Value |
@@ -1005,7 +1049,7 @@ traceability/coverage rows are from the full-run manifest of 2026-02-11):
 | Executed-surface gaps | P0=0, P1=48, P2=425 |
 
 **What we can claim:**
-- [`parity/parity_ulp.json`](parity/parity_ulp.json): 218 fields, 80 under exact rules and 138 under measured tolerances, 0 registered divergences, 0 fields outside tolerance.
+- [`parity/parity_ulp.json`](parity/parity_ulp.json): 490 fields, 84 under exact rules and 406 under measured tolerances, 0 registered divergences, 0 fields outside tolerance.
 - Zero known P0 (high-severity) gaps in parity/traceability gates.
 
 **What we cannot yet claim:**
@@ -1030,7 +1074,7 @@ The analytical `FCNGradient` path expects external gradients.
 
 ### High-Confidence Areas
 
-- Numerical correctness: [`parity/parity_ulp.json`](parity/parity_ulp.json) compares 218 fields: 80 exact, 138 measured, 0 registered divergences, 0 outside tolerance.
+- Numerical correctness: [`parity/parity_ulp.json`](parity/parity_ulp.json) compares 490 fields: 84 exact, 406 measured, 0 registered divergences, 0 outside tolerance.
 - Symbol-level parity: `reports/verification/traceability_summary.md` shows `unresolved=0`.
 - No P0 regressions: `reports/verification/scorecard.md`.
 
@@ -1089,6 +1133,10 @@ compare numerical behavior against a reference baseline. They are not a legal
 provenance certificate. Downstream users with strict license-provenance
 requirements should review the implementation and audit trail for their own
 use case.
+
+## Other Rust ports
+
+[`libsvm-rs`](https://github.com/machine-made/libsvm-rs) (support vector machines), [`liblinear-rs`](https://github.com/machine-made/liblinear-rs) (large linear classifiers), [`osqp-rs`](https://github.com/machine-made/osqp-rs) (convex quadratic programs).
 
 ## License
 

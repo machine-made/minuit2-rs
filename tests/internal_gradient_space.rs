@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Derivative-space checks for the analytical APIs.
 
 use std::cell::Cell;

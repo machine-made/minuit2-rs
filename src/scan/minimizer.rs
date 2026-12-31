@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! `SCAn` minimizer: composes seed generator + brute-force builder.
 
 use super::builder::ScanBuilder;
@@ -20,6 +21,7 @@ use crate::user_transformation::MnUserTransformation;
 /// let minimum = minuit2::scan::minimizer::ScanMinimizer::minimize(&fcn, &trafo, &strategy, 1000);
 /// assert!(minimum.fval() < 1.0);
 /// ```
+#[derive(Debug)]
 pub struct ScanMinimizer;
 
 impl ScanMinimizer {

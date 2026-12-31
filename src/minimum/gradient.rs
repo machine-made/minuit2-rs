@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Function gradient in internal parameter space.
 //!
 //! Stores the gradient vector plus auxiliary vectors `g2` (second derivative
@@ -121,5 +122,22 @@ impl FunctionGradient {
     /// Set whether the gradient came from analytical derivatives.
     pub fn set_analytical(&mut self, analytical: bool) {
         self.analytical = analytical;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reset_steps_leaves_the_derivatives() {
+        let vector = |value| DVector::from_vec(vec![value, value]);
+        let mut gradient = FunctionGradient::new(vector(1.0), vector(2.0), vector(3.0));
+        gradient.reset_steps(2);
+        assert_eq!(gradient.gstep(), &vector(0.0));
+        assert_eq!(
+            (gradient.grad(), gradient.g2()),
+            (&vector(1.0), &vector(2.0))
+        );
     }
 }

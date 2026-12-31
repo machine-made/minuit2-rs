@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Global correlation coefficients from a covariance matrix.
 //!
 //! Computes `gcc(i) = sqrt(1 - 1/(V_inv(i,i) * V(i,i)))`, which measures how
@@ -24,8 +25,8 @@ pub fn global_correlation_coefficients(cov: &DMatrix<f64>) -> (Vec<f64>, bool) {
     let mut gcc = Vec::with_capacity(n);
     let mut valid = true;
 
-    for i in 0..n {
-        let denom = inv[(i, i)] * cov[(i, i)];
+    for (inverse, variance) in inv.diagonal().iter().zip(cov.diagonal().iter()) {
+        let denom = inverse * variance;
         if denom < 1.0 {
             // Rounding: correlation should be 0 if denom < 1
             gcc.push(0.0);
@@ -95,5 +96,11 @@ mod tests {
         let cov = DMatrix::zeros(2, 2);
         let (_, valid) = global_correlation_coefficients(&cov);
         assert!(!valid);
+    }
+
+    #[test]
+    fn is_valid_needs_an_inverse() {
+        assert!(is_valid(&DMatrix::identity(2, 2)));
+        assert!(!is_valid(&DMatrix::zeros(2, 2)));
     }
 }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Checks that serial and parallel scans produce identical results across thread counts.
 #![cfg(feature = "parallel")]
 

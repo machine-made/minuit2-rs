@@ -26,8 +26,14 @@ examples/nist_strd/run.sh
 - Rat43: sigmoidal growth model (4 parameters)
 
 The example prints fitted vs certified parameter values and RSS differences.
-`Misra1a` and `Rat43` match certified values closely with default settings; `Hahn1`
-is stiffer and can require tighter tuning/restarts for certified-level agreement.
+In the stored results, each parameter differs from its certified value by less than one part in a million.
+
+The column `error` belongs to a sum of squares in which each point has an uncertainty of 1.
+NIST's standard deviations use the scatter of the points instead. To compare them, multiply `error` by
+the residual standard deviation, `sqrt(rss / (points - parameters))`.
+
+Hesse calculates mixed second derivatives from one side only. For the strongly correlated parameters of
+Hahn1, its errors are up to 3.3 percent smaller than those from exact second derivatives.
 
 ## Output
 - `examples/nist_strd/output/nist_summary.csv`

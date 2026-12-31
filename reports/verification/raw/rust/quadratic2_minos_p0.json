@@ -1,5 +1,6 @@
 {
   "algorithm": "migrad+hesse+minos",
+  "contour": null,
   "covariance": [
     [
       1.0056568252692766,
@@ -10,7 +11,7 @@
       0.25141420486679594
     ]
   ],
-  "edm": 3.306487860928e-05,
+  "edm": 3.3064878609280166e-05,
   "errors": [
     1.0028244239493156,
     0.5014122105282199
@@ -20,8 +21,9 @@
   "has_minos": true,
   "minos": {
     "lower": -1.008233237837562,
+    "nfcn": 32,
     "parameter": 0,
-    "upper": 0.9974487592364916,
+    "upper": 0.9974487592364915,
     "valid": true
   },
   "nfcn": 38,
@@ -29,6 +31,7 @@
     1.312746182766847,
     -2.048209238569294
   ],
+  "points": null,
   "runner": "minuit2-rs",
   "valid": true,
   "workload": "quadratic2_minos_p0"

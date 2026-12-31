@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Regressions for MINOS intervals near physical parameter limits.
 
 use std::cell::Cell;

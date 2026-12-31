@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Error matrix (inverse Hessian) at the minimum.
 //!
 //! The stored matrix is an internal inverse Hessian.
@@ -136,10 +137,18 @@ impl MinimumError {
         self.valid
     }
 
+    /// Whether the matrix is a complete one: computed without a failure or a correction, and with a
+    /// change estimate ([`dcovar`](Self::dcovar)) below 0.1, as in ROOT.
+    ///
     /// An error matrix that stopped at the call limit is never accurate.
     #[must_use]
     pub fn is_accurate(&self) -> bool {
-        self.status == ErrorMatrixStatus::Accurate && !self.reached_call_limit
+        // ROOT MinimumError.h:83. A failure has its own status there, here it clears `valid`.
+        // A forced matrix has its own status too, here the flag `made_pos_def`.
+        self.status == ErrorMatrixStatus::Accurate
+            && self.valid
+            && !self.made_pos_def
+            && self.dcovar < 0.1
     }
 
     /// Return whether no positive definite correction was made; this does not check eigenvalues.
@@ -265,5 +274,58 @@ mod tests {
         assert!(!error.is_made_pos_def());
         assert!(!error.has_reached_call_limit());
         assert_eq!(error.matrix().nrows(), 3);
+    }
+
+    /// ROOT's limit of 0.1 itself is not accurate.
+    #[test]
+    fn a_matrix_that_still_changes_is_not_accurate() {
+        for (dcovar, accurate) in [(0.0, true), (0.1_f64.next_down(), true), (0.1, false)] {
+            let error = MinimumError::new(DMatrix::identity(2, 2), dcovar);
+            assert_eq!(error.is_accurate(), accurate, "{dcovar}");
+        }
+    }
+
+    #[test]
+    fn a_failed_inversion_is_not_accurate() {
+        let mut error = MinimumError::new(DMatrix::identity(2, 2), 0.0);
+        error.set_invert_failed(true);
+        assert!(!error.is_accurate());
+    }
+
+    #[test]
+    fn a_corrected_matrix_is_not_reported_as_positive_definite() {
+        let mut error = MinimumError::new(DMatrix::identity(2, 2), 0.0);
+        assert!(error.is_pos_def() && error.is_available());
+        error.set_made_pos_def(true);
+        assert!(!error.is_pos_def());
+        assert_eq!(error.status(), ErrorMatrixStatus::MadePositiveDefinite);
+        error.set_status(ErrorMatrixStatus::ApproximateFromSteps);
+        assert_eq!(error.status(), ErrorMatrixStatus::ApproximateFromSteps);
+        assert!(!error.is_not_pos_def());
+        error.set_invert_failed(true);
+        assert!(error.is_not_pos_def() && !error.is_available());
+    }
+
+    /// The matrix [[2, 1], [1, 1]] has the inverse [[1, -1], [-1, 2]].
+    #[test]
+    fn the_hessian_is_the_inverse_of_the_matrix() {
+        let matrix = DMatrix::from_row_slice(2, 2, &[2.0, 1.0, 1.0, 1.0]);
+        let inverse = DMatrix::from_row_slice(2, 2, &[1.0, -1.0, -1.0, 2.0]);
+        let error = MinimumError::new(matrix.clone(), 0.0);
+        assert_eq!(MinimumError::invert_matrix(&matrix), Some(inverse.clone()));
+        assert_eq!(error.hessian(), Some(inverse.clone()));
+        assert_eq!(error.tmp(), Some(inverse));
+        assert_eq!(MinimumError::invert_matrix(&DMatrix::zeros(2, 2)), None);
+    }
+
+    #[test]
+    fn print_names_each_flag() {
+        let mut error = MinimumError::new(DMatrix::identity(1, 1), 0.25);
+        error.set_invert_failed(true);
+        assert_eq!(
+            error.print(),
+            "MinimumError(valid=false, accurate=false, made_pos_def=false, invert_failed=true, \
+             dcovar=2.500000e-1)"
+        );
     }
 }

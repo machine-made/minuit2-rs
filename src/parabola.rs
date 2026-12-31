@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Quadratic parabola utilities for line search.
 //!
 //! A simple quadratic `f(x) = a*x^2 + b*x + c` used during parabolic line
@@ -144,30 +145,28 @@ pub fn from_2_points_gradient(
     MnParabola::new(a, b, c)
 }
 
-/// Fit a parabola through three points using the C++ `MnParabola::operator()` formula.
+/// Fit a parabola through three points.
+///
+/// The points are centred first, as in ROOT's `MnParabolaFactory`, which keeps
+/// the precision when they lie close together.
 #[must_use]
 pub fn from_3_points(p1: MnParabolaPoint, p2: MnParabolaPoint, p3: MnParabolaPoint) -> MnParabola {
-    // Standard Lagrange interpolation for 3 points, rearranged to ax²+bx+c
-    let x1 = p1.x;
-    let x2 = p2.x;
-    let x3 = p3.x;
-    let y1 = p1.y;
-    let y2 = p2.y;
-    let y3 = p3.y;
+    let dx12 = p1.x - p2.x;
+    let dx13 = p1.x - p3.x;
+    let dx23 = p2.x - p3.x;
 
-    let d12 = x1 - x2;
-    let d13 = x1 - x3;
-    let d23 = x2 - x3;
+    let xm = (p1.x + p2.x + p3.x) / 3.0;
+    let x1 = p1.x - xm;
+    let x2 = p2.x - xm;
+    let x3 = p3.x - xm;
 
-    // Lagrange interpolation coefficients:
-    // L1 = y1/((x1-x2)(x1-x3)), L2 = y2/((x2-x1)(x2-x3)), L3 = y3/((x3-x1)(x3-x2))
-    let l1 = y1 / (d12 * d13);
-    let l2 = y2 / ((-d12) * d23);
-    let l3 = y3 / ((-d13) * (-d23));
-    let a = l1 + l2 + l3;
-    let b = -(x2 + x3) * l1 - (x1 + x3) * l2 - (x1 + x2) * l3;
-    let c = x2 * x3 * l1 + x1 * x3 * l2 + x1 * x2 * l3;
+    let a = p1.y / (dx12 * dx13) - p2.y / (dx12 * dx23) + p3.y / (dx13 * dx23);
+    let mut b = -p1.y * (x2 + x3) / (dx12 * dx13) + p2.y * (x1 + x3) / (dx12 * dx23)
+        - p3.y * (x1 + x2) / (dx13 * dx23);
+    let mut c = p1.y - a * x1 * x1 - b * x1;
 
+    c += xm * (xm * a - b);
+    b -= 2.0 * xm * a;
     MnParabola::new(a, b, c)
 }
 
@@ -211,5 +210,29 @@ mod tests {
         assert!((p.c() - 5.0).abs() < 1e-12);
         assert!((p.min() - 1.0).abs() < 1e-12);
         assert!((p.y_min() - 3.0).abs() < 1e-12);
+    }
+
+    /// f(x) = 2x² - 12x + 23 = 2(x - 3)² + 5. All numbers here are exact in binary.
+    #[test]
+    fn values_and_roots_of_a_shifted_parabola() {
+        let p = MnParabola::new(2.0, -12.0, 23.0);
+        assert_eq!([p.y(0.0), p.y(3.0), p.y(5.0)], [23.0, 5.0, 13.0]);
+        assert_eq!([p.x_neg(13.0), p.x_pos(13.0)], [1.0, 5.0]);
+        assert_eq!([p.x_neg(5.0), p.x_pos(5.0)], [3.0, 3.0]);
+    }
+
+    /// The same parabola from two points away from zero, and the slope at one of them.
+    #[test]
+    fn from_2_points_with_gradient_away_from_zero() {
+        for (x1, x2) in [(5.0, 1.0), (1.0, 5.0), (2.0, 6.0)] {
+            let y = |x: f64| 2.0 * (x - 3.0) * (x - 3.0) + 5.0;
+            let slope = 4.0 * (x1 - 3.0);
+            let p = from_2_points_gradient(
+                MnParabolaPoint::new(x1, y(x1)),
+                MnParabolaPoint::new(x2, y(x2)),
+                slope,
+            );
+            assert_eq!([p.a(), p.b(), p.c()], [2.0, -12.0, 23.0], "{x1}, {x2}");
+        }
     }
 }

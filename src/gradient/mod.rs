@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Gradient calculators.
 //!
 //! The `GradientCalculator` trait defines the interface. Concrete impls:

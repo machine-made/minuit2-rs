@@ -99,6 +99,42 @@ def contour_distance(ref: list[list[float]], rust: list[list[float]]) -> float:
     )
 
 
+# The objectives of the contour workloads, as in the two runners. Their error definition is 1.
+def quadratic2(x: float, y: float) -> float:
+    return (x - 1.0) ** 2 + 4.0 * (y + 2.0) ** 2 + 0.3 * x * y
+
+
+def curved2(x: float, y: float) -> float:
+    dx = x - 1.0
+    dy = y + 2.0 - 0.1 * dx * dx
+    return (dx * dx - 1.9 * dx * dy + dy * dy) / 0.0975
+
+
+CONTOUR_OBJECTIVES = {"quadratic2_contours_01": quadratic2, "curved2_contours_01": curved2}
+
+
+def level_miss(result: dict[str, Any]) -> float:
+    """Return the largest difference between the objective on the contour and the contour level."""
+    objective = CONTOUR_OBJECTIVES[result["workload"]]
+    level = float(result["fval"]) + 1.0
+    return max(abs(objective(x, y) - level) for x, y in result["contour"]["points"])
+
+
+def contour_issues(result: dict[str, Any], tol: dict[str, float]) -> list[str]:
+    """Return what is wrong with the contour of one program, without a look at the other one."""
+    contour = result["contour"]
+    points = contour["points"]
+    issues = [f"{flag} is false" for flag in ("xMinosValid", "yMinosValid") if not contour[flag]]
+    if len(points) != tol["contour_points"]:
+        issues.append(f"has {len(points)} points, not {tol['contour_points']}")
+    # `max` and `min` can skip NaN, so the distances cannot show it.
+    if not all(math.isfinite(value) for point in points for value in point):
+        issues.append("has a coordinate that is not finite")
+    elif points and (miss := level_miss(result)) > float(tol["contour_level_abs"]):
+        issues.append(f"level miss {miss:.3e} > {tol['contour_level_abs']}")
+    return issues
+
+
 def compare(ref: dict[str, Any], rust: dict[str, Any], tol: dict[str, float]) -> DiffOutcome:
     issues: list[str] = []
     warnings: list[str] = []
@@ -173,13 +209,12 @@ def compare(ref: dict[str, Any], rust: dict[str, Any], tol: dict[str, float]) ->
         if ref_c is None or rust_c is None:
             issues.append("contour missing")
         else:
-            for flag in ("xMinosValid", "yMinosValid"):
-                if ref_c[flag] != rust_c[flag]:
-                    issues.append(f"contour {flag} mismatch ref={ref_c[flag]} rust={rust_c[flag]}")
+            for name, result in (("ref", ref), ("rust", rust)):
+                issues.extend(f"{name} contour {issue}" for issue in contour_issues(result, tol))
             contour_abs = contour_distance(ref_c["points"], rust_c["points"])
             if not math.isfinite(contour_abs):
                 issues.append(f"contour size mismatch ref={len(ref_c['points'])} rust={len(rust_c['points'])}")
-            elif contour_abs > float(tol["contour_abs"]):
+            elif not contour_abs <= float(tol["contour_abs"]):
                 issues.append(f"contour max distance {contour_abs:.3e} > {tol['contour_abs']}")
 
     nfcn_ref = float(ref.get("nfcn", 0.0))

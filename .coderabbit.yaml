@@ -2,6 +2,8 @@
 # The opening-push-only rule is auto_incremental_review: false in the central config, which this file inherits.
 inheritance: true
 reviews:
+  # CodeRabbit skips lock files by default. They decide which code we build, so review them.
+  path_filters: ["**/*.lock"]
   auto_review:
     enabled: true
     drafts: false

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Tests Simplex convergence, fixed parameters, and result reporting.
 mod common;
 

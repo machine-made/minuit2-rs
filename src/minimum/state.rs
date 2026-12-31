@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! State of the minimization at a particular iteration.
 //!
 //! Combines parameters, error matrix, and gradient at one point in the
@@ -99,6 +100,11 @@ impl MinimumState {
         self.nfcn
     }
 
+    /// Set the number of calls, to include those after this state.
+    pub(crate) fn set_nfcn(&mut self, nfcn: usize) {
+        self.nfcn = nfcn;
+    }
+
     /// Return whether the stored parameters are valid.
     #[must_use]
     pub fn is_valid(&self) -> bool {
@@ -121,5 +127,27 @@ impl MinimumState {
     #[must_use]
     pub fn size(&self) -> usize {
         self.parameters.vec().len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nalgebra::DVector;
+
+    #[test]
+    fn size_and_covariance_of_a_state() {
+        let point = MinimumParameters::new(DVector::zeros(3), 0.0);
+        let state = MinimumState::from_params_edm(point.clone(), 0.5, 7);
+        assert_eq!(state.size(), 3);
+        assert!(state.has_parameters() && state.has_covariance());
+        let missing = MinimumState::new(
+            point,
+            MinimumError::not_available(3),
+            state.gradient().clone(),
+            0.5,
+            7,
+        );
+        assert!(!missing.has_covariance());
     }
 }

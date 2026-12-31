@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Property-based metamorphic tests for the Migrad minimizer.
 //!
 //! Complements the fixed cases in `tests/metamorphic.rs` by sampling MANY

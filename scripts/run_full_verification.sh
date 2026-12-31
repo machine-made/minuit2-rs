@@ -14,6 +14,7 @@ echo "[1/9] Building ROOT Minuit2 reference runner (${ROOT_TAG})"
 echo "[2/9] Running ROOT-vs-Rust differential workloads"
 python3 scripts/compare_ref_vs_rust.py
 python3 scripts/compare_ref_vs_rust.py --workloads verification/workloads/root_contours.json --report-dir "$PWD/target/verification/contours"
+python3 -I scripts/parity_ulp.py --ref-dir reports/verification/raw/ref --rust-dir reports/verification/raw/rust
 
 echo "[3/9] Refreshing traceability matrix and gate"
 python3 scripts/generate_traceability_matrix.py

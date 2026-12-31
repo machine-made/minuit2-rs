@@ -145,24 +145,28 @@ struct NoaaFCN final : public FCNBase {
    double Up() const override { return 1.0; }
 };
 
+// Lower limit of the peak width in GeV, as in examples/cern_dimuon/main.rs.
+constexpr double sigma_min = 0.02;
+
 struct HistFCN final : public FCNBase {
+   double center = 0.0; // Mass at which the background has the value c0.
    std::vector<double> x;
    std::vector<double> y;
    std::vector<double> sigma;
 
-   static double model(std::vector<double> const &p, double x)
+   double model(std::vector<double> const &p, double x) const
    {
       double amp = p[0];
       double mu = p[1];
       double sig = p[2];
       double c0 = p[3];
       double c1 = p[4];
-      if (sig <= 0.05) {
+      if (sig < sigma_min) {
          return std::numeric_limits<double>::quiet_NaN();
       }
       double z = (x - mu) / sig;
       double peak = amp * std::exp(-0.5 * z * z);
-      double bg = c0 + c1 * (x - 91.0);
+      double bg = c0 + c1 * (x - center);
       return std::max(peak + bg, 1e-9);
    }
 
@@ -630,6 +634,7 @@ bool run_case_nist(RunMode mode, int bench_repeats, int bench_warmups)
 bool fit_hist(std::vector<double> const &x, std::vector<double> const &y, double mu0, double sig0)
 {
    HistFCN fcn;
+   fcn.center = mu0;
    fcn.x = x;
    fcn.y = y;
    fcn.sigma.resize(y.size());
@@ -651,7 +656,7 @@ bool fit_hist(std::vector<double> const &x, std::vector<double> const &y, double
    u.Add("c0", std::max(1.0, mean_bg), 0.5);
    u.Add("c1", 0.0, 0.05);
    u.SetLowerLimit(0, 0.0);
-   u.SetLowerLimit(2, 0.05);
+   u.SetLowerLimit(2, sigma_min);
    u.SetLowerLimit(3, 0.0);
 
    auto min = run_migrad(fcn, u);

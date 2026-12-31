@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Internal parameter values at a point in the minimization.
 //!
 //! Stores the parameter vector in internal space, step sizes, and function
@@ -96,5 +97,19 @@ impl MinimumParameters {
     #[must_use]
     pub fn has_step_size(&self) -> bool {
         self.has_step()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn has_step_only_if_a_step_was_given() {
+        let point = DVector::from_vec(vec![2.0]);
+        let without = MinimumParameters::new(point.clone(), 4.0);
+        assert!(!without.has_step() && !without.has_step_size());
+        let with = MinimumParameters::with_step(point.clone(), point, 4.0);
+        assert!(with.has_step() && with.has_step_size());
     }
 }

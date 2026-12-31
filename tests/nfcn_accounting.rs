@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Tests reported objective call counts and running call budgets.
 use std::cell::Cell;
 

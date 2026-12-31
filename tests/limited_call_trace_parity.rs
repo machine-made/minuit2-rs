@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Checks the upper limited quadratic objective call sequence against ROOT.
 use std::cell::RefCell;
 
