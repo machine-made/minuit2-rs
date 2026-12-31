@@ -77,16 +77,13 @@ impl<'a> MnFcn<'a> {
     /// # Panics
     /// Panics if the internal vector is too short for the variable parameters.
     #[expect(
-        clippy::expect_used,
-        reason = "the documented length is the full parameter count for an identity transform"
+        clippy::indexing_slicing,
+        reason = "the documentation states this panic"
     )]
     pub fn call(&self, internal: &[f64]) -> f64 {
         self.num_calls.set(self.num_calls.get().saturating_add(1));
         let Some(buffer) = &self.external else {
-            let values = internal
-                .get(..self.trafo.parameters_len())
-                .expect("internal vector is too short");
-            return self.fcn.value(values);
+            return self.fcn.value(&internal[..self.trafo.parameters_len()]);
         };
 
         // Take ownership across the callback. A nested call gets its own buffer.
@@ -163,12 +160,13 @@ mod tests {
         };
         let fcn = MnFcn::new(&f, &trafo);
         nested.set(Some(&fcn));
+        // Zero tolerance: sums of small integers are exact.
         assert_eq!(fcn.call(&[3.0]), 14.0);
         assert_eq!(fcn.num_of_calls(), 2);
     }
 
     #[test]
-    #[should_panic(expected = "internal vector is too short")]
+    #[should_panic(expected = "out of range for slice of length 0")]
     fn identity_rejects_a_short_vector() {
         let trafo = MnUserTransformation::new(vec![MinuitParameter::new(0, "x", 1.0, 0.1)]);
         MnFcn::new(&|_: &[f64]| 0.0, &trafo).call(&[]);

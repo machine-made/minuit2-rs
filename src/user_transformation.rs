@@ -316,19 +316,21 @@ impl MnUserTransformation {
     /// Variable parameters appear in external order. Walking them in order also
     /// works after `parameter_mut` without rebuilding a stale index.
     #[expect(
-        clippy::expect_used,
+        clippy::indexing_slicing,
         reason = "transform and MnFcn::call document the panic for a short vector"
     )]
     pub(crate) fn external_values<'a>(
         &'a self,
         internal: &'a [f64],
     ) -> impl Iterator<Item = f64> + 'a {
-        let mut values = internal.iter();
+        let mut free = 0_usize;
         self.parameters.iter().enumerate().map(move |(ext, p)| {
             if p.is_fixed() {
                 p.value()
             } else {
-                self.int2ext(ext, *values.next().expect("internal vector is too short"))
+                let value = self.int2ext(ext, internal[free]);
+                free = free.saturating_add(1);
+                value
             }
         })
     }
