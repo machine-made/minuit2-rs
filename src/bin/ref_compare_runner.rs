@@ -9,6 +9,7 @@
 use minuit2::{
     FCN, FCNGradient, MnContours, MnHesse, MnMigrad, MnMinimize, MnMinos, MnScan, MnSimplex,
 };
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 struct RunResult {
@@ -473,12 +474,83 @@ fn run_quadratic2_no_g2_migrad() -> RunResult {
     common_result("quadratic2_no_g2_migrad", "migrad_no_g2", &min)
 }
 
+/// Match the display units of ROOT Math/Util.cxx for diagnostic runs.
+/// Keep the elapsed time out of the machine-readable comparison.
+fn print_time(elapsed: Duration) -> String {
+    use std::fmt::Write;
+
+    let mut secs = elapsed.as_secs();
+    let mut text = String::new();
+    for (scale, unit) in [(86400, "d"), (3600, "h"), (60, "min")] {
+        if secs >= scale {
+            let _ = write!(text, "{} {unit} ", secs / scale);
+            secs %= scale;
+        }
+    }
+    let ns = elapsed.subsec_nanos();
+    let (value, unit) = if elapsed.as_secs() > 0 {
+        (Duration::new(secs, ns).as_secs_f64(), "s")
+    } else if ns >= 1_000_000 {
+        (f64::from(ns) * 1e-6, "ms")
+    } else if ns >= 1_000 {
+        (f64::from(ns) * 1e-3, "μs")
+    } else {
+        return format!("{ns} ns");
+    };
+    // The C++ stream uses six significant digits.
+    let places = if value >= 1.0 {
+        if value >= 100.0 {
+            3
+        } else if value >= 10.0 {
+            4
+        } else {
+            5
+        }
+    } else if ns == 0 {
+        return format!("{text}0 s");
+    } else if ns < 100_000 {
+        // The seconds remaining after an exact minute can be tiny. The
+        // integral nanosecond remainder has at most five significant digits.
+        return format!("{text}{} s", format!("{value:e}").replace("e-", "e-0"));
+    } else {
+        14 - ns.ilog10() as usize
+    };
+    let number = format!("{value:.places$}");
+    let _ = write!(
+        text,
+        "{} {unit}",
+        number.trim_end_matches('0').trim_end_matches('.')
+    );
+    text
+}
+
+#[test]
+fn timing_units_match_root() {
+    for (ns, expected) in [
+        (0, "0 ns"),
+        (999, "999 ns"),
+        (1_000, "1 μs"),
+        (1_234_567, "1.23457 ms"),
+        (123_456_789, "123.457 ms"),
+        (1_000_000_000, "1 s"),
+        (60_000_000_000, "1 min 0 s"),
+        (60_000_000_001, "1 min 1e-09 s"),
+        (60_012_345_678, "1 min 0.0123457 s"),
+        (90_061_000_000_000, "1 d 1 h 1 min 1 s"),
+    ] {
+        assert_eq!(print_time(Duration::from_nanos(ns)), expected);
+    }
+}
+
 fn main() {
     let Some(workload) = parse_workload_arg() else {
-        eprintln!("usage: cargo run --bin ref_compare_runner -- --workload <id>");
+        eprintln!("usage: cargo run --bin ref_compare_runner -- --workload <id> [--timing]");
         std::process::exit(2);
     };
 
+    let started = std::env::args()
+        .any(|arg| arg == "--timing")
+        .then(Instant::now);
     let result = match workload.as_str() {
         "quadratic3_fixx_migrad" => run_quadratic3_fixx_migrad(),
         "quadratic3_fixx_hesse" => run_quadratic3_fixx_hesse(),
@@ -502,5 +574,8 @@ fn main() {
         }
     };
 
+    if let Some(start) = started {
+        eprintln!("{workload} {}", print_time(start.elapsed()));
+    }
     println!("{}", to_json(&result));
 }

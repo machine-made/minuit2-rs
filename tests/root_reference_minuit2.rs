@@ -3,6 +3,75 @@
 use minuit2::{FCN, FCNGradient, MnHesse, MnMigrad, MnMinimize, MnSimplex};
 use std::cell::Cell;
 
+/// ROOT stores the internal point and inverse Hessian a second time on
+/// `MnUserParameterState`. Rust retains them on the last `MinimumState` and
+/// exposes the transformed covariance and all names in user coordinates.
+#[test]
+fn internal_and_external_views_of_a_fit() {
+    let objective = |p: &[f64]| (p[1] - p[0]).powi(2) + (p[2] + 0.5 * p[1]).powi(2);
+    let minimum = MnMigrad::new()
+        .add("fixed", 1.0, 0.1)
+        .fix(0)
+        .add_limited("x", 0.0, 0.1, -2.0, 2.0)
+        .add("y", 0.5, 0.1)
+        .minimize(&objective);
+    assert!(minimum.is_valid());
+    let seed = minimum.seed();
+    let initial = seed.trafo();
+    assert_eq!(initial.params(), [1.0, 0.0, 0.5]);
+    assert_eq!(
+        seed.parameters().vec().as_slice(),
+        initial.initial_internal_values()
+    );
+    assert_eq!(seed.error().matrix(), seed.state().error().matrix());
+    assert_eq!(seed.gradient().grad(), seed.state().gradient().grad());
+    assert_eq!(seed.gradient().g2().len(), 2);
+    assert!(seed.gradient().gstep().iter().all(|step| *step > 0.0));
+    assert_eq!(
+        seed.precision().eps().to_bits(),
+        initial.precision().eps().to_bits()
+    );
+
+    let fit = MnHesse::new().calculate(&objective, &minimum);
+    assert!(fit.is_valid());
+    let last = fit.state();
+    let user = fit.user_state();
+    let params = user.params();
+    let trafo = params.trafo();
+    assert_eq!(
+        trafo.precision().eps().to_bits(),
+        initial.precision().eps().to_bits()
+    );
+    assert_eq!(trafo.parameters().len(), 3);
+    assert_eq!(trafo.ext_of_int(0), 1);
+    assert_eq!(trafo.ext_of_int(1), 2);
+    for (i, name) in ["fixed", "x", "y"].into_iter().enumerate() {
+        assert_eq!(user.parameter(i).name(), name);
+        assert_eq!(params.params()[i].name(), name);
+        assert_eq!(params.parameter(name).expect("named parameter").number(), i);
+        assert_eq!(trafo.parameter(i).name(), name);
+    }
+
+    // As in MnUserParameterState.cxx, apply the Jacobian and 2 * Up only
+    // to the external matrix. All three independent entries must agree.
+    let internal = last.parameters().vec().as_slice();
+    assert_eq!(initial.transform(internal), trafo.params());
+    let inverse = last.error().matrix();
+    let covariance = user.covariance().expect("valid Hesse covariance");
+    assert_eq!(inverse.shape(), (2, 2));
+    assert_eq!(covariance.nrow(), 2);
+    for i in 0..2 {
+        for j in 0..=i {
+            let di = initial.dint2ext(initial.ext_of_int(i), internal[i]);
+            let dj = initial.dint2ext(initial.ext_of_int(j), internal[j]);
+            let expected = 2.0 * fit.up() * di * inverse[(i, j)] * dj;
+            // Only the multiplication order differs, with four factors.
+            let bound = 4.0 * f64::EPSILON * expected.abs();
+            assert!((covariance.get(i, j) - expected).abs() <= bound);
+        }
+    }
+}
+
 /// Regression behavior checked against ROOT Minuit2 `math/minuit2/test/testMinuit2.cxx`:
 /// Hessian indexing must follow floating parameters when fixed parameters exist.
 #[test]
