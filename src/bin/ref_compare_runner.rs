@@ -274,6 +274,72 @@ impl FCNGradient for QuadraticNoG2 {
     }
 }
 
+/// Coupled quadratic with a supplied gradient and either G2 or the Hessian.
+struct Quadratic3Limited {
+    hessian: bool,
+}
+
+impl FCN for Quadratic3Limited {
+    fn value(&self, p: &[f64]) -> f64 {
+        let (dx, dy, dz) = (p[0] - 1.0, p[1] + 2.0, p[2] - 3.0);
+        dx * dx + 4.0 * dy * dy + 2.0 * dz * dz + 0.3 * dx * dy + 0.2 * dy * dz
+    }
+
+    fn has_gradient(&self) -> bool {
+        true
+    }
+
+    fn has_g2(&self) -> bool {
+        !self.hessian
+    }
+
+    fn g2(&self, _p: &[f64]) -> Vec<f64> {
+        vec![2.0, 8.0, 4.0]
+    }
+
+    fn has_hessian(&self) -> bool {
+        self.hessian
+    }
+
+    // Symmetric matrix, stored as the lower triangle by rows.
+    fn hessian(&self, _p: &[f64]) -> Vec<f64> {
+        vec![2.0, 0.3, 8.0, 0.0, 0.2, 4.0]
+    }
+}
+
+impl FCNGradient for Quadratic3Limited {
+    fn gradient(&self, p: &[f64]) -> Vec<f64> {
+        let (dx, dy, dz) = (p[0] - 1.0, p[1] + 2.0, p[2] - 3.0);
+        vec![
+            2.0 * dx + 0.3 * dy,
+            8.0 * dy + 0.3 * dx + 0.2 * dz,
+            4.0 * dz + 0.2 * dy,
+        ]
+    }
+}
+
+/// x has two limits, y a lower limit, z an upper limit.
+fn limited3_migrad() -> MnMigrad {
+    MnMigrad::new()
+        .add_limited("x", 3.0, 0.1, 0.0, 5.0)
+        .add_lower_limited("y", 0.0, 0.1, -3.0)
+        .add_upper_limited("z", 1.0, 0.1, 4.0)
+        .tolerance(0.1)
+}
+
+fn run_quadratic3_limited_g2_migrad() -> RunResult {
+    let f = Quadratic3Limited { hessian: false };
+    let min = limited3_migrad().minimize_grad(&f);
+    common_result("quadratic3_limited_g2_migrad", "migrad", &min)
+}
+
+fn run_quadratic3_limited_hessian_hesse() -> RunResult {
+    let f = Quadratic3Limited { hessian: true };
+    let min = limited3_migrad().minimize_grad(&f);
+    let min_h = MnHesse::new().calculate(&f, &min);
+    common_result("quadratic3_limited_hessian_hesse", "migrad+hesse", &min_h)
+}
+
 fn run_quadratic3_fixx_migrad() -> RunResult {
     let f = Quadratic3;
     let min = MnMigrad::new()
@@ -568,6 +634,8 @@ fn main() {
         "quadratic2_contours_01" => run_quadratic2_contours_01(),
         "curved2_contours_01" => run_curved2_contours_01(),
         "quadratic2_no_g2_migrad" => run_quadratic2_no_g2_migrad(),
+        "quadratic3_limited_g2_migrad" => run_quadratic3_limited_g2_migrad(),
+        "quadratic3_limited_hessian_hesse" => run_quadratic3_limited_hessian_hesse(),
         _ => {
             eprintln!("unknown workload: {workload}");
             std::process::exit(3);
