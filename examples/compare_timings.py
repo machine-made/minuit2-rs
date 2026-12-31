@@ -23,14 +23,13 @@ import re
 import shutil
 import statistics
 import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-
 
 CASES: list[tuple[str, str]] = [
     ("noaa_co2", "NOAA CO2"),
@@ -47,15 +46,17 @@ def quantile(values: list[float], q: float) -> float:
         return values[0]
     s = sorted(values)
     idx = q * (len(s) - 1)
-    lo = int(math.floor(idx))
-    hi = int(math.ceil(idx))
+    lo = math.floor(idx)
+    hi = math.ceil(idx)
     if lo == hi:
         return s[lo]
     w = idx - lo
     return s[lo] * (1.0 - w) + s[hi] * w
 
 
-def bootstrap_median_ci(samples: list[float], iters: int, alpha: float, rng: random.Random) -> tuple[float, float]:
+def bootstrap_median_ci(
+    samples: list[float], iters: int, alpha: float, rng: random.Random
+) -> tuple[float, float]:
     if len(samples) < 2:
         v = statistics.median(samples) if samples else float("nan")
         return (v, v)
@@ -69,7 +70,9 @@ def bootstrap_median_ci(samples: list[float], iters: int, alpha: float, rng: ran
     return (low, high)
 
 
-def permutation_pvalue_median(a: list[float], b: list[float], iters: int, rng: random.Random) -> float:
+def permutation_pvalue_median(
+    a: list[float], b: list[float], iters: int, rng: random.Random
+) -> float:
     if len(a) < 2 or len(b) < 2:
         return float("nan")
     obs = abs(statistics.median(a) - statistics.median(b))
@@ -118,11 +121,13 @@ def parse_bench_times(stdout: str, stderr: str, cmd: list[str]) -> list[float]:
             if not payload:
                 return []
             return [float(x) for x in payload.split(",") if x]
-    raise RuntimeError(f"benchmark output missing BENCH_TIMES_S line for command: {' '.join(cmd)}")
+    raise RuntimeError(
+        f"benchmark output missing BENCH_TIMES_S line for command: {' '.join(cmd)}"
+    )
 
 
 def run_capture(cmd: list[str]) -> tuple[int, str, str]:
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, check=False, capture_output=True, text=True)
     return p.returncode, p.stdout, p.stderr
 
 
@@ -133,9 +138,11 @@ def first_non_empty_line(text: str) -> str:
     return ""
 
 
-def collect_environment(cpu_core: int | None, strict_env: bool) -> tuple[dict[str, object], list[str], list[str], bool]:
+def collect_environment(
+    cpu_core: int | None, strict_env: bool
+) -> tuple[dict[str, object], list[str], list[str], bool]:
     env: dict[str, object] = {
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "timestamp_utc": datetime.now(UTC).isoformat(),
         "platform": platform.platform(),
         "system": platform.system(),
         "release": platform.release(),
@@ -174,13 +181,15 @@ def collect_environment(cpu_core: int | None, strict_env: bool) -> tuple[dict[st
             pass
 
         governors: list[str] = []
-        gov_paths = sorted(Path("/sys/devices/system/cpu").glob("cpu*/cpufreq/scaling_governor"))
+        gov_paths = sorted(
+            Path("/sys/devices/system/cpu").glob("cpu*/cpufreq/scaling_governor")
+        )
         for gp in gov_paths:
             try:
                 governors.append(gp.read_text(encoding="utf-8").strip())
             except OSError:
                 continue
-        unique_governors = sorted(set(g for g in governors if g))
+        unique_governors = sorted({g for g in governors if g})
 
         no_turbo = None
         no_turbo_path = Path("/sys/devices/system/cpu/intel_pstate/no_turbo")
@@ -202,9 +211,12 @@ def collect_environment(cpu_core: int | None, strict_env: bool) -> tuple[dict[st
             if strict_env:
                 critical.append(msg)
         if not unique_governors:
-            warnings.append("Linux governor not readable; cannot verify fixed-frequency policy.")
+            warnings.append(
+                "Linux governor not readable; cannot verify fixed-frequency policy."
+            )
 
     elif system == "Darwin":
+
         def sysctl_value(key: str) -> str:
             rc, out, _ = run_capture(["sysctl", "-n", key])
             return out.strip() if rc == 0 else ""
@@ -244,14 +256,20 @@ def collect_environment(cpu_core: int | None, strict_env: bool) -> tuple[dict[st
         }
 
         if low_power_mode == 1:
-            msg = "macOS Low Power Mode is enabled; this biases performance measurements."
+            msg = (
+                "macOS Low Power Mode is enabled; this biases performance measurements."
+            )
             warnings.append(msg)
             if strict_env:
                 critical.append(msg)
         if power_source and "Battery Power" in power_source:
-            warnings.append("Running on battery power; plug in for stable frequency behavior.")
+            warnings.append(
+                "Running on battery power; plug in for stable frequency behavior."
+            )
     else:
-        warnings.append(f"No OS-specific frequency/governor checks implemented for {system}.")
+        warnings.append(
+            f"No OS-specific frequency/governor checks implemented for {system}."
+        )
 
     try:
         la = os.getloadavg()
@@ -262,7 +280,9 @@ def collect_environment(cpu_core: int | None, strict_env: bool) -> tuple[dict[st
     return env, warnings, critical, taskset_available
 
 
-def run_bench(cmd: list[str], cwd: Path, cpu_core: int | None, taskset_available: bool) -> list[float]:
+def run_bench(
+    cmd: list[str], cwd: Path, cpu_core: int | None, taskset_available: bool
+) -> list[float]:
     wrapped = cmd
     if cpu_core is not None and platform.system() == "Linux" and taskset_available:
         wrapped = ["taskset", "-c", str(cpu_core), *cmd]
@@ -272,19 +292,45 @@ def run_bench(cmd: list[str], cwd: Path, cpu_core: int | None, taskset_available
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate C++ vs Rust solver-only timing comparison figure")
-    parser.add_argument("--repeats", type=int, default=41, help="measured repeats per benchmark batch")
-    parser.add_argument("--warmups", type=int, default=9, help="warmup repeats per benchmark batch")
-    parser.add_argument("--batches", type=int, default=9, help="independent benchmark batches per case/impl")
-    parser.add_argument("--bootstrap-iters", type=int, default=5000, help="bootstrap iterations for median CI")
+    parser = argparse.ArgumentParser(
+        description="Generate C++ vs Rust solver-only timing comparison figure"
+    )
+    parser.add_argument(
+        "--repeats", type=int, default=41, help="measured repeats per benchmark batch"
+    )
+    parser.add_argument(
+        "--warmups", type=int, default=9, help="warmup repeats per benchmark batch"
+    )
+    parser.add_argument(
+        "--batches",
+        type=int,
+        default=9,
+        help="independent benchmark batches per case/impl",
+    )
+    parser.add_argument(
+        "--bootstrap-iters",
+        type=int,
+        default=5000,
+        help="bootstrap iterations for median CI",
+    )
     parser.add_argument(
         "--permutation-iters",
         type=int,
         default=10000,
         help="permutation-test iterations for p-value on median difference",
     )
-    parser.add_argument("--trim-fraction", type=float, default=0.10, help="fraction trimmed on each tail for robust median")
-    parser.add_argument("--cpu-core", type=int, default=None, help="pin jobs to this CPU core (Linux only via taskset)")
+    parser.add_argument(
+        "--trim-fraction",
+        type=float,
+        default=0.10,
+        help="fraction trimmed on each tail for robust median",
+    )
+    parser.add_argument(
+        "--cpu-core",
+        type=int,
+        default=None,
+        help="pin jobs to this CPU core (Linux only via taskset)",
+    )
     parser.add_argument(
         "--strict-env",
         action="store_true",
@@ -309,7 +355,9 @@ def main() -> None:
     env_path = out_dir / "comparison_environment.json"
     fig_path = repo / "examples" / "comparison.png"
 
-    env, warnings, critical, taskset_available = collect_environment(args.cpu_core, args.strict_env)
+    env, warnings, critical, taskset_available = collect_environment(
+        args.cpu_core, args.strict_env
+    )
     env["benchmark_config"] = {
         "repeats_per_batch": repeats,
         "warmups_per_batch": warmups,
@@ -325,11 +373,21 @@ def main() -> None:
     if critical:
         env_path.write_text(json.dumps(env, indent=2) + "\n", encoding="utf-8")
         raise RuntimeError(
-            "benchmark environment failed strict checks:\n- " + "\n- ".join(critical) + f"\nSee {env_path}"
+            "benchmark environment failed strict checks:\n- "
+            + "\n- ".join(critical)
+            + f"\nSee {env_path}"
         )
 
-    rust_bins = {case: repo / "target" / "release" / "examples" / case for case, _ in CASES}
-    cpp_bin = repo / "third_party" / "root_ref_build" / "scientific_runner" / "scientific_runner"
+    rust_bins = {
+        case: repo / "target" / "release" / "examples" / case for case, _ in CASES
+    }
+    cpp_bin = (
+        repo
+        / "third_party"
+        / "root_ref_build"
+        / "scientific_runner"
+        / "scientific_runner"
+    )
 
     if not cpp_bin.exists():
         raise FileNotFoundError(f"C++ timing binary not found: {cpp_bin}")
@@ -337,7 +395,9 @@ def main() -> None:
         if not rust_bins[case].exists():
             raise FileNotFoundError(f"Rust timing binary not found: {rust_bins[case]}")
 
-    samples: dict[str, dict[str, list[float]]] = {case: {"rust": [], "cpp": []} for case, _ in CASES}
+    samples: dict[str, dict[str, list[float]]] = {
+        case: {"rust": [], "cpp": []} for case, _ in CASES
+    }
     raw_rows: list[dict[str, str]] = []
 
     schedule: list[tuple[str, str, int]] = []
@@ -390,7 +450,9 @@ def main() -> None:
             )
 
     with samples_path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=["case_id", "impl", "batch_id", "sample_index", "time_s"])
+        writer = csv.DictWriter(
+            f, fieldnames=["case_id", "impl", "batch_id", "sample_index", "time_s"]
+        )
         writer.writeheader()
         writer.writerows(raw_rows)
 
@@ -409,13 +471,19 @@ def main() -> None:
 
         rust_med = statistics.median(rust_times)
         cpp_med = statistics.median(cpp_times)
-        rust_ci_lo, rust_ci_hi = bootstrap_median_ci(rust_times, bootstrap_iters, 0.05, rng)
-        cpp_ci_lo, cpp_ci_hi = bootstrap_median_ci(cpp_times, bootstrap_iters, 0.05, rng)
+        rust_ci_lo, rust_ci_hi = bootstrap_median_ci(
+            rust_times, bootstrap_iters, 0.05, rng
+        )
+        cpp_ci_lo, cpp_ci_hi = bootstrap_median_ci(
+            cpp_times, bootstrap_iters, 0.05, rng
+        )
         rust_trim_med = trimmed_median(rust_times, trim_fraction)
         cpp_trim_med = trimmed_median(cpp_times, trim_fraction)
         rust_mad = median_abs_deviation(rust_times)
         cpp_mad = median_abs_deviation(cpp_times)
-        p_perm = permutation_pvalue_median(rust_times, cpp_times, permutation_iters, rng)
+        p_perm = permutation_pvalue_median(
+            rust_times, cpp_times, permutation_iters, rng
+        )
 
         rows.append(
             {
@@ -436,8 +504,12 @@ def main() -> None:
                 "cpp_mad_s": f"{cpp_mad:.9f}",
                 "cpp_ci95_low_s": f"{cpp_ci_lo:.9f}",
                 "cpp_ci95_high_s": f"{cpp_ci_hi:.9f}",
-                "speedup_cpp_over_rust": f"{(rust_med / cpp_med):.6f}" if cpp_med > 0 else "inf",
-                "speedup_cpp_over_rust_trimmed": f"{(rust_trim_med / cpp_trim_med):.6f}" if cpp_trim_med > 0 else "inf",
+                "speedup_cpp_over_rust": f"{(rust_med / cpp_med):.6f}"
+                if cpp_med > 0
+                else "inf",
+                "speedup_cpp_over_rust_trimmed": f"{(rust_trim_med / cpp_trim_med):.6f}"
+                if cpp_trim_med > 0
+                else "inf",
                 "permutation_pvalue_median": f"{p_perm:.6g}",
             }
         )
@@ -550,7 +622,12 @@ def main() -> None:
             ha="center",
             va="bottom",
             fontsize=8,
-            bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="#888", alpha=0.7),
+            bbox={
+                "boxstyle": "round,pad=0.2",
+                "fc": "white",
+                "ec": "#888",
+                "alpha": 0.7,
+            },
         )
 
     fig.text(

@@ -27,3 +27,11 @@ Repository = "https://github.com/machine-made/minuit2-rs"
 module-name = "minuit2._minuit2"
 python-source = "python"
 features = ["python"]
+
+[tool.ruff]
+# The scripts use Python 3.12 syntax. The installed package and its tests support Python 3.9.
+target-version = "py312"
+per-file-target-version = { "python/minuit2/*" = "py39", "python/tests/*" = "py39" }
+
+[tool.ty.environment]
+python-version = "3.12"

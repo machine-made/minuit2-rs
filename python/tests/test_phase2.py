@@ -73,7 +73,7 @@ def test_scan_finds_best_hypercube_point_from_bad_start():
     try:
         assert abs(m.values["x"] - 0.6666666667) < 1e-9
         assert abs(m.values["y"] - 2.3333333333) < 1e-9
-        assert m.fval < 0.23
+        assert m.fval is not None and m.fval < 0.23
     except AssertionError:
         print("minuit2 scan values", m.values.to_dict(), "fval", m.fval)
         raise
@@ -83,7 +83,7 @@ def test_scan_finds_best_hypercube_point_from_bad_start():
     scan_fval, scan_nfcn = m.fval, m.nfcn
     assert (snapshot.fval, snapshot.nfcn) == (scan_fval, scan_nfcn)
     m.migrad()
-    assert m.fval < scan_fval
+    assert m.fval is not None and scan_fval is not None and m.fval < scan_fval
     assert (snapshot.fval, snapshot.nfcn) == (scan_fval, scan_nfcn)
 
 
@@ -95,7 +95,7 @@ def test_scan_uses_limits_and_includes_boundaries():
     try:
         assert abs(m.values["x"] - 0.8888888889) < 1e-9
         assert abs(m.values["y"] - 2.3333333333) < 1e-9
-        assert m.fval < 0.13
+        assert m.fval is not None and m.fval < 0.13
         assert m.covariance is None
     except AssertionError:
         print("minuit2 scan values", m.values.to_dict(), "fval", m.fval)

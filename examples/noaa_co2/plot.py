@@ -3,8 +3,8 @@
 Create NOAA CO2 fit figures from examples/noaa_co2/output/noaa_co2_curve.csv.
 """
 
-from pathlib import Path
 import csv
+from pathlib import Path
 
 import matplotlib
 

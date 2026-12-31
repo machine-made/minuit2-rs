@@ -56,12 +56,19 @@ def valley_cases() -> list[dict[str, Any]]:
                 {
                     "id": len(cases),
                     "model": "valley",
-                    "constants": [float(f"{bend / math.sqrt(wall):.6g}"), center, round(wall, 3)],
+                    "constants": [
+                        float(f"{bend / math.sqrt(wall):.6g}"),
+                        center,
+                        round(wall, 3),
+                    ],
                     "up": 1.0,
                     "strategy": 1,
                     "tolerance": 0.1,
                     "method": "migrad",
-                    "parameters": [{"value": 0.3, "error": 0.1}, {"value": 0.2, "error": 0.1}],
+                    "parameters": [
+                        {"value": 0.3, "error": 0.1},
+                        {"value": 0.2, "error": 0.1},
+                    ],
                     "minos": [0, 1],
                     "contour": [0, 1, 12],
                 }
@@ -72,9 +79,14 @@ def valley_cases() -> list[dict[str, Any]]:
 def is_in_order(case: dict[str, Any], points: list[list[float]]) -> bool:
     """Tell if the points go around the circle exactly once."""
     bend, center, wall = case["constants"]
-    angles = [math.atan2(math.sqrt(wall) * (y - bend * x * x), x - center) for x, y in points]
+    angles = [
+        math.atan2(math.sqrt(wall) * (y - bend * x * x), x - center) for x, y in points
+    ]
     # Two ends can be the same point, so rounding can put one a little behind the other.
-    turns = sum((b - a + 1e-9) % math.tau - 1e-9 for a, b in zip(angles, angles[1:] + angles[:1]))
+    turns = sum(
+        (b - a + 1e-9) % math.tau - 1e-9
+        for a, b in zip(angles, angles[1:] + angles[:1])
+    )
     return abs(turns / math.tau - 1) < 1e-3
 
 
@@ -102,7 +114,9 @@ def print_kinds(
             a, b = before["contour"], after.get("contour", {"points": [], "calls": 0})
             groups[kind(case, a["points"])].append((a, b, kind(case, b["points"])))
     print()
-    print(f"| {old[0]} | contours | complete in {new[0]} | no points in {new[0]} | same points | mean calls {old[0]} | {new[0]} |")
+    print(
+        f"| {old[0]} | contours | complete in {new[0]} | no points in {new[0]} | same points | mean calls {old[0]} | {new[0]} |"
+    )
     print("|---|---|---|---|---|---|---|")
     for name, group in groups.items():
         if not group:
@@ -112,10 +126,14 @@ def print_kinds(
         same = sum(a["points"] == b["points"] for a, b, _ in group)
         before = sum(a["calls"] for a, _, _ in group) / len(group)
         after = sum(b["calls"] for _, b, _ in group) / len(group)
-        print(f"| {name} | {len(group):,} | {complete:,} | {empty:,} | {same:,} | {before:,.0f} | {after:,.0f} |")
+        print(
+            f"| {name} | {len(group):,} | {complete:,} | {empty:,} | {same:,} | {before:,.0f} | {after:,.0f} |"
+        )
 
 
-def print_bends(cases: list[dict[str, Any]], columns: list[tuple[str, list[dict[str, Any]]]]) -> None:
+def print_bends(
+    cases: list[dict[str, Any]], columns: list[tuple[str, list[dict[str, Any]]]]
+) -> None:
     """Print the mean number of calls for each strength of the bend."""
     print()
     print("| bend | " + " | ".join(f"mean calls {name}" for name, _ in columns) + " |")
@@ -124,13 +142,19 @@ def print_bends(cases: list[dict[str, Any]], columns: list[tuple[str, list[dict[
     for i, bend in enumerate(BENDS):
         means = []
         for _, results in columns:
-            calls = [r["contour"]["calls"] for r in results[i * each : (i + 1) * each] if "contour" in r]
+            calls = [
+                r["contour"]["calls"]
+                for r in results[i * each : (i + 1) * each]
+                if "contour" in r
+            ]
             means.append(f"{sum(calls) / len(calls):,.0f}" if calls else "n/a")
         print(f"| {bend} | " + " | ".join(means) + " |")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Count contours with points in the wrong order.")
+    parser = argparse.ArgumentParser(
+        description="Count contours with points in the wrong order."
+    )
     parser.add_argument("runner", type=Path)
     parser.add_argument("revisions", nargs="*", default=["HEAD"])
     args = parser.parse_args()
@@ -141,14 +165,21 @@ def main() -> int:
     # The fit program compares with these results.
     for case, result in zip(cases, root):
         case["root"] = result
-    columns = [("ROOT", root), *((name, helper.our_results(name, cases)) for name in args.revisions)]
+    columns = [
+        ("ROOT", root),
+        *((name, helper.our_results(name, cases)) for name in args.revisions),
+    ]
 
     print(f"{len(cases):,} contours with 12 points")
     print("| | failed fits | wrong order | no points | mean number of calls |")
     print("|---|---|---|---|---|")
     for name, results in columns:
         # A fit that is not valid has no contour.
-        contours = [(case, result["contour"]) for case, result in zip(cases, results) if "contour" in result]
+        contours = [
+            (case, result["contour"])
+            for case, result in zip(cases, results)
+            if "contour" in result
+        ]
         empty = sum(not contour["points"] for _, contour in contours)
         wrong = sum(
             bool(contour["points"]) and not is_in_order(case, contour["points"])
@@ -156,7 +187,9 @@ def main() -> int:
         )
         calls = [contour["calls"] for _, contour in contours]
         mean = f"{sum(calls) / len(calls):.0f}" if calls else "n/a"
-        print(f"| {name} | {len(results) - len(contours):,} | {wrong:,} | {empty:,} | {mean} |")
+        print(
+            f"| {name} | {len(results) - len(contours):,} | {wrong:,} | {empty:,} | {mean} |"
+        )
     if len(args.revisions) > 1:
         print_kinds(cases, columns[1], columns[-1])
     print_bends(cases, columns)

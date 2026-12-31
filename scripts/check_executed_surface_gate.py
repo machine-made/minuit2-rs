@@ -14,17 +14,20 @@ import csv
 from collections import Counter
 from pathlib import Path
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_GAPS = REPO_ROOT / "reports" / "verification" / "executed_surface_gaps.csv"
-DEFAULT_BASELINE = REPO_ROOT / "verification" / "traceability" / "executed_surface_gaps_baseline.csv"
+DEFAULT_BASELINE = (
+    REPO_ROOT / "verification" / "traceability" / "executed_surface_gaps_baseline.csv"
+)
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Check executed-surface mapping gate")
     parser.add_argument("--gaps", default=str(DEFAULT_GAPS))
     parser.add_argument("--baseline", default=str(DEFAULT_BASELINE))
-    parser.add_argument("--mode", choices=["strict", "non-regression"], default="non-regression")
+    parser.add_argument(
+        "--mode", choices=["strict", "non-regression"], default="non-regression"
+    )
     return parser.parse_args()
 
 
@@ -50,9 +53,7 @@ def gap_id(row: dict[str, str]) -> str:
 
 def high_priority_ids(rows: list[dict[str, str]]) -> set[str]:
     return {
-        gap_id(r)
-        for r in rows
-        if r.get("gap_priority", "").strip() in {"P0", "P1"}
+        gap_id(r) for r in rows if r.get("gap_priority", "").strip() in {"P0", "P1"}
     }
 
 
@@ -77,7 +78,9 @@ def run_strict(rows: list[dict[str, str]]) -> int:
     return 0
 
 
-def run_non_regression(current_rows: list[dict[str, str]], baseline_rows: list[dict[str, str]]) -> int:
+def run_non_regression(
+    current_rows: list[dict[str, str]], baseline_rows: list[dict[str, str]]
+) -> int:
     cur_counts = priority_counts(current_rows)
     base_counts = priority_counts(baseline_rows)
     cur_ids = high_priority_ids(current_rows)
@@ -102,11 +105,15 @@ def run_non_regression(current_rows: list[dict[str, str]], baseline_rows: list[d
 
     if cur_counts["P0"] > base_counts["P0"]:
         failed = True
-        print(f"FAIL: P0 gap count increased ({base_counts['P0']} -> {cur_counts['P0']})")
+        print(
+            f"FAIL: P0 gap count increased ({base_counts['P0']} -> {cur_counts['P0']})"
+        )
 
     if cur_counts["P1"] > base_counts["P1"]:
         failed = True
-        print(f"FAIL: P1 gap count increased ({base_counts['P1']} -> {cur_counts['P1']})")
+        print(
+            f"FAIL: P1 gap count increased ({base_counts['P1']} -> {cur_counts['P1']})"
+        )
 
     if failed:
         return 1

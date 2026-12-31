@@ -24,7 +24,17 @@ from scripts.parity_ulp import (
     workload_id,
 )
 
-RUNNER = "cargo run --quiet --locked --release --bin ref_compare_runner -- --workload".split()
+RUNNER = [
+    "cargo",
+    "run",
+    "--quiet",
+    "--locked",
+    "--release",
+    "--bin",
+    "ref_compare_runner",
+    "--",
+    "--workload",
+]
 
 
 def check() -> int:
