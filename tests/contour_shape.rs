@@ -131,7 +131,8 @@ fn dense_contour_refines_chord_midpoints() {
         assert!(x.is_finite() && y.is_finite());
         assert!(!points[..i].contains(&(x, y)));
         // A 32-gon's chord midpoints miss by sin²(π/32) ≈ 0.0096, just inside
-        // the 1% crossing tolerance. The earlier refitted example reached 0.00075.
+        // the 1% crossing tolerance. The correction is exact on a circle. The
+        // largest miss measured here is 3.3e-16, and 0.001 separates the two.
         let error = (x * x + y * y - 1.0).abs();
         assert!(error <= 0.001, "point {i}: ({x}, {y}) misses by {error}");
     }
