@@ -229,8 +229,8 @@ public:
 
    std::vector<double> Hessian(std::vector<double> const &) const override
    {
-      // Lower triangle, row by row, of the 2x2 identity-scaled Hessian.
-      return {2.0, 0.0, 2.0};
+      // ROOT reads a full n*n matrix, row by row.
+      return {2.0, 0.0, 0.0, 2.0};
    }
 
    bool HasG2() const override { return false; }
@@ -238,6 +238,46 @@ public:
    std::vector<double> G2(std::vector<double> const &) const override { return {}; }
 
    double Up() const override { return 1.0; }
+};
+
+// Coupled quadratic with a supplied gradient and either G2 or the Hessian.
+class Quadratic3Limited final : public FCNBase {
+public:
+   explicit Quadratic3Limited(bool hessian) : fHessian(hessian) {}
+
+   double operator()(std::vector<double> const &p) const override
+   {
+      const double dx = p.at(0) - 1.0;
+      const double dy = p.at(1) + 2.0;
+      const double dz = p.at(2) - 3.0;
+      return dx * dx + 4.0 * dy * dy + 2.0 * dz * dz + 0.3 * dx * dy + 0.2 * dy * dz;
+   }
+
+   bool HasGradient() const override { return true; }
+
+   std::vector<double> Gradient(std::vector<double> const &p) const override
+   {
+      const double dx = p.at(0) - 1.0;
+      const double dy = p.at(1) + 2.0;
+      const double dz = p.at(2) - 3.0;
+      return {2.0 * dx + 0.3 * dy, 8.0 * dy + 0.3 * dx + 0.2 * dz, 4.0 * dz + 0.2 * dy};
+   }
+
+   bool HasG2() const override { return !fHessian; }
+
+   std::vector<double> G2(std::vector<double> const &) const override { return {2.0, 8.0, 4.0}; }
+
+   bool HasHessian() const override { return fHessian; }
+
+   std::vector<double> Hessian(std::vector<double> const &) const override
+   {
+      return {2.0, 0.3, 0.0, 0.3, 8.0, 0.2, 0.0, 0.2, 4.0};
+   }
+
+   double Up() const override { return 1.0; }
+
+private:
+   bool fHessian;
 };
 
 struct RunResult {
@@ -690,6 +730,46 @@ RunResult run_quadratic2_no_g2_migrad()
    return result;
 }
 
+// x has two limits, y a lower limit, z an upper limit.
+MnUserParameters limited3_parameters()
+{
+   MnUserParameters upar;
+   upar.Add("x", 3.0, 0.1, 0.0, 5.0);
+   upar.Add("y", 0.0, 0.1);
+   upar.Add("z", 1.0, 0.1);
+   upar.SetLowerLimit(1, -3.0);
+   upar.SetUpperLimit(2, 4.0);
+   return upar;
+}
+
+RunResult run_quadratic3_limited_g2_migrad()
+{
+   Quadratic3Limited fcn(false);
+   MnMigrad migrad(fcn, limited3_parameters());
+   FunctionMinimum minimum = migrad();
+
+   RunResult result;
+   result.workload = "quadratic3_limited_g2_migrad";
+   result.algorithm = "migrad";
+   fill_common(result, minimum);
+   return result;
+}
+
+RunResult run_quadratic3_limited_hessian_hesse()
+{
+   Quadratic3Limited fcn(true);
+   MnMigrad migrad(fcn, limited3_parameters());
+   FunctionMinimum minimum = migrad();
+   MnHesse hesse;
+   hesse(fcn, minimum);
+
+   RunResult result;
+   result.workload = "quadratic3_limited_hessian_hesse";
+   result.algorithm = "migrad+hesse";
+   fill_common(result, minimum);
+   return result;
+}
+
 std::string parse_workload_arg(int argc, char **argv)
 {
    for (int i = 1; i < argc; ++i) {
@@ -747,6 +827,10 @@ int main(int argc, char **argv)
       result = run_curved2_contours_01();
    } else if (workload == "quadratic2_no_g2_migrad") {
       result = run_quadratic2_no_g2_migrad();
+   } else if (workload == "quadratic3_limited_g2_migrad") {
+      result = run_quadratic3_limited_g2_migrad();
+   } else if (workload == "quadratic3_limited_hessian_hesse") {
+      result = run_quadratic3_limited_hessian_hesse();
    } else {
       std::cerr << "unknown workload: " << workload << "\n";
       return 3;

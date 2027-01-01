@@ -221,18 +221,22 @@ impl VariableMetricBuilder {
         // from the Hesse state with a 30% larger call budget. Hahn1's first
         // pass stops in a local basin without this continuation.
         loop {
-            let start = states.last().unwrap_or_else(|| seed.state()).clone();
+            let start = states.last().unwrap_or_else(|| seed.state());
             let (new_states, stop) = Self::iterate(
                 fcn,
-                &start,
+                start,
                 seed.precision(),
                 pass_limit,
                 edmval,
                 &mut next_grad,
                 &mut trace_iter,
             );
-            states.extend(new_states);
-            let last = states.last().unwrap_or_else(|| seed.state()).clone();
+            if states.is_empty() {
+                states = new_states;
+            } else {
+                states.extend(new_states);
+            }
+            let last = states.last().unwrap_or_else(|| seed.state());
 
             // A continuation that does not converge ends the search.
             if stop == BuilderStatus::CallLimit
@@ -252,7 +256,7 @@ impl VariableMetricBuilder {
                 let mut hesse_strategy = *strategy;
                 hesse_strategy.set_hessian_force_pos_def(1);
                 let hesse =
-                    hesse_calculator::calculate(fcn, &last, seed.trafo(), &hesse_strategy, maxfcn)
+                    hesse_calculator::calculate(fcn, last, seed.trafo(), &hesse_strategy, maxfcn)
                         .state;
                 if hesse.is_valid() && hesse.error().is_valid() {
                     edm = hesse.edm();
@@ -298,11 +302,11 @@ impl VariableMetricBuilder {
         next_grad: &mut impl FnMut(&MinimumParameters, &FunctionGradient) -> FunctionGradient,
         trace_iter: &mut usize,
     ) -> (Vec<MinimumState>, BuilderStatus) {
-        let mut s0 = start.clone();
         let mut edm = start.edm() * (1.0 + 3.0 * start.error().dcovar());
         let mut states = Vec::new();
 
         loop {
+            let mut s0 = states.last().unwrap_or(start);
             // 1. A zero gradient gives no direction to search in.
             let g = s0.gradient().grad();
             if g.dot(g) <= 0.0 {
@@ -313,13 +317,15 @@ impl VariableMetricBuilder {
             //    If not, make V positive definite, and stop if that is not enough.
             let mut step = -(s0.error().matrix() * g);
             let mut gdel = step.dot(g);
+            let repaired_direction;
             if gdel > 0.0 {
-                s0 = with_pos_def_error(&s0, prec);
+                repaired_direction = with_pos_def_error(s0, prec);
+                s0 = &repaired_direction;
                 let g = s0.gradient().grad();
                 step = -(s0.error().matrix() * g);
                 gdel = step.dot(g);
                 if gdel > 0.0 {
-                    states.push(s0);
+                    states.push(repaired_direction);
                     return (states, BuilderStatus::Finished);
                 }
             }
@@ -355,11 +361,9 @@ impl VariableMetricBuilder {
             // 5. Advance parameters, and compute the gradient there.
             //    ROOT stores no step here: the error of a fit without a valid
             //    matrix is not the length of the last line search.
-            let new_params = MinimumParameters::with_step(
-                s0.parameters().vec() + lambda * &step,
-                lambda * &step,
-                f_new,
-            );
+            step *= lambda;
+            let new_params =
+                MinimumParameters::with_step(s0.parameters().vec() + &step, step, f_new);
             let new_gradient = next_grad(&new_params, s0.gradient());
 
             // 6. Estimate EDM with the covariance before its update, as ROOT does
@@ -391,11 +395,13 @@ impl VariableMetricBuilder {
                 ));
                 return (states, BuilderStatus::AboveMaxEdm);
             }
+            let repaired_distance;
             if edm < 0.0 {
-                s0 = with_pos_def_error(&s0, prec);
+                repaired_distance = with_pos_def_error(s0, prec);
+                s0 = &repaired_distance;
                 edm = 0.5 * new_g.dot(&(s0.error().matrix() * new_g));
                 if edm < 0.0 {
-                    states.push(s0);
+                    states.push(repaired_distance);
                     return (states, BuilderStatus::Finished);
                 }
             }
@@ -420,8 +426,13 @@ impl VariableMetricBuilder {
                 new_dcovar,
             );
             *trace_iter = trace_iter.saturating_add(1);
-            s0 = MinimumState::new(new_params, new_error, new_gradient, edm, fcn.num_of_calls());
-            states.push(s0.clone());
+            states.push(MinimumState::new(
+                new_params,
+                new_error,
+                new_gradient,
+                edm,
+                fcn.num_of_calls(),
+            ));
 
             edm *= 1.0 + 3.0 * new_dcovar;
             if edm <= edmval || fcn.num_of_calls() >= maxfcn {
@@ -429,9 +440,10 @@ impl VariableMetricBuilder {
             }
         }
 
+        let last = states.last().unwrap_or(start);
         let stop = if fcn.num_of_calls() >= maxfcn {
             BuilderStatus::CallLimit
-        } else if edm > edmval && edm >= 10.0 * edmval && edm >= (prec.eps2() * s0.fval()).abs() {
+        } else if edm > edmval && edm >= 10.0 * edmval && edm >= (prec.eps2() * last.fval()).abs() {
             BuilderStatus::AboveMaxEdm
         } else {
             BuilderStatus::Finished
@@ -475,6 +487,10 @@ impl VariableMetricBuilder {
         clippy::manual_midpoint,
         reason = "keeps the operation order of the ROOT reference"
     )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the dot products require dx and vg to match both dimensions of v"
+    )]
     fn updated_error(
         error: &MinimumError,
         p_new: &MinimumParameters,
@@ -504,23 +520,27 @@ impl VariableMetricBuilder {
             return error.clone();
         }
 
-        // Rank-2 update matrix: outer(dx, dx)/delgam - outer(vg, vg)/gvg
-        let mut v_upd = &dx * dx.transpose() / delgam - &vg * vg.transpose() / gvg;
-
-        // Optional rank-1 correction when curvature condition is strong
-        if delgam > gvg {
-            let flnu = &dx / delgam - &vg / gvg;
-            // Scale flnu by gvg before the outer product so each element is
-            // (gvg * flnu[i]) * flnu[j], matching the original left-to-right
-            // associativity exactly (f64 multiplication is not associative).
-            v_upd += (&flnu * gvg) * flnu.transpose();
+        // Apply the outer products in one column-major pass. Only the result
+        // needs matrix storage. The two sums visit the upper triangle in order.
+        let correction = (delgam > gvg).then(|| dx.zip_map(&vg, |x, y| x / delgam - y / gvg));
+        let mut v_new = v.clone();
+        let mut sum_upd = 0.0;
+        let mut sum_new = 0.0;
+        for (col, mut column) in v_new.column_iter_mut().enumerate() {
+            for (row, element) in column.iter_mut().enumerate() {
+                let mut change = dx[row] * dx[col] / delgam - vg[row] * vg[col] / gvg;
+                if let Some(flnu) = &correction {
+                    // Scale the row first. Mirroring the other triangle can
+                    // change the rounding of this product.
+                    change += (flnu[row] * gvg) * flnu[col];
+                }
+                *element += change;
+                if row <= col {
+                    sum_upd += change.abs();
+                    sum_new += element.abs();
+                }
+            }
         }
-
-        let v_new = v + &v_upd;
-
-        // Sum one triangle. A full-matrix sum counts each off-diagonal twice.
-        let sum_upd = sum_abs_upper(&v_upd);
-        let sum_new = sum_abs_upper(&v_new);
         let dcovar = if sum_new > 0.0 {
             0.5 * (error.dcovar() + sum_upd / sum_new)
         } else {
@@ -529,18 +549,6 @@ impl VariableMetricBuilder {
 
         MinimumError::new(v_new, dcovar)
     }
-}
-
-/// Sum absolute values of the upper triangle, diagonal included.
-fn sum_abs_upper(m: &DMatrix<f64>) -> f64 {
-    let n = m.nrows();
-    let mut sum = 0.0;
-    for col in 0..n {
-        for row in 0..=col {
-            sum += m[(row, col)].abs();
-        }
-    }
-    sum
 }
 
 #[cfg(test)]

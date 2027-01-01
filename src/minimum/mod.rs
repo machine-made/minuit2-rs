@@ -14,7 +14,7 @@ use error::ErrorMatrixStatus;
 use seed::MinimumSeed;
 use state::MinimumState;
 
-use crate::global_cc::global_correlation_coefficients;
+use crate::global_cc::from_packed_covariance;
 use crate::user_parameter_state::MnUserParameterState;
 use crate::user_parameters::MnUserParameters;
 
@@ -43,9 +43,17 @@ impl FunctionMinimum {
     /// Build a result from a seed, iteration states, and objective error definition.
     #[must_use]
     pub fn new(seed: MinimumSeed, states: Vec<MinimumState>, up: f64) -> Self {
-        // Build user state from the final internal state
         let user_state = Self::build_user_state(&seed, states.last().unwrap_or(seed.state()), up);
+        Self::with_user_state(seed, states, up, user_state)
+    }
 
+    /// Hesse has already transformed the errors and computed correlations.
+    pub(crate) fn with_user_state(
+        seed: MinimumSeed,
+        states: Vec<MinimumState>,
+        up: f64,
+        user_state: MnUserParameterState,
+    ) -> Self {
         Self {
             seed,
             states,
@@ -60,30 +68,15 @@ impl FunctionMinimum {
     /// Create a result that hit the call limit.
     #[must_use]
     pub fn with_call_limit(seed: MinimumSeed, states: Vec<MinimumState>, up: f64) -> Self {
-        let user_state = Self::build_user_state(&seed, states.last().unwrap_or(seed.state()), up);
-        Self {
-            seed,
-            states,
-            up,
-            is_above_max_edm: false,
-            reached_call_limit: true,
-            is_unproven: false,
-            user_state,
-        }
+        Self::new(seed, states, up).at_call_limit()
     }
 
     /// Create a result above max EDM.
     #[must_use]
     pub fn above_max_edm(seed: MinimumSeed, states: Vec<MinimumState>, up: f64) -> Self {
-        let user_state = Self::build_user_state(&seed, states.last().unwrap_or(seed.state()), up);
         Self {
-            seed,
-            states,
-            up,
             is_above_max_edm: true,
-            reached_call_limit: false,
-            is_unproven: false,
-            user_state,
+            ..Self::new(seed, states, up)
         }
     }
 
@@ -95,13 +88,8 @@ impl FunctionMinimum {
         let trafo = seed.trafo();
         let internal = last.parameters().vec().as_slice();
         let valid = last.is_valid();
-        let external = if valid {
-            trafo.transform(internal)
-        } else {
-            trafo.params()
-        };
         let cov_is_valid = valid && last.error().is_valid();
-        let mut ext_cov_opt = if cov_is_valid {
+        let ext_cov_opt = if cov_is_valid {
             let mut cov = trafo.int2ext_covariance(internal, last.error().matrix());
             for v in cov.data_mut().iter_mut() {
                 *v *= 2.0 * up;
@@ -128,7 +116,12 @@ impl FunctionMinimum {
             // Without an error matrix the error is the step, as in ROOT
             // MnUserParameterState(MinimumState, ...): Parameters().Dirin() mapped by Int2extError.
             let no_matrix = last.error().status() == ErrorMatrixStatus::NotAvailable;
-            let err = match trafo.int_of_ext(i) {
+            let index = trafo.int_of_ext(i);
+            let value = match index {
+                Some(int) if valid => trafo.int2ext(i, internal[int]),
+                _ => p.value(),
+            };
+            let err = match index {
                 Some(int) if cov_is_valid => {
                     let sigma = (2.0 * up * last.error().matrix()[(int, int)]).sqrt();
                     trafo.int2ext_error(i, internal[int], sigma)
@@ -138,7 +131,7 @@ impl FunctionMinimum {
                 }
                 _ => p.error(),
             };
-            Self::add_parameter_from_state(&mut uparams, p, external[i], err);
+            Self::add_parameter_from_state(&mut uparams, p, value, err);
         }
 
         let mut state = MnUserParameterState::new(uparams);
@@ -146,9 +139,9 @@ impl FunctionMinimum {
         state.set_edm(last.edm());
         state.set_nfcn(last.nfcn());
 
-        if let Some(ext_cov) = ext_cov_opt.take() {
-            state.set_covariance(ext_cov.clone());
-            let (gcc, _) = global_correlation_coefficients(&ext_cov.to_matrix());
+        if let Some(ext_cov) = ext_cov_opt {
+            let (gcc, _) = from_packed_covariance(&ext_cov);
+            state.set_covariance(ext_cov);
             state.set_global_cc(gcc);
         }
         state.set_valid(valid && state.has_finite_errors());

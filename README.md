@@ -6,15 +6,21 @@
 [![License](https://img.shields.io/badge/license-LGPL--2.1--or--later-blue.svg)](LICENSE)
 [![Documentation](https://docs.rs/minuit2/badge.svg)](https://docs.rs/minuit2)
 
-`minuit2-rs` is a pure Rust implementation of Minuit-style parameter optimization algorithms, tested against [ROOT Minuit2](https://github.com/root-project/root/tree/master/math/minuit2) as a numerical reference.
+`minuit2` fits models to data and estimates parameter uncertainties in pure Rust.
+It implements [ROOT Minuit2](https://github.com/root-project/root/tree/master/math/minuit2)
+algorithms through a Rust API. The default crate needs no ROOT installation or
+C++ toolchain.
 
-No hand-written `unsafe`. No ROOT, GSL, C, or C++ dependency.
-
-**Live demo:** [Fit the sky](https://fit-the-sky.vercel.app) fits real telescope photos and measurements in your browser.
+Our goal is to reproduce Minuit2's numerical behavior, including convergence,
+error estimates and function calls. The [verification results](#verification-root-parity)
+cover 15 workloads against ROOT `v6-36-08`. Some fits already differ from
+that reference. See [compatibility and extensions](#compatibility-and-extensions)
+before migrating a fit.
 
 ## Table of Contents
 
 - [Features](#features)
+- [Compatibility and extensions](#compatibility-and-extensions)
 - [Quick Start](#quick-start)
 - [Minimizers](#minimizers)
   - [MnMigrad (Variable Metric)](#mnmigrad-variable-metric)
@@ -23,7 +29,7 @@ No hand-written `unsafe`. No ROOT, GSL, C, or C++ dependency.
   - [MnLeastSquares (Fits from Residuals)](#mnleastsquares-fits-from-residuals)
 - [Analytical Gradients](#analytical-gradients)
 - [Error Analysis](#error-analysis)
-  - [MnHesse (Exact Covariance)](#mnhesse-exact-covariance)
+  - [MnHesse (Covariance Estimation)](#mnhesse-covariance-estimation)
   - [MnMinos (Asymmetric Errors)](#mnminos-asymmetric-errors)
   - [MnScan (1D Parameter Scans)](#mnscan-1d-parameter-scans)
   - [MnContours (2D Confidence Regions)](#mncontours-2d-confidence-regions)
@@ -54,7 +60,7 @@ No hand-written `unsafe`. No ROOT, GSL, C, or C++ dependency.
 ## Features
 
 - **Pure Rust.** No C++ toolchain, no hand-written `unsafe`. Compiles on all tier-1 Rust targets (Linux, macOS, Windows).
-- **Minimizers and error analysis.** Migrad (Variable Metric / DFP), Simplex (Nelder-Mead with rho-extrapolation), Hesse (exact Hessian), Minos (asymmetric errors via likelihood contour walking), Scan (1D profiles), Contours (2D confidence regions).
+- **Minimizers and error analysis.** Migrad (variable metric), Simplex (Nelder-Mead with rho-extrapolation), Hesse (covariance estimation), MINOS (asymmetric errors), Scan (1D scans) and Contours (2D confidence regions).
 - **Analytical gradients.** Supply derivatives through the `FCNGradient` trait to cut function evaluations, which matters most in high-dimensional fits.
 - **Python bindings.** [PyO3](https://pyo3.rs/) bindings exposing a measured `iminuit.Minuit`-compatible subset. Build with [maturin](https://www.maturin.rs/).
 - **Parallel scans.** Optional [`rayon`](https://docs.rs/rayon) support for 1D parameter scans.
@@ -62,6 +68,26 @@ No hand-written `unsafe`. No ROOT, GSL, C, or C++ dependency.
 - **Checked against ROOT.** Differential testing against ROOT `v6-36-08`: 15 workloads and 415 traced symbols. CI checks the traced symbols and runs tests against stored ROOT results. The full comparison is run by hand before a release.
 
 ---
+
+## Compatibility and extensions
+
+| What you use | What to expect |
+|---|---|
+| Minuit2 algorithms | Migrad, Simplex, Minimize, Hesse, MINOS, scans and contours use ROOT Minuit2 as the numerical reference. The API follows Rust conventions. |
+| Rust extensions | Select [`MnLeastSquares`](#mnleastsquares-fits-from-residuals) explicitly to fit residuals. Its results are separate from the Minuit2 comparison. |
+| Python bindings | The optional [Python module](#python-bindings) implements a tested subset of `iminuit.Minuit`. It omits some methods and `iminuit.cost`. |
+| Applications | The [examples](#real-world-examples) and [browser package](#browser-package) use the fitter. Applications supply the model, data and cost function. |
+
+**Known differences in the default algorithms.** Migrad can leave a parameter
+limit where the reference stops. For some narrow, curved contours, Rust uses
+a different search that can change the order of points and take more calls.
+The [changelog](CHANGELOG.md) describes these changes in 0.8.0 and 0.8.1.
+The [verification guide](#verification-root-parity) also explains how supplied
+curvature at a limit follows a newer ROOT version.
+
+Our next priorities are to compare against current stable releases of ROOT
+Minuit2 and iminuit, review their test suites for missing cases and document
+the results separately for the Rust algorithms and the Python bindings.
 
 ## Quick Start
 
@@ -99,7 +125,7 @@ The `minimize` method accepts any `&impl FCN`, including closures. Parameters ar
 The default minimizer for smooth problems. A quasi-Newton method with the Davidon-Fletcher-Powell (DFP) rank-2 update of the approximate inverse Hessian — the same algorithm used in Fortran MINUIT since 1975 and in ROOT's C++ Minuit2.
 
 - **Convergence:** quadratic near the minimum, usually the fastest choice for smooth functions.
-- **Output:** approximate covariance matrix at the minimum (run Hesse afterwards to make it exact).
+- **Output:** an estimate of the covariance at the minimum. Run Hesse to recompute it from the local curvature.
 - **Use case:** chi-square fits, maximum likelihood estimation, any smooth objective.
 - **Avoid for:** discontinuous or noisy functions — use Simplex instead.
 
@@ -248,7 +274,7 @@ assert!(result.is_valid());
 
 ## Error Analysis
 
-### MnHesse (Exact Covariance)
+### MnHesse (Covariance Estimation)
 
 Computes the full Hessian matrix at the minimum for parabolic parameter errors, correlations, and global correlation coefficients. When the saved gradient is analytical and the function reports a gradient and Hessian, Hesse uses that Hessian without function evaluations. Other cases use finite differences. Analytical gradients receive numerical curvature and steps before that pass, following ROOT. Gradient refinement follows ROOT's steps and stopping rule. Run Hesse after Migrad for reliable error estimates, since Migrad's covariance is approximate.
 
@@ -420,7 +446,7 @@ let result = MnMigrad::new()
 | Noisy or discontinuous function | `MnSimplex` | No derivatives needed, tolerant of rough landscapes |
 | High-dimensional (>20 params) | `MnMigrad` + analytical gradients | Saves 2N evaluations per gradient step |
 | Need asymmetric errors | `MnMigrad` → `MnHesse` → `MnMinos` | Full error pipeline |
-| Need exact parabolic errors | `MnMigrad` → `MnHesse` | Hesse gives exact Hessian-based errors |
+| Need parabolic errors | `MnMigrad` → `MnHesse` | Hesse estimates errors from the curvature at the minimum |
 | Quick parameter profile | `MnMigrad` → `MnScan` | Fast 1D visualization |
 | 2D confidence ellipse | `MnMigrad` → `MnHesse` → `MnContours` | Contour at f_min + UP |
 
@@ -441,7 +467,7 @@ let min = MnMigrad::new()
 // 3. Check validity
 assert!(min.is_valid(), "Migrad did not converge!");
 
-// 4. Run Hesse for exact errors
+// 4. Run Hesse to estimate parabolic errors
 let min = MnHesse::new().calculate(&fcn, &min);
 
 // 5. (Optional) Run Minos for asymmetric errors
@@ -453,6 +479,10 @@ let err1 = minos.minos_error(1);
 ---
 
 ## Real-World Examples
+
+[Fit the sky](https://fit-the-sky.vercel.app) is a browser application built
+with the Rust fitter. Its five astronomy examples show how an application
+defines a model and visualizes the fit.
 
 Scientific demo cases with per-case README/run scripts live in `examples/`:
 `examples/noaa_co2`, `examples/nist_strd`, `examples/usgs_earthquakes`, `examples/cern_dimuon`.
@@ -571,11 +601,14 @@ Run the full example: `cargo run --example gaussian_fit`
 
 Enabled with the `python` feature flag. Built with [PyO3](https://pyo3.rs/) (v0.30) and [maturin](https://www.maturin.rs/).
 
-The binding targets a measured `iminuit.Minuit`-compatible subset. The current
-claim is bounded by `python/compat/diff_iminuit.py` plus the Python runtime
-tests; deferred APIs include `mncontour(cl=...)` confidence-level scaling,
-`grad`/`g2`/`hessian` constructor callbacks, Matrix
-helper methods, plotting/interactive helpers, `scipy`, and `iminuit.cost`.
+The binding supports a [measured subset of iminuit](reports/parity/dropin_compat.md).
+The local 0.9.0 candidate accepts optional `grad`, `g2` and `hessian` callbacks.
+Omitting them keeps numerical differentiation. A declared fit parameter with
+one of these names keeps its meaning. Supply the gradient with either form
+of curvature. Pass a full symmetric Hessian in external parameter order,
+including fixed parameters. The [1D likelihood examples](python/compat/likelihood_1d.py)
+use cost objects from iminuit. Confidence-level scaling for `mncontour`,
+plotting and SciPy integration remain outside the supported subset.
 
 ```python
 from minuit2 import Minuit
@@ -900,8 +933,9 @@ Rosenbrock workload uses a harder start and reports a higher NFCN.)
 
 ## Pure Rust vs C++ Minuit2
 
-This is a Rust reimplementation, not a binding, so it's worth being explicit
-about what you trade by leaving the C++/Fortran original behind.
+You can use C++ Minuit2 independently of a full ROOT installation through
+[GooFit/Minuit2](https://github.com/GooFit/Minuit2). The Rust crate implements
+the algorithms directly and builds with Cargo.
 
 **Function evaluations (NFCN), head-to-head on identical workloads** (from the
 ROOT `v6-36-08` differential harness — the only apples-to-apples measurement):
@@ -945,14 +979,6 @@ optimization (no numerical result changed) measured at ~13–29% faster than
 `0.5.0` on this crate's own bench suite. See the [CHANGELOG](CHANGELOG.md); it
 does not affect the function-evaluation comparison above.
 
-### What you gain by going pure Rust
-- **No C++/Fortran/GSL/ROOT dependency** — `cargo add minuit2` builds anywhere; no
-  multi-hundred-MB ROOT install, no linker/toolchain friction.
-- **Memory safety** — no segfaults or undefined behaviour.
-- **Easy integration** into Rust (and, via PyO3, Python) codebases; cross-platform,
-  WASM-capable.
-- **Drop-in `iminuit`-compatible Python API.**
-
 ### Browser package
 
 The separate [`minuit2-wasm`](minuit2-wasm/README.md) crate builds a local
@@ -960,7 +986,7 @@ The separate [`minuit2-wasm`](minuit2-wasm/README.md) crate builds a local
 Hesse, Minos and Contours results. The [browser example](examples/web/README.md)
 shows a two-parameter fit. The package is not published.
 
-### What you give up / pay
+### Limitations
 - **Sometimes different function-evaluation counts** when small convergence-path
   details differ from ROOT.
 - **Less field exposure** than 40+ years of MINUIT. With default settings,
@@ -968,11 +994,6 @@ shows a two-parameter fit. The package is not published.
   starts, and MGH09 and Thurber from Start 1. One Migrad run of iminuit 2.34.0,
   which uses the C++ original, misses the same four. `MnLeastSquares` solves
   all 26; see [Testing](#testing).
-- **No rigorous wall-clock benchmark vs C++** yet.
-
-In short: algorithmically equivalent and numerically validated against ROOT, with
-similar call efficiency in the differential harness, in exchange for a
-dependency-free, memory-safe, easy-to-embed pure-Rust library.
 
 ---
 
@@ -983,7 +1004,7 @@ dependency-free, memory-safe, easy-to-embed pure-Rust library.
 | **MnMigrad** | Done | Quasi-Newton (DFP), recommended for smooth functions |
 | **MnSimplex** | Done | Nelder-Mead (Minuit variant), derivative-free |
 | **MnMinimize** | Done | Migrad, with Simplex → Migrad as a fallback |
-| **MnHesse** | Done | Full Hessian calculation for exact parabolic errors |
+| **MnHesse** | Done | Full Hessian calculation for parabolic error estimates |
 | **MnMinos** | Done | Asymmetric error estimation via contour walking |
 | **MnLeastSquares** | Not in ROOT | Opt-in fit from all residuals; reaches all 26 committed NIST fits with default settings |
 | **MnScan** | Done | 1D parameter scans (serial + parallel with `rayon`) |
@@ -993,9 +1014,8 @@ dependency-free, memory-safe, easy-to-embed pure-Rust library.
 | **Global Correlations** | Done | Global correlation coefficients from covariance |
 | **Covariance Squeeze** | Done | Remove parameter from covariance matrix |
 
-The port is feature-complete. Work continues on correctness and on improvements
-beyond ROOT. ROOT's behavior stays the default and is checked against ROOT; an
-improvement that changes the method is opt-in.
+“Done” means the component is available. See the [verification results](#verification-root-parity)
+for the cases tested against ROOT and the remaining gaps.
 
 ---
 
@@ -1018,9 +1038,8 @@ files — `cargo test --all-features`):
   and iminuit also fails Lanczos3 and MGH09 plain. The Hahn1 core divergence was
   fixed in v0.5.2 (ROOT's Hesse-verified continuation, see CHANGELOG): plain
   strategy-1 Migrad now ends valid from the NIST starting values. With
-  tolerance 0.1 it stops at the same point as ROOT Minuit2 (fval difference
-  2.8e-8, 469 calls against 456). That point is 1.347e-2 (b1) and 1.678e-2 (b4)
-  from the certified values (`tests/hahn1_core_parity.rs`).
+  tolerance 0.1 and Start 2, [the Hahn1 test](tests/hahn1_core_parity.rs)
+  checks the fitted result and requires 456 calls, matching ROOT.
 - **Least-squares fits** (`tests/nist_least_squares.rs`) — `MnLeastSquares` on 13
   NIST datasets from both NIST starts, 26 fits, checked against the certified
   values and standard deviations.
@@ -1029,7 +1048,7 @@ files — `cargo test --all-features`):
   `proptest`; oracle-free, over many sampled inputs.
 - **ROOT differential parity** — 15 workloads compared numerically against ROOT
   Minuit2 `v6-36-08` (see below).
-- **iminuit drop-in harness** (`python/compat/diff_iminuit.py`) — 27 checks run
+- **Python compatibility** ([differential harness](python/compat/diff_iminuit.py)) — 29 checks run
   identical user code against `iminuit.Minuit` and `minuit2.Minuit` and compare
   the results numerically.
 
@@ -1037,27 +1056,41 @@ files — `cargo test --all-features`):
 
 ## Verification (ROOT Parity)
 
-This crate is verified against ROOT `v6-36-08` (`math/minuit2` subsystem only). `scripts/compare_ref_vs_rust.py` runs the 15-workload comparison, and the full verification script calls it. The same script compares contour points with `verification/workloads/root_contours.json`. `scripts/parity_ulp.py` compares the raw output field by field, and `mise run check` runs it on fresh output through `scripts/check_root_parity.py`. CI checks the traced symbols and runs tests against stored ROOT results; it does not run the 15-workload comparison, which needs a ROOT build.
+The numerical reference is ROOT `v6-36-08` (`math/minuit2`). Three checks
+answer different questions.
 
-**Verification snapshot in this checkout** (differential counts from
-`reports/verification/diff_summary.md`, checked again for v0.8.1; the
-traceability/coverage rows are from the full-run manifest of 2026-02-11):
+- **Does this build match the reference?** CI and `mise run check` use
+  [the parity check](scripts/check_root_parity.py) to run Rust on 15 workloads
+  and compare each field with stored ROOT results. This needs no ROOT build.
+- **Has the Rust output changed?** On Linux x86-64,
+  `python3 -I scripts/check_rust_baseline.py` compares Rust results exactly
+  with the committed Rust snapshots. Other platforms can differ in the last digits.
+- **Can we reproduce the comparison from source?** The full verification
+  script builds the C++ reference and runs [both implementations](scripts/compare_ref_vs_rust.py)
+  on the 15 workloads and a separate [contour suite](verification/workloads/root_contours.json).
+
+**Recorded results.** The [workload report](reports/verification/diff_summary.md)
+lists the 15 fits in the [field comparison](parity/parity_ulp.json).
+The [older coverage study](reports/verification/scorecard.md) used 12 workloads
+on 2026-02-11. The updated mapping below uses that study’s inputs.
+The [candidate comparison](reports/verification/candidate_results.md)
+covers the new reference builds and separate performance measurements.
 
 | Metric | Value |
 |--------|-------|
 | Differential workloads | 15 (pass=15, warn=0, fail=0) |
-| Traceability matrix | 415 symbols (implemented=303, waived=112, unresolved=0) |
-| Rust line coverage | 73% (no-default-features), 70% (all-features) |
-| Executed-surface gaps | P0=0, P1=48, P2=425 |
+| Compared fields | 490 (84 exact, 406 with measured tolerances, 0 outside tolerance) |
+| [Traceability matrix](reports/verification/traceability_summary.md) | 415 symbols (303 implemented, 112 waived, 0 unresolved) |
+| [Unmapped functions in the 12-workload study](reports/verification/executed_surface_mapping.md) | P0=0, P1=0, P2=425 |
 
-**What we can claim:**
-- [`parity/parity_ulp.json`](parity/parity_ulp.json): 490 fields, 84 under exact rules and 406 under measured tolerances, 0 registered divergences, 0 fields outside tolerance.
-- Zero known P0 (high-severity) gaps in parity/traceability gates.
+Passing these cases does not establish full Minuit2 compatibility. A symbol
+mapping records where to look in the code. A waiver gives a reason for an
+exclusion. Neither tests numerical behavior. See the [known differences](#compatibility-and-extensions)
+for examples outside the 15 workloads.
 
-**What we cannot yet claim:**
-- Full 1:1 functional coverage (P1=48 gaps remain in executed-surface strict gate).
-
-**Reproducible verification:**
+**Full verification** rebuilds the reference and writes reports into the
+checkout. See the [verification instructions](reports/verification/README.md)
+before refreshing any reference data.
 
 ```bash
 scripts/run_full_verification.sh v6-36-08
@@ -1074,26 +1107,12 @@ The differential suite uses the earlier `v6-36-08` pin. Its supplied-Hessian
 workload has free parameters, for which the gradient term is zero.
 The analytical `FCNGradient` path expects external gradients.
 
-### High-Confidence Areas
-
-- Numerical correctness: [`parity/parity_ulp.json`](parity/parity_ulp.json) compares 490 fields: 84 exact, 406 measured, 0 registered divergences, 0 outside tolerance.
-- Symbol-level parity: `reports/verification/traceability_summary.md` shows `unresolved=0`.
-- No P0 regressions: `reports/verification/scorecard.md`.
-
 ### Known Gaps
 
-- Executed-surface strict gate fails (P1=48). See `reports/verification/executed_surface_mapping.md`.
-- Intentional architectural differences: `MnPrint` (logging reshaped in Rust), `MnMatrix` (replaced by nalgebra), `span.hxx`/`MPIProcess` (out of scope).
-
-### P1 Concentration (prioritize burn-down here)
-
-| C++ Header/Source | P1 Count |
-|------------------|----------|
-| `MinimumSeed.h` | 5 |
-| `FunctionGradient.h` | 4 |
-| `MnUserParameterState.h` + `.cxx` | 8 |
-| `MnUserParameters.h` + `.cxx` | 5 |
-| `MnUserTransformation.h` + `.cxx` | 6 |
+The strict mapping gate passes. The 15-workload run still has 432 P2
+entries to review, including logging, matrix operations and constructors.
+The [known differences](reports/verification/known_differences.md) remain
+relevant when deciding whether to use Rust for a particular fit.
 
 ### Burn-Down Workflow
 
@@ -1111,7 +1130,10 @@ The analytical `FCNGradient` path expects external gradients.
 
 ### Hard Claim Boundary
 
-Until the executed-surface strict gate is green (`P0=0`, `P1=0`) and differential warnings are resolved, do not claim full 1:1 functional coverage or "100% verifiable equivalence."
+The strict mapping check requires `P0=0` and `P1=0`. A full compatibility
+claim also needs a current inventory of upstream tests, evidence for each
+core behavior and resolution of the known differences. We report results
+for the specific versions and cases tested.
 
 </details>
 

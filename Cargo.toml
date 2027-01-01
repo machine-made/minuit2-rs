@@ -41,6 +41,8 @@ pyo3 = { version = "0.30", optional = true, features = ["extension-module", "abi
 numpy = { version = "0.30", optional = true }
 
 [dev-dependencies]
+# Only the allocation regression test links the counting allocator.
+allocation-counter = "0.8.1"
 criterion = "0.8"
 proptest = "1.12"
 serde_json = "1.0"

@@ -3,6 +3,7 @@
 use std::cell::Cell;
 
 use minuit2::hesse::calculator;
+use minuit2::minimum::FunctionMinimum;
 use minuit2::minimum::error::MinimumError;
 use minuit2::minimum::gradient::FunctionGradient;
 use minuit2::minimum::parameters::MinimumParameters;
@@ -265,6 +266,29 @@ fn missing_or_malformed_hessian_returns_failed_state() {
         // Exact: a failed Hesse hands back the old EDM unchanged, so any recomputation would show.
         assert_eq!(result.state.edm(), 42.0);
         assert!(result.state.gradient().is_analytical());
+    }
+}
+
+/// A finite Hessian does not make a result valid where the function has no finite value.
+#[test]
+fn function_value_that_is_not_finite_returns_failed_state() {
+    let fcn = Quadratic::new(Some(vec![2.0, 0.0, 2.0]));
+    let minimum = migrad().minimize_grad(&fcn);
+    assert!(minimum.is_valid());
+    let seed = minimum.seed();
+    for fval in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let last = minimum.state();
+        let state = MinimumState::new(
+            MinimumParameters::new(last.parameters().vec().clone(), fval),
+            last.error().clone(),
+            last.gradient().clone(),
+            last.edm(),
+            last.nfcn(),
+        );
+        let start = FunctionMinimum::new(seed.clone(), vec![state], minimum.up());
+        let result = MnHesse::new().calculate(&fcn, &start);
+        assert!(!result.is_valid());
+        assert!(!result.user_state().has_covariance());
     }
 }
 

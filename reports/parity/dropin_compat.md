@@ -92,6 +92,31 @@ The differential harness runs identical checks against `iminuit.Minuit` and
 | `reset` | state reset to initial values |
 | `fixto` | fix a parameter to a supplied value |
 
+### Local 0.9.0 candidate against iminuit 2.34.0
+
+The 29 advertised comparisons passed. The local extension passed 25 tests
+on each of Python 3.9 and 3.13. The wider survey selected 304 upstream cases.
+Both implementations passed 53, including nine analytical derivative cases
+and all twelve selected binned and unbinned likelihood fits. Another 241
+passed only on iminuit and ten skipped on both. The survey exits nonzero
+for the remaining gaps. It substitutes only the Minuit class and retains
+the original cost objects and assertions.
+
+```sh
+python -I python/compat/likelihood_1d.py
+python -I python/compat/run_upstream.py /path/to/iminuit-2.34.0 /path/to/new-report
+```
+
+For `grad`, `g2` and `hessian`, pass a callable, True to require the
+objective method, None to detect it, or False to disable it. Omitting
+a keyword disables that callback. A real parameter name takes priority.
+Curvature requires a gradient. Migrad runs once. The supported explicit
+settings are `iterate=1, use_simplex=False`. The counters `ngrad`, `ng2`
+and `nhessian` reset with the fit. Callback exceptions propagate.
+With a gradient and Hessian, Hesse can evaluate the initial point directly.
+Covariance remains a nested list over free parameters with named indexing
+and a `.correlation()` method.
+
 ### Deferred Python APIs
 
 These are explicitly out of scope for the current closeout unless promoted by a
@@ -99,12 +124,9 @@ new bead:
 
 | Deferred API | Current behavior |
 |---|---|
-| `scan(ncall=None)` brute-force global minimizer | Raises `NotImplementedError`; use `profile` or `mnprofile` for 1D scans |
 | `mncontour(..., cl=...)` confidence-level scaling | Raises `NotImplementedError`; the contour level follows `errordef` |
-| `grad`, `g2`, `hessian` constructor callbacks | Not accepted by the constructor |
 | Single-array constructor form | Not documented or covered by the harness |
-| `covariance` Matrix helper methods | Covariance is exposed as nested lists, without `.correlation()` helpers |
-| `precision`, `print_level`, `throw_nan`, `ngrad`, `init_params`, `pos2var`, `var2pos` | Not exposed |
+| `precision`, `print_level`, `throw_nan`, `init_params`, `pos2var`, `var2pos` | Not exposed |
 | Plotting, `draw_*`, `visualize`, `interactive`, `scipy`, `iminuit.cost` | Not part of this crate's current Python surface |
 
 ## Verification Commands

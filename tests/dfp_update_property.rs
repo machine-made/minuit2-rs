@@ -72,7 +72,29 @@ fn update(case: &Case) -> DMatrix<f64> {
     let p_new = MinimumParameters::new(case.dx.clone(), 0.0);
     let g_old = FunctionGradient::analytical(DVector::zeros(n));
     let g_new = FunctionGradient::analytical(case.dg.clone());
-    VariableMetricBuilder::update(&error, &p_new, &p_old, &g_new, &g_old).0
+    let (matrix, dcovar) = VariableMetricBuilder::update(&error, &p_new, &p_old, &g_new, &g_old);
+
+    // The one-pass implementation must round exactly like the original matrix
+    // expression, including the order of the upper-triangle sums.
+    let Case { v, dx, dg } = case;
+    let vg = v * dg;
+    let delgam = dx.dot(dg);
+    let gvg = dg.dot(&vg);
+    let mut change = dx * dx.transpose() / delgam - &vg * vg.transpose() / gvg;
+    if delgam > gvg {
+        let correction = dx / delgam - &vg / gvg;
+        change += (&correction * gvg) * correction.transpose();
+    }
+    let expected = v + &change;
+    let upper_sum = |m: &DMatrix<f64>| {
+        (0..n)
+            .flat_map(|j| (0..=j).map(move |i| m[(i, j)].abs()))
+            .sum::<f64>()
+    };
+    let expected_dcovar = 0.5 * (upper_sum(&change) / upper_sum(&expected));
+    assert_eq!(matrix.map(f64::to_bits), expected.map(f64::to_bits));
+    assert_eq!(dcovar.to_bits(), expected_dcovar.to_bits());
+    matrix
 }
 
 #[test]

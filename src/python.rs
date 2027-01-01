@@ -21,35 +21,8 @@ type Arr1f<'py> = Bound<'py, PyArray1<f64>>;
 type Arr1b<'py> = Bound<'py, PyArray1<bool>>;
 type Arr2f<'py> = Bound<'py, PyArray2<f64>>;
 
-// ============================================================================
-// FCN Wrapper
-// ============================================================================
-
-struct PythonFCN {
-    fcn: Py<PyAny>,
-    errordef: f64,
-}
-
-impl FCN for PythonFCN {
-    fn error_def(&self) -> f64 {
-        self.errordef
-    }
-
-    fn value(&self, par: &[f64]) -> f64 {
-        Python::attach(|py| {
-            let Ok(args) = PyTuple::new(py, par) else {
-                return f64::INFINITY;
-            };
-            match self.fcn.call(py, &args, None) {
-                Ok(val) => val.extract::<f64>(py).unwrap_or(f64::INFINITY),
-                Err(e) => {
-                    e.print(py);
-                    f64::INFINITY
-                }
-            }
-        })
-    }
-}
+mod callbacks;
+use callbacks::{Callback, PythonFCN};
 
 // ============================================================================
 // Minuit Class
@@ -85,6 +58,14 @@ struct StoredMError {
 )]
 struct FMin {
     fval: f64,
+    #[pyo3(get)]
+    ngrad: usize,
+    #[pyo3(get)]
+    ng2: usize,
+    #[pyo3(get)]
+    nhessian: usize,
+    #[pyo3(get)]
+    ndof: f64,
     edm: f64,
     nfcn: usize,
     errordef: f64,
@@ -98,6 +79,17 @@ struct FMin {
 
 #[pymethods]
 impl FMin {
+    /// Chi-square per degree of freedom for binned objectives.
+    #[getter]
+    fn reduced_chi2(&self) -> f64 {
+        if self.ndof.is_finite() && self.ndof > 0.0 && self.errordef.to_bits() == 1.0_f64.to_bits()
+        {
+            self.fval / self.ndof
+        } else {
+            f64::NAN
+        }
+    }
+
     /// Return the objective value of the last minimum.
     #[getter]
     fn fval(&self) -> f64 {
@@ -160,8 +152,19 @@ impl FMin {
 }
 
 impl FMin {
-    fn from_minimum(m: &FunctionMinimum) -> Self {
-        Self {
+    /// Read the counts and the degrees of freedom once, when the result is ready.
+    ///
+    /// The free parameters are those of the result, because a flag can change before Hesse.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "the number of Python parameters fits in 53 bits"
+    )]
+    fn from_minimum(m: &FunctionMinimum, fit: &Minuit, py: Python<'_>) -> PyResult<Self> {
+        Ok(Self {
+            ngrad: fit.get_ngrad(),
+            ng2: fit.get_ng2(),
+            nhessian: fit.get_nhessian(),
+            ndof: data_count(fit.fcn.bind(py))? - m.n_variable_params() as f64,
             fval: m.fval(),
             edm: m.edm(),
             nfcn: m.nfcn(),
@@ -172,7 +175,7 @@ impl FMin {
             has_made_posdef_covar: m.has_made_pos_def_covar(),
             is_above_max_edm: m.is_above_max_edm(),
             has_reached_call_limit: m.reached_call_limit(),
-        }
+        })
     }
 }
 
@@ -410,6 +413,23 @@ fn list_iter(list: Bound<'_, PyList>) -> PyResult<Py<PyAny>> {
     Ok(list.into_any().try_iter()?.into_any().unbind())
 }
 
+fn view_array<'py>(
+    py: Python<'py>,
+    values: Vec<f64>,
+    dtype: Option<&Bound<'py, PyAny>>,
+    copy: Option<bool>,
+) -> PyResult<Bound<'py, PyAny>> {
+    if copy == Some(false) {
+        return Err(PyValueError::new_err("a parameter view needs a copy"));
+    }
+    let array = values.into_pyarray(py);
+    if let Some(dtype) = dtype {
+        array.call_method1("astype", (dtype,))
+    } else {
+        Ok(array.into_any())
+    }
+}
+
 /// Mutable parameter values accessed by name or index in Python.
 #[pyclass]
 struct ValueView {
@@ -422,6 +442,23 @@ struct ValueView {
     reason = "the public signature stays as it is"
 )]
 impl ValueView {
+    /// Return values in external order for `NumPy`.
+    #[pyo3(signature = (dtype=None, copy=None))]
+    fn __array__<'py>(
+        &self,
+        py: Python<'py>,
+        dtype: Option<&Bound<'py, PyAny>>,
+        copy: Option<bool>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let fit = self.owner.borrow(py);
+        let values = fit
+            .names
+            .iter()
+            .filter_map(|name| fit.values.get(name).copied())
+            .collect();
+        view_array(py, values, dtype, copy)
+    }
+
     /// Read a parameter entry by name or index.
     fn __getitem__(&self, py: Python<'_>, key: Bound<'_, PyAny>) -> PyResult<f64> {
         let m = self.owner.borrow(py);
@@ -475,6 +512,23 @@ struct ErrorView {
     reason = "the public signature stays as it is"
 )]
 impl ErrorView {
+    /// Return errors in external order for `NumPy`.
+    #[pyo3(signature = (dtype=None, copy=None))]
+    fn __array__<'py>(
+        &self,
+        py: Python<'py>,
+        dtype: Option<&Bound<'py, PyAny>>,
+        copy: Option<bool>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let fit = self.owner.borrow(py);
+        let values = fit
+            .names
+            .iter()
+            .filter_map(|name| fit.errors.get(name).copied())
+            .collect();
+        view_array(py, values, dtype, copy)
+    }
+
     /// Read a parameter entry by name or index.
     fn __getitem__(&self, py: Python<'_>, key: Bound<'_, PyAny>) -> PyResult<f64> {
         let m = self.owner.borrow(py);
@@ -642,10 +696,20 @@ impl LimitView {
     }
 }
 
+/// Read the data count of the objective. It is NaN if the objective has none.
+fn data_count(fcn: &Bound<'_, PyAny>) -> PyResult<f64> {
+    fcn.getattr_opt("ndata")?
+        .filter(|value| !value.is_none())
+        .map_or(Ok(f64::NAN), |value| value.extract())
+}
+
 /// Python interface for configuring fits, running minimizers, and estimating uncertainties.
 #[pyclass(name = "Minuit")]
 struct Minuit {
     fcn: Py<PyAny>,
+    grad: Callback,
+    g2: Callback,
+    hessian: Callback,
     names: Vec<String>,
     values: HashMap<String, f64>,
     errors: HashMap<String, f64>,
@@ -661,7 +725,8 @@ struct Minuit {
     init_errors: HashMap<String, f64>,
     init_fixed: HashSet<String>,
     init_limits: HashMap<String, (Option<f64>, Option<f64>)>,
-    scan_fmin: Option<FMin>,
+    /// Statistics of the last result, as they were when it was stored.
+    fmin: Option<FMin>,
 }
 
 #[pymethods]
@@ -674,6 +739,10 @@ impl Minuit {
     const LIKELIHOOD: f64 = 0.5;
 
     /// Create a fit from a Python callable and initial parameter values.
+    ///
+    /// Optional grad, g2 and hessian keywords accept callbacks, True to require
+    /// the matching method, None to detect it, or False to disable it. Declared
+    /// parameter names take precedence. Second derivatives require a gradient.
     #[new]
     #[pyo3(signature = (fcn, *args, name=None, **kwds))]
     fn new(
@@ -683,37 +752,18 @@ impl Minuit {
         name: Option<Vec<String>>,
         kwds: Option<Bound<'_, PyDict>>,
     ) -> PyResult<Self> {
-        let names = if let Some(name) = name {
-            name
-        } else {
-            let mut introspected = Vec::new();
-            if let Ok(inspect) = py.import("inspect")
-                && let Ok(sig) = inspect.call_method1("signature", (&fcn,))
-                && let Ok(params_map) = sig.getattr("parameters")
-                && let Ok(keys) = params_map.call_method0("keys")
-                && let Ok(iter) = keys.try_iter()
-            {
-                for param_name in iter {
-                    let param_name = param_name?;
-                    let param = params_map.call_method1("__getitem__", (&param_name,))?;
-                    let kind = param.getattr("kind")?.extract::<u8>()?;
-                    if kind != 2 && kind != 4 {
-                        introspected.push(param_name.extract::<String>()?);
-                    }
-                }
-            }
-            if introspected.is_empty() {
-                let mut fallback = Vec::new();
-                if let Some(p) = &kwds {
-                    for (key, _) in p.iter() {
-                        fallback.push(key.extract::<String>()?);
-                    }
-                }
-                fallback
-            } else {
-                introspected
-            }
-        };
+        let resolved = py
+            .import("minuit2._callbacks")?
+            .getattr("resolve")?
+            .call1((&fcn, name, kwds))?;
+        let names = resolved.get_item(0)?.extract::<Vec<String>>()?;
+        let values_by_name = resolved.get_item(1)?;
+        let kwds = values_by_name.cast::<PyDict>()?;
+        let grad = Callback::new(resolved.get_item(2)?.extract()?);
+        let g2 = Callback::new(resolved.get_item(3)?.extract()?);
+        let hessian = Callback::new(resolved.get_item(4)?.extract()?);
+        // Refuse an unusable data count here. A fit reads the current one again.
+        data_count(fcn.bind(py))?;
         let mut values = HashMap::new();
         let mut errors = HashMap::new();
         let fixed = HashSet::new();
@@ -731,17 +781,15 @@ impl Minuit {
             values.insert(name.clone(), val);
         }
 
-        if let Some(p) = kwds {
-            for (name, value) in p.iter() {
-                let name_str = name.extract::<String>()?;
-                if !values.contains_key(&name_str) {
-                    return Err(PyValueError::new_err(format!(
-                        "unknown parameter: {name_str}"
-                    )));
-                }
-                let val = value.extract::<f64>()?;
-                values.insert(name_str, val);
+        for (name, value) in kwds.iter() {
+            let name_str = name.extract::<String>()?;
+            if !values.contains_key(&name_str) {
+                return Err(PyValueError::new_err(format!(
+                    "unknown parameter: {name_str}"
+                )));
             }
+            let val = value.extract::<f64>()?;
+            values.insert(name_str, val);
         }
 
         let init_values = values.clone();
@@ -751,6 +799,9 @@ impl Minuit {
 
         Ok(Minuit {
             fcn,
+            grad,
+            g2,
+            hessian,
             names,
             values,
             errors,
@@ -766,7 +817,7 @@ impl Minuit {
             init_errors,
             init_fixed,
             init_limits,
-            scan_fmin: None,
+            fmin: None,
         })
     }
 
@@ -905,42 +956,34 @@ impl Minuit {
     /// Return the objective value of the last minimum.
     #[getter]
     fn get_fval(&self) -> Option<f64> {
-        self.scan_fmin.as_ref().map(|m| m.fval).or_else(|| {
-            self.last_minimum
-                .as_ref()
-                .map(super::minimum::FunctionMinimum::fval)
-        })
+        self.fmin.as_ref().map(|m| m.fval)
     }
 
     /// Return the validity flag of the last minimum.
     #[getter]
     fn get_valid(&self) -> Option<bool> {
-        self.scan_fmin.as_ref().map(|m| m.is_valid).or_else(|| {
-            self.last_minimum
-                .as_ref()
-                .map(super::minimum::FunctionMinimum::is_valid)
-        })
+        self.fmin.as_ref().map(|m| m.is_valid)
     }
 
     /// Return the external covariance matrix when available.
     #[getter]
-    fn get_covariance(&self) -> Option<Vec<Vec<f64>>> {
-        if self.scan_fmin.is_none()
-            && let Some(min) = &self.last_minimum
+    fn get_covariance(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
+        if let Some(min) = &self.last_minimum
             && let Some(cov) = min.user_state().covariance()
         {
             let n = cov.nrow();
+            let trafo = min.seed().trafo();
             let mut matrix = Vec::with_capacity(n);
+            let mut names = Vec::with_capacity(n);
             for r in 0..n {
-                let mut row = Vec::with_capacity(n);
-                for c in 0..n {
-                    row.push(cov.get(r, c));
-                }
-                matrix.push(row);
+                let ext = trafo.ext_of_int(r);
+                names.push(trafo.parameter(ext).name());
+                matrix.push((0..n).map(|c| cov.get(r, c)).collect::<Vec<_>>());
             }
-            return Some(matrix);
+            let class = py.import("minuit2._callbacks")?.getattr("Covariance")?;
+            return Ok(Some(class.call1((matrix, names))?.unbind()));
         }
-        None
+        Ok(None)
     }
 
     /// Return the dimensionless global correlation coefficients when available.
@@ -955,9 +998,7 @@ impl Minuit {
     /// Return the last minimum statistics and validity flags.
     #[getter]
     fn get_fmin(&self) -> Option<FMin> {
-        self.scan_fmin
-            .clone()
-            .or_else(|| self.last_minimum.as_ref().map(FMin::from_minimum))
+        self.fmin.clone()
     }
 
     /// Return the parameter snapshots in external order.
@@ -1000,15 +1041,35 @@ impl Minuit {
     /// Return the number of objective evaluations.
     #[getter]
     fn get_nfcn(&self) -> usize {
-        self.scan_fmin
-            .as_ref()
-            .map(|m| m.nfcn)
-            .or_else(|| {
-                self.last_minimum
-                    .as_ref()
-                    .map(super::minimum::FunctionMinimum::nfcn)
-            })
-            .unwrap_or(0)
+        self.fmin.as_ref().map_or(0, |m| m.nfcn)
+    }
+
+    /// Return the number of analytical gradient evaluations since reset.
+    #[getter]
+    fn get_ngrad(&self) -> usize {
+        self.grad.count()
+    }
+
+    /// Return the number of diagonal curvature evaluations since reset.
+    #[getter]
+    fn get_ng2(&self) -> usize {
+        self.g2.count()
+    }
+
+    /// Return the number of full Hessian evaluations since reset.
+    #[getter]
+    fn get_nhessian(&self) -> usize {
+        self.hessian.count()
+    }
+
+    /// Return the current number of data points less the number of free parameters.
+    #[getter]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "the number of Python parameters fits in 53 bits"
+    )]
+    fn get_ndof(&self, py: Python<'_>) -> PyResult<f64> {
+        Ok(data_count(self.fcn.bind(py))? - self.get_nfit() as f64)
     }
 
     /// Return the number of parameters.
@@ -1043,12 +1104,15 @@ impl Minuit {
     /// Restore initial values, errors, bounds, and fixed flags; clear stored results.
     fn reset(mut slf: PyRefMut<'_, Self>) -> Py<Minuit> {
         let state = &mut *slf;
+        state.grad.reset();
+        state.g2.reset();
+        state.hessian.reset();
         state.values.clone_from(&state.init_values);
         state.errors.clone_from(&state.init_errors);
         state.fixed.clone_from(&state.init_fixed);
         state.limits.clone_from(&state.init_limits);
         slf.last_minimum = None;
-        slf.scan_fmin = None;
+        slf.fmin = None;
         slf.merrors.clear();
         slf.into()
     }
@@ -1083,72 +1147,78 @@ impl Minuit {
         Ok(slf.into())
     }
 
-    /// Run Migrad and store the resulting values, errors, and minimum flags.
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "the public signature stays as it is"
-    )]
-    fn migrad(mut slf: PyRefMut<'_, Self>, py: Python<'_>) -> PyResult<Py<Minuit>> {
-        {
-            let fcn = PythonFCN {
-                fcn: slf.fcn.clone_ref(py),
-                errordef: slf.errordef,
-            };
-            slf.merrors.clear();
-            slf.scan_fmin = None;
-            let minimizer = slf.build_migrad();
-            let result = minimizer.minimize(&fcn);
-            slf.update_state_from_result(&result);
-            slf.last_minimum = Some(result);
+    /// Run a single Migrad pass and store values, errors, and minimum flags.
+    #[pyo3(signature = (*, iterate=1, use_simplex=false))]
+    fn migrad(
+        mut slf: PyRefMut<'_, Self>,
+        py: Python<'_>,
+        iterate: usize,
+        use_simplex: bool,
+    ) -> PyResult<Py<Minuit>> {
+        if iterate != 1 || use_simplex {
+            return Err(PyNotImplementedError::new_err(
+                "only iterate=1, use_simplex=False is supported",
+            ));
         }
+        let fcn = PythonFCN::new(&slf, py);
+        let result = fcn.minimize(&slf.build_migrad());
+        fcn.finish()?;
+        let fmin = FMin::from_minimum(&result, &slf, py)?;
+        slf.merrors.clear();
+        slf.store_result(result, fmin);
         Ok(slf.into())
     }
 
-    /// Run Nelder–Mead and store the resulting values, errors, and minimum flags.
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "the public signature stays as it is"
-    )]
+    /// Run Nelder–Mead and store values, errors, and minimum flags.
     fn simplex(mut slf: PyRefMut<'_, Self>, py: Python<'_>) -> PyResult<Py<Minuit>> {
         {
-            let fcn = PythonFCN {
-                fcn: slf.fcn.clone_ref(py),
-                errordef: slf.errordef,
-            };
+            let fcn = PythonFCN::new(&slf, py);
+            let result = slf.build_simplex().minimize(&fcn);
+            fcn.finish()?;
+            let fmin = FMin::from_minimum(&result, &slf, py)?;
             slf.merrors.clear();
-            slf.scan_fmin = None;
-            let minimizer = slf.build_simplex();
-            let result = minimizer.minimize(&fcn);
-            slf.update_state_from_result(&result);
-            slf.last_minimum = Some(result);
+            slf.store_result(result, fmin);
         }
         Ok(slf.into())
     }
 
-    /// Estimate covariance at the stored minimum.
+    /// Estimate the covariance at the last minimum.
     ///
-    /// # Errors
-    /// Raises `RuntimeError` if no Migrad or Simplex minimum is stored.
+    /// With both an analytical gradient and Hessian, use the current point if
+    /// there is no minimum, or if a value, limit, fixed flag or errordef has
+    /// changed since the last result. This also clears the Minos errors.
     fn hesse(mut slf: PyRefMut<'_, Self>, py: Python<'_>) -> PyResult<Py<Minuit>> {
-        let Some(min) = slf.last_minimum.clone() else {
-            return Err(PyRuntimeError::new_err("Run migrad/simplex first"));
-        };
-
         {
-            let fcn = PythonFCN {
-                fcn: slf.fcn.clone_ref(py),
-                errordef: slf.errordef,
+            let fcn = PythonFCN::new(&slf, py);
+            let analytical = fcn.has_gradient() && fcn.has_hessian();
+            let stored = slf
+                .last_minimum
+                .as_ref()
+                .filter(|min| !analytical || slf.describes_current_point(min));
+            let current;
+            let min = if let Some(min) = stored {
+                min
+            } else if analytical {
+                current = fcn.at_current_point();
+                &current
+            } else {
+                return Err(PyRuntimeError::new_err("Run migrad/simplex first"));
             };
+            let moved = stored.is_none();
             let mut hesse = MnHesse::new().with_strategy(slf.strategy);
             if let Some(max) = slf.max_calls {
                 hesse = hesse.with_max_calls(max);
             }
+            let result = hesse.calculate(&fcn, min);
+            fcn.finish()?;
+            let fmin = FMin::from_minimum(&result, &slf, py)?;
             // Note: unlike migrad/simplex, hesse refines the covariance without
             // invalidating existing Minos errors, so merrors is preserved here
-            // (matches iminuit behavior).
-            let result = hesse.calculate(&fcn, &min);
-            slf.update_state_from_result(&result);
-            slf.last_minimum = Some(result);
+            // (matches iminuit behavior). At another point they no longer apply.
+            if moved {
+                slf.merrors.clear();
+            }
+            slf.store_result(result, fmin);
         }
         Ok(slf.into())
     }
@@ -1195,10 +1265,7 @@ impl Minuit {
                     })
                     .collect()
             };
-            let fcn = PythonFCN {
-                fcn: slf.fcn.clone_ref(py),
-                errordef: slf.errordef,
-            };
+            let fcn = PythonFCN::new(&slf, py);
             let minos = MnMinos::new(&fcn, &min);
             let mut results = Vec::with_capacity(selected.len());
             for (i, name) in selected {
@@ -1222,6 +1289,7 @@ impl Minuit {
                     min: err.min(),
                 });
             }
+            fcn.finish()?;
             for err in results {
                 slf.merrors.insert(err.name.clone(), err);
             }
@@ -1270,14 +1338,11 @@ impl Minuit {
             .max(1e-10);
         let low = v - bound * e;
         let high = v + bound * e;
-        let fcn = PythonFCN {
-            fcn: self.fcn.clone_ref(py),
-            errordef: self.errordef,
-        };
+        let fcn = PythonFCN::new(self, py);
         // Build the grid directly (others held at their fitted values) so the
         // result has exactly `size` points. MnParameterScan returns at least
         // three points, so it cannot honor a smaller `size`.
-        let base_pars: Vec<f64> = self
+        let mut pars: Vec<f64> = self
             .names
             .iter()
             .map(|n| *self.values.get(n).unwrap_or(&0.0))
@@ -1290,11 +1355,11 @@ impl Minuit {
             } else {
                 v
             };
-            let mut pars = base_pars.clone();
             pars[idx] = x;
             xs.push(x);
             fs.push(fcn.value(&pars));
         }
+        fcn.finish()?;
         if subtract_min {
             let fmin_val = fs.iter().copied().fold(f64::INFINITY, f64::min);
             for f in &mut fs {
@@ -1351,11 +1416,9 @@ impl Minuit {
         for i in 0..size {
             let xi = if size > 1 { low + i as f64 * step } else { v };
             xs.push(xi);
-            let fcn = PythonFCN {
-                fcn: self.fcn.clone_ref(py),
-                errordef: self.errordef,
-            };
-            let result = self.build_migrad_with_const(&vname, xi).minimize(&fcn);
+            let fcn = PythonFCN::new(self, py);
+            let result = fcn.minimize(&self.build_migrad_with_const(&vname, xi));
+            fcn.finish()?;
             fs.push(result.fval());
             oks.push(result.is_valid());
         }
@@ -1414,12 +1477,10 @@ impl Minuit {
             .iter()
             .position(|n| *n == y)
             .ok_or_else(|| PyValueError::new_err(format!("Parameter '{y}' not found")))?;
-        let fcn = PythonFCN {
-            fcn: self.fcn.clone_ref(py),
-            errordef: self.errordef,
-        };
+        let fcn = PythonFCN::new(self, py);
         let contours = MnContours::new(&fcn, min).with_strategy(self.strategy);
         let mut pts = contours.points(idx_x, idx_y, size);
+        fcn.finish()?;
         if let Some(first) = pts.first().copied() {
             pts.push(first);
         }
@@ -1496,24 +1557,21 @@ impl Minuit {
             })
             .collect();
         let fmin_val = if subtract_min { min.fval() } else { 0.0 };
-        let fcn = PythonFCN {
-            fcn: self.fcn.clone_ref(py),
-            errordef: self.errordef,
-        };
+        let fcn = PythonFCN::new(self, py);
         let mut fval2d = Array2::<f64>::zeros((size, size));
-        let base_pars: Vec<f64> = self
+        let mut pars: Vec<f64> = self
             .names
             .iter()
             .map(|n| *self.values.get(n).unwrap_or(&0.0))
             .collect();
         for (i, xi) in xg.iter().enumerate() {
             for (j, yj) in yg.iter().enumerate() {
-                let mut pars = base_pars.clone();
                 pars[idx_x] = *xi;
                 pars[idx_y] = *yj;
                 fval2d[[i, j]] = fcn.value(&pars) - fmin_val;
             }
         }
+        fcn.finish()?;
         Ok((
             PyArray1::from_vec(py, xg),
             PyArray1::from_vec(py, yg),
@@ -1526,10 +1584,6 @@ impl Minuit {
     #[expect(
         clippy::too_many_lines,
         reason = "keeps the scan grid search and result flags together"
-    )]
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "the public signature stays as it is"
     )]
     #[expect(
         clippy::cast_possible_truncation,
@@ -1602,10 +1656,7 @@ impl Minuit {
         } else {
             ((ncall as f64).powf(1.0 / nfit as f64) as usize).max(1)
         };
-        let fcn = PythonFCN {
-            fcn: slf.fcn.clone_ref(py),
-            errordef: slf.errordef,
-        };
+        let fcn = PythonFCN::new(&slf, py);
         let mut grids = Vec::with_capacity(slf.names.len());
         for name in &slf.names {
             let v = *slf.values.get(name).unwrap_or(&0.0);
@@ -1641,9 +1692,6 @@ impl Minuit {
             &mut nfcn,
             &fcn,
         );
-        for (name, value) in slf.names.clone().into_iter().zip(best.iter().copied()) {
-            slf.values.insert(name, value);
-        }
         let mut edm = 0.0;
         for (i, name) in slf.names.iter().enumerate() {
             if slf.fixed.contains(name) {
@@ -1677,10 +1725,20 @@ impl Minuit {
                 break;
             }
         }
+        fcn.finish()?;
+        let ndof = slf.get_ndof(py)?;
+        let state = &mut *slf;
+        for (name, value) in state.names.iter().zip(best) {
+            state.values.insert(name.clone(), value);
+        }
         let edm_goal = slf.tolerance * slf.errordef * 0.002;
         let is_valid = edm <= edm_goal;
         slf.last_minimum = None;
-        slf.scan_fmin = Some(FMin {
+        slf.fmin = Some(FMin {
+            ngrad: slf.get_ngrad(),
+            ng2: slf.get_ng2(),
+            nhessian: slf.get_nhessian(),
+            ndof,
             fval: best_f,
             edm,
             nfcn,
@@ -1772,6 +1830,34 @@ impl Minuit {
             }
         }
         m
+    }
+
+    /// Say whether the values, limits, fixed flags and errordef are still those of the result.
+    fn describes_current_point(&self, min: &FunctionMinimum) -> bool {
+        let trafo = min.user_state().params().trafo();
+        min.up().to_bits() == self.errordef.to_bits()
+            && self.names.iter().enumerate().all(|(i, name)| {
+                let p = trafo.parameter(i);
+                let fixed = self.fixed.contains(name);
+                let same_value = self
+                    .values
+                    .get(name)
+                    .is_some_and(|value| value.to_bits() == p.value().to_bits());
+                // A fit drops the limits of a fixed parameter.
+                let same_limits = fixed
+                    || self.limits.get(name).copied().unwrap_or((None, None))
+                        == (
+                            p.has_lower_limit().then(|| p.lower_limit()),
+                            p.has_upper_limit().then(|| p.upper_limit()),
+                        );
+                same_value && same_limits && fixed == p.is_fixed()
+            })
+    }
+
+    fn store_result(&mut self, result: FunctionMinimum, fmin: FMin) {
+        self.update_state_from_result(&result);
+        self.last_minimum = Some(result);
+        self.fmin = Some(fmin);
     }
 
     fn update_state_from_result(&mut self, result: &FunctionMinimum) {

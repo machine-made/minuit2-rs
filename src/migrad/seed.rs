@@ -65,11 +65,10 @@ impl MigradSeedGenerator {
 
         // 1. Get initial internal parameter values
         let int_values = trafo.initial_internal_values();
-        let int_vec = DVector::from_vec(int_values.clone());
 
         // 2. Evaluate FCN at starting point
         let fval = fcn.call(&int_values);
-        let params = MinimumParameters::new(int_vec, fval);
+        let params = MinimumParameters::new(DVector::from_vec(int_values), fval);
 
         // 3. Compute heuristic gradient (no FCN calls — just from step sizes)
         let heuristic_calc = InitialGradientCalculator::new(*strategy);
@@ -147,11 +146,10 @@ impl MigradSeedGenerator {
 
         // 1. Get initial internal parameter values
         let int_values = trafo.initial_internal_values();
-        let int_vec = DVector::from_vec(int_values.clone());
 
         // 2. Evaluate FCN at starting point (needed for EDM calculation)
         let fval = fcn.value(&trafo.transform(&int_values));
-        let params = MinimumParameters::new(int_vec, fval);
+        let params = MinimumParameters::new(DVector::from_vec(int_values), fval);
 
         // The calculator stores a user g2 only when no Hessian exists.
         // The seed stores the Hessian diagonal when a Hessian exists.
