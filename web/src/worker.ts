@@ -92,7 +92,7 @@ scope.onmessage = (event) => {
         scope.postMessage({
           id: request.id,
           ok: true,
-          names: JSON.parse(case_names()),
+          names: JSON.parse(case_names()) as unknown,
         });
         return;
       }
@@ -110,7 +110,7 @@ scope.onmessage = (event) => {
         scope.postMessage({
           id: request.id,
           ok: true,
-          profile: JSON.parse(json),
+          profile: JSON.parse(json) as unknown,
           ms: performance.now() - started,
         });
         return;
@@ -129,7 +129,7 @@ scope.onmessage = (event) => {
         scope.postMessage({
           id: request.id,
           ok: true,
-          contour: JSON.parse(json),
+          contour: JSON.parse(json) as unknown,
           ms: performance.now() - started,
         });
         return;
@@ -160,7 +160,7 @@ scope.onmessage = (event) => {
       scope.postMessage({
         id: request.id,
         ok: true,
-        result: JSON.parse(json),
+        result: JSON.parse(json) as unknown,
         ms: performance.now() - started,
       });
     } catch (error) {

@@ -96,6 +96,16 @@ pub trait FCN {
     fn has_g2(&self) -> bool {
         false
     }
+
+    /// Can numerical Hesse skip the mixed derivative for this pair?
+    ///
+    /// The indices refer to the original parameter list, including fixed
+    /// parameters. Return `true` only if the derivative is zero **everywhere**,
+    /// in either order. A zero at the minimum alone is insufficient. Hesse
+    /// never asks about diagonal entries. The default evaluates every pair.
+    fn second_derivative_always_vanishes(&self, _i: usize, _j: usize) -> bool {
+        false
+    }
 }
 
 /// Blanket impl: any `Fn(&[f64]) -> f64` is a valid FCN with `error_def` = 1.0.
@@ -136,6 +146,7 @@ mod tests {
         let f = |x: &[f64]| x[0] * x[0] + x[1] * x[1];
         assert!((FCN::value(&f, &[3.0, 4.0]) - 25.0).abs() < 1e-15);
         assert!((f.error_def() - 1.0).abs() < 1e-15);
+        assert!(!f.second_derivative_always_vanishes(0, 1));
     }
 
     #[test]

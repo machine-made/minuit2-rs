@@ -13,6 +13,8 @@ from iminuit._core import MnStrategy
 module_spec = importlib.util.spec_from_file_location(
     "compare_cases", Path(__file__).with_name("cases.py")
 )
+if module_spec is None or module_spec.loader is None:
+    raise ImportError("Cannot load cases.py")
 cases = importlib.util.module_from_spec(module_spec)
 sys.modules[module_spec.name] = cases
 module_spec.loader.exec_module(cases)

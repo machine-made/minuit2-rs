@@ -12,6 +12,8 @@ import pytest
 _spec = importlib.util.spec_from_file_location(
     "compare_cases", Path(__file__).with_name("cases.py")
 )
+if _spec is None or _spec.loader is None:
+    raise ImportError("Cannot load cases.py")
 cases_module = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = cases_module
 _spec.loader.exec_module(cases_module)

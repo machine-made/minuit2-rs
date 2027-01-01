@@ -27,7 +27,9 @@ Model = Callable[[Sequence[float], float], float]
 
 
 def rational(p: Sequence[float], x: float) -> float:
-    return (p[0] + p[1] * x + p[2] * x**2 + p[3] * x**3) / (1 + p[4] * x + p[5] * x**2 + p[6] * x**3)
+    return (p[0] + p[1] * x + p[2] * x**2 + p[3] * x**3) / (
+        1 + p[4] * x + p[5] * x**2 + p[6] * x**3
+    )
 
 
 def saturation(p: Sequence[float], x: float) -> float:
@@ -43,7 +45,9 @@ def cycles(p: Sequence[float], x: float) -> float:
     def cycle(a: float, b: float, period: float) -> float:
         return a * cos(2 * pi * x / period) + b * sin(2 * pi * x / period)
 
-    return p[0] + cycle(p[1], p[2], 12) + cycle(p[4], p[5], p[3]) + cycle(p[7], p[8], p[6])
+    return (
+        p[0] + cycle(p[1], p[2], 12) + cycle(p[4], p[5], p[3]) + cycle(p[7], p[8], p[6])
+    )
 
 
 MODELS: dict[str, Model] = {
@@ -53,7 +57,9 @@ MODELS: dict[str, Model] = {
     "Lanczos3": lambda p, x: sum(p[i] * exp(-p[i + 1] * x) for i in (0, 2, 4)),
     "Gauss1": peaks,
     "ENSO": cycles,
-    "Kirby2": lambda p, x: (p[0] + p[1] * x + p[2] * x**2) / (1 + p[3] * x + p[4] * x**2),
+    "Kirby2": lambda p, x: (
+        (p[0] + p[1] * x + p[2] * x**2) / (1 + p[3] * x + p[4] * x**2)
+    ),
     "Hahn1": rational,
     "MGH09": lambda p, x: p[0] * (x**2 + x * p[1]) / (x**2 + x * p[2] + p[3]),
     "Thurber": rational,
@@ -68,13 +74,22 @@ def solved(name: str, model: Model, repeats: int) -> list[bool]:
     # The first "Data:" line describes the columns, the second one is the head of the table.
     header, table = re.split(r"\nData:\s+y.*", (DATA / f"{name}.dat").read_text())
     # Start 1, start 2, certified value and standard deviation of each parameter.
-    rows = [line.split("=")[1].split() for line in header.splitlines() if re.match(r"\s*b\d+\s*=", line)]
-    first, second, certified, deviations = zip(*([float(v) for v in row[:4]] for row in rows))
+    rows = [
+        line.split("=")[1].split()
+        for line in header.splitlines()
+        if re.match(r"\s*b\d+\s*=", line)
+    ]
+    first, second, certified, deviations = zip(
+        *([float(v) for v in row[:4]] for row in rows)
+    )
     found = re.search(r"Residual Standard Deviation:\s*(\S+)", header)
     if found is None:
         raise ValueError(f"{name}: no residual standard deviation")
     sigma = float(found[1])
-    points = [(float(x), float(y)) for y, x in (line.split() for line in table.splitlines() if line.strip())]
+    points = [
+        (float(x), float(y))
+        for y, x in (line.split() for line in table.splitlines() if line.strip())
+    ]
 
     def cost(p: Sequence[float]) -> float:
         try:
@@ -96,8 +111,15 @@ def main() -> None:
     print(f"iminuit {iminuit.__version__}")
     for repeats in (1, 5):
         results = {name: solved(name, model, repeats) for name, model in MODELS.items()}
-        missed = [f"{name} start {i + 1}" for name, both in results.items() for i, ok in enumerate(both) if not ok]
-        print(f"iterate={repeats}: {2 * len(MODELS) - len(missed)} of {2 * len(MODELS)}, missed: {', '.join(missed)}")
+        missed = [
+            f"{name} start {i + 1}"
+            for name, both in results.items()
+            for i, ok in enumerate(both)
+            if not ok
+        ]
+        print(
+            f"iterate={repeats}: {2 * len(MODELS) - len(missed)} of {2 * len(MODELS)}, missed: {', '.join(missed)}"
+        )
 
 
 if __name__ == "__main__":

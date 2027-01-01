@@ -1,0 +1,77 @@
+{
+  "reference": {
+    "repo": "https://github.com/root-project/root",
+    "subdir": "math/minuit2",
+    "tag": "v6-42-02",
+    "commit": "acbca62c4483b48d544f72e1c2a7c5483fe524ab"
+  },
+  "parity_rules": {
+    "exact": {
+      "kind": "exact",
+      "reason": "Both ROOT builds agree on fit validity, error products and the integer call count."
+    },
+    "objective": {
+      "kind": "measured",
+      "atol": 1e-17,
+      "reason": "The largest pre-port difference in fval or EDM was 1.42e-18 for the original bounded probe. Round up to the next power of ten."
+    },
+    "rounding": {
+      "kind": "measured",
+      "atol": 1e-15,
+      "reason": "Differences in the parameters and analytical covariance or errors were at most 2.23e-16 in the original probe. Round up to the next power of ten."
+    },
+    "numerical_hesse": {
+      "kind": "measured",
+      "atol": 1e-12,
+      "reason": "With only diagonal curvature, numerical Hesse amplified the difference to 7.10e-13 in the original covariance. Round up to the next power of ten."
+    }
+  },
+  "workloads": [
+    {
+      "id": "quadratic3_limited_g2_migrad",
+      "description": "Analytical gradient and diagonal curvature with two-sided, lower and upper bounds.",
+      "tolerances": {
+        "fval_abs": 1e-17,
+        "edm_abs": 1e-17,
+        "param_abs": 1e-15,
+        "error_abs": 1e-12,
+        "cov_abs": 1e-12,
+        "nfcn_rel_warn": 0
+      },
+      "parity": {
+        "covariance": "numerical_hesse",
+        "edm": "objective",
+        "errors": "numerical_hesse",
+        "fval": "objective",
+        "has_covariance": "exact",
+        "has_minos": "exact",
+        "nfcn": "exact",
+        "params": "rounding",
+        "valid": "exact"
+      }
+    },
+    {
+      "id": "quadratic3_limited_hessian_hesse",
+      "description": "Analytical Hessian after Migrad with two-sided, lower and upper bounds.",
+      "tolerances": {
+        "fval_abs": 1e-17,
+        "edm_abs": 1e-17,
+        "param_abs": 1e-15,
+        "error_abs": 1e-15,
+        "cov_abs": 1e-15,
+        "nfcn_rel_warn": 0
+      },
+      "parity": {
+        "covariance": "rounding",
+        "edm": "objective",
+        "errors": "rounding",
+        "fval": "objective",
+        "has_covariance": "exact",
+        "has_minos": "exact",
+        "nfcn": "exact",
+        "params": "rounding",
+        "valid": "exact"
+      }
+    }
+  ]
+}

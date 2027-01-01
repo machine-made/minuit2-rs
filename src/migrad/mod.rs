@@ -38,6 +38,11 @@ pub struct MnMigrad {
 }
 
 impl MnMigrad {
+    #[cfg(feature = "python")]
+    pub(crate) fn transformation(&self) -> &crate::user_transformation::MnUserTransformation {
+        self.params.trafo()
+    }
+
     /// Create a new Migrad minimizer with default settings.
     #[must_use]
     pub fn new() -> Self {
@@ -164,12 +169,12 @@ impl MnMigrad {
     pub fn minimize(&self, fcn: &dyn FCN) -> FunctionMinimum {
         let n = self.params.variable_parameters();
         let max_fcn = self.max_fcn.unwrap_or_else(|| default_max_fcn(n));
-        let trafo = self.params.trafo().clone();
+        let trafo = self.params.trafo();
 
-        let mn_fcn = MnFcn::new(fcn, &trafo);
+        let mn_fcn = MnFcn::new(fcn, trafo);
         minimizer::VariableMetricMinimizer::minimize_from(
             &mn_fcn,
-            &trafo,
+            trafo,
             &self.strategy,
             max_fcn,
             self.tolerance,
@@ -201,11 +206,10 @@ impl MnMigrad {
     pub fn minimize_grad(&self, fcn: &dyn FCNGradient) -> FunctionMinimum {
         let n = self.params.variable_parameters();
         let max_fcn = self.max_fcn.unwrap_or_else(|| default_max_fcn(n));
-        let trafo = self.params.trafo().clone();
 
         minimizer::VariableMetricMinimizer::minimize_with_gradient(
             fcn,
-            &trafo,
+            self.params.trafo(),
             &self.strategy,
             max_fcn,
             self.tolerance,

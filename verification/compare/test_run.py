@@ -6,6 +6,8 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location(
     "compare_run", Path(__file__).with_name("run.py")
 )
+if spec is None or spec.loader is None:
+    raise ImportError("Cannot load run.py")
 harness = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(harness)
 

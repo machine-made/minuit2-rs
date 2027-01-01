@@ -26,10 +26,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_WORKLOADS = REPO_ROOT / "verification" / "workloads" / "root_minuit2_v6_36_08.json"
-DEFAULT_REF_BIN = REPO_ROOT / "third_party" / "root_ref_build" / "ref_runner" / "ref_runner"
+DEFAULT_WORKLOADS = (
+    REPO_ROOT / "verification" / "workloads" / "root_minuit2_v6_36_08.json"
+)
+DEFAULT_REF_BIN = (
+    REPO_ROOT / "third_party" / "root_ref_build" / "ref_runner" / "ref_runner"
+)
 DEFAULT_REPORT_DIR = REPO_ROOT / "reports" / "verification"
 
 
@@ -95,7 +98,8 @@ def contour_distance(ref: list[list[float]], rust: list[list[float]]) -> float:
     if not ref:
         return 0.0
     return min(
-        max(math.dist(a, b) for a, b in zip(ref, rust[start:] + rust[:start])) for start in range(len(rust))
+        max(math.dist(a, b) for a, b in zip(ref, rust[start:] + rust[:start]))
+        for start in range(len(rust))
     )
 
 
@@ -110,7 +114,10 @@ def curved2(x: float, y: float) -> float:
     return (dx * dx - 1.9 * dx * dy + dy * dy) / 0.0975
 
 
-CONTOUR_OBJECTIVES = {"quadratic2_contours_01": quadratic2, "curved2_contours_01": curved2}
+CONTOUR_OBJECTIVES = {
+    "quadratic2_contours_01": quadratic2,
+    "curved2_contours_01": curved2,
+}
 
 
 def level_miss(result: dict[str, Any]) -> float:
@@ -124,7 +131,11 @@ def contour_issues(result: dict[str, Any], tol: dict[str, float]) -> list[str]:
     """Return what is wrong with the contour of one program, without a look at the other one."""
     contour = result["contour"]
     points = contour["points"]
-    issues = [f"{flag} is false" for flag in ("xMinosValid", "yMinosValid") if not contour[flag]]
+    issues = [
+        f"{flag} is false"
+        for flag in ("xMinosValid", "yMinosValid")
+        if not contour[flag]
+    ]
     if len(points) != tol["contour_points"]:
         issues.append(f"has {len(points)} points, not {tol['contour_points']}")
     # `max` and `min` can skip NaN, so the distances cannot show it.
@@ -135,7 +146,9 @@ def contour_issues(result: dict[str, Any], tol: dict[str, float]) -> list[str]:
     return issues
 
 
-def compare(ref: dict[str, Any], rust: dict[str, Any], tol: dict[str, float]) -> DiffOutcome:
+def compare(
+    ref: dict[str, Any], rust: dict[str, Any], tol: dict[str, float]
+) -> DiffOutcome:
     issues: list[str] = []
     warnings: list[str] = []
 
@@ -158,7 +171,9 @@ def compare(ref: dict[str, Any], rust: dict[str, Any], tol: dict[str, float]) ->
     if not math.isfinite(max_param_abs):
         issues.append("parameter vector size mismatch")
     elif max_param_abs > float(tol.get("param_abs", 0.0)):
-        issues.append(f"param max abs diff {max_param_abs:.3e} > {tol.get('param_abs')}")
+        issues.append(
+            f"param max abs diff {max_param_abs:.3e} > {tol.get('param_abs')}"
+        )
 
     max_error_abs = 0.0
     if "error_abs" in tol:
@@ -168,14 +183,18 @@ def compare(ref: dict[str, Any], rust: dict[str, Any], tol: dict[str, float]) ->
         if not math.isfinite(max_error_abs):
             issues.append("error vector size mismatch")
         elif max_error_abs > float(tol["error_abs"]):
-            issues.append(f"error max abs diff {max_error_abs:.3e} > {tol['error_abs']}")
+            issues.append(
+                f"error max abs diff {max_error_abs:.3e} > {tol['error_abs']}"
+            )
 
     max_cov_abs = 0.0
     if "cov_abs" in tol:
         ref_has_cov = bool(ref.get("has_covariance", False))
         rust_has_cov = bool(rust.get("has_covariance", False))
         if ref_has_cov != rust_has_cov:
-            issues.append(f"covariance presence mismatch ref={ref_has_cov} rust={rust_has_cov}")
+            issues.append(
+                f"covariance presence mismatch ref={ref_has_cov} rust={rust_has_cov}"
+            )
         elif ref_has_cov and rust_has_cov:
             cov_ref = ref.get("covariance", [])
             cov_rust = rust.get("covariance", [])
@@ -189,15 +208,21 @@ def compare(ref: dict[str, Any], rust: dict[str, Any], tol: dict[str, float]) ->
         ref_has_minos = bool(ref.get("has_minos", False))
         rust_has_minos = bool(rust.get("has_minos", False))
         if ref_has_minos != rust_has_minos:
-            issues.append(f"minos presence mismatch ref={ref_has_minos} rust={rust_has_minos}")
+            issues.append(
+                f"minos presence mismatch ref={ref_has_minos} rust={rust_has_minos}"
+            )
         elif ref_has_minos and rust_has_minos:
             minos_tol = float(tol["minos_abs"])
             ref_m = ref.get("minos") or {}
             rust_m = rust.get("minos") or {}
             if bool(ref_m.get("valid", False)) != bool(rust_m.get("valid", False)):
                 issues.append("minos validity mismatch")
-            lower_abs = abs(float(ref_m.get("lower", 0.0)) - float(rust_m.get("lower", 0.0)))
-            upper_abs = abs(float(ref_m.get("upper", 0.0)) - float(rust_m.get("upper", 0.0)))
+            lower_abs = abs(
+                float(ref_m.get("lower", 0.0)) - float(rust_m.get("lower", 0.0))
+            )
+            upper_abs = abs(
+                float(ref_m.get("upper", 0.0)) - float(rust_m.get("upper", 0.0))
+            )
             minos_abs = max(lower_abs, upper_abs)
             if minos_abs > minos_tol:
                 issues.append(f"minos max abs diff {minos_abs:.3e} > {minos_tol}")
@@ -210,12 +235,18 @@ def compare(ref: dict[str, Any], rust: dict[str, Any], tol: dict[str, float]) ->
             issues.append("contour missing")
         else:
             for name, result in (("ref", ref), ("rust", rust)):
-                issues.extend(f"{name} contour {issue}" for issue in contour_issues(result, tol))
+                issues.extend(
+                    f"{name} contour {issue}" for issue in contour_issues(result, tol)
+                )
             contour_abs = contour_distance(ref_c["points"], rust_c["points"])
             if not math.isfinite(contour_abs):
-                issues.append(f"contour size mismatch ref={len(ref_c['points'])} rust={len(rust_c['points'])}")
+                issues.append(
+                    f"contour size mismatch ref={len(ref_c['points'])} rust={len(rust_c['points'])}"
+                )
             elif not contour_abs <= float(tol["contour_abs"]):
-                issues.append(f"contour max distance {contour_abs:.3e} > {tol['contour_abs']}")
+                issues.append(
+                    f"contour max distance {contour_abs:.3e} > {tol['contour_abs']}"
+                )
 
     nfcn_ref = float(ref.get("nfcn", 0.0))
     nfcn_rust = float(rust.get("nfcn", 0.0))
@@ -224,7 +255,9 @@ def compare(ref: dict[str, Any], rust: dict[str, Any], tol: dict[str, float]) ->
     if nfcn_rel > nfcn_rel_warn:
         nfcn_waiver = tol.get("nfcn_rel_waiver")
         if isinstance(nfcn_waiver, str) and nfcn_waiver.strip():
-            warnings.append(f"waived nfcn relative diff {nfcn_rel:.3f} > {nfcn_rel_warn}: {nfcn_waiver.strip()}")
+            warnings.append(
+                f"waived nfcn relative diff {nfcn_rel:.3f} > {nfcn_rel_warn}: {nfcn_waiver.strip()}"
+            )
         else:
             warnings.append(f"nfcn relative diff {nfcn_rel:.3f} > {nfcn_rel_warn}")
 
@@ -252,15 +285,23 @@ def compare(ref: dict[str, Any], rust: dict[str, Any], tol: dict[str, float]) ->
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Compare ROOT Minuit2 reference runner against Rust runner")
-    parser.add_argument("--workloads", default=str(DEFAULT_WORKLOADS), help="Path to workload JSON")
-    parser.add_argument("--ref-bin", default=str(DEFAULT_REF_BIN), help="Path to reference C++ runner")
+    parser = argparse.ArgumentParser(
+        description="Compare ROOT Minuit2 reference runner against Rust runner"
+    )
+    parser.add_argument(
+        "--workloads", default=str(DEFAULT_WORKLOADS), help="Path to workload JSON"
+    )
+    parser.add_argument(
+        "--ref-bin", default=str(DEFAULT_REF_BIN), help="Path to reference C++ runner"
+    )
     parser.add_argument(
         "--rust-cmd",
         default="cargo run --quiet --bin ref_compare_runner -- --workload",
         help="Rust command prefix; workload id is appended as final argument",
     )
-    parser.add_argument("--report-dir", default=str(DEFAULT_REPORT_DIR), help="Output report directory")
+    parser.add_argument(
+        "--report-dir", default=str(DEFAULT_REPORT_DIR), help="Output report directory"
+    )
     return parser.parse_args()
 
 
@@ -366,7 +407,9 @@ def main() -> int:
     for row in rows:
         issues = row["issues"] if row["issues"] else "-"
         warnings = row["warnings"] if row["warnings"] else "-"
-        lines.append(f"| `{row['workload']}` | `{row['status']}` | {issues} | {warnings} |")
+        lines.append(
+            f"| `{row['workload']}` | `{row['status']}` | {issues} | {warnings} |"
+        )
 
     lines.extend(
         [
@@ -387,9 +430,14 @@ def main() -> int:
     summary_path = report_dir / "diff_summary.md"
     summary_path.write_text("\n".join(lines) + "\n")
 
-    print(f"Wrote {csv_path.relative_to(REPO_ROOT)}")
-    print(f"Wrote {summary_path.relative_to(REPO_ROOT)}")
-    print(f"Status counts: pass={counts['pass']} warn={counts['warn']} fail={counts['fail']}")
+    display_dir = report_dir.resolve()
+    if display_dir.is_relative_to(REPO_ROOT):
+        display_dir = display_dir.relative_to(REPO_ROOT)
+    print(f"Wrote {display_dir / csv_path.name}")
+    print(f"Wrote {display_dir / summary_path.name}")
+    print(
+        f"Status counts: pass={counts['pass']} warn={counts['warn']} fail={counts['fail']}"
+    )
     return 1 if counts["fail"] else 0
 
 

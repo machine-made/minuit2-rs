@@ -165,7 +165,11 @@ class ComparisonTests(unittest.TestCase):
         for points, passes in ((grid, True), (grid[1:], False), (grid[:2], False)):
             with self.subTest(points=points):
                 results = compare_workload(
-                    "sample", root, {**root, **rust, "points": points}, rules, scan_parameter=1
+                    "sample",
+                    root,
+                    {**root, **rust, "points": points},
+                    rules,
+                    scan_parameter=1,
                 )
                 failed = any(result.first_failures for result in results)
                 self.assertEqual(not failed, passes)

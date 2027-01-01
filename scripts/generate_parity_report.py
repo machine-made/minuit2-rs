@@ -18,8 +18,8 @@ Method:
 
 from __future__ import annotations
 
-import csv
 import argparse
+import csv
 import re
 import subprocess
 import sys
@@ -29,7 +29,6 @@ import urllib.request
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INVENTORY_PATH = REPO_ROOT / "INVENTORY.md"
@@ -82,7 +81,11 @@ MANUAL_BASE_TO_RUST = {
     "AnalyticalGradientCalculator": ["src/gradient/analytical.rs"],
     "BFGSErrorUpdator": ["src/migrad/builder.rs"],
     "BasicFunctionGradient": ["src/minimum/gradient.rs"],
-    "BasicFunctionMinimum": ["src/minimum/mod.rs", "src/minimum/error.rs", "src/user_parameter_state.rs"],
+    "BasicFunctionMinimum": [
+        "src/minimum/mod.rs",
+        "src/minimum/error.rs",
+        "src/user_parameter_state.rs",
+    ],
     "BasicMinimumError": ["src/minimum/error.rs"],
     "BasicMinimumParameters": ["src/minimum/parameters.rs"],
     "BasicMinimumSeed": ["src/minimum/seed.rs"],
@@ -95,11 +98,19 @@ MANUAL_BASE_TO_RUST = {
     "FCNGradientBase": ["src/fcn.rs"],
     "FunctionGradient": ["src/minimum/gradient.rs"],
     "FunctionMinimizer": ["src/migrad/minimizer.rs", "src/simplex/minimizer.rs"],
-    "FunctionMinimum": ["src/minimum/mod.rs", "src/minimum/error.rs", "src/user_parameter_state.rs"],
+    "FunctionMinimum": [
+        "src/minimum/mod.rs",
+        "src/minimum/error.rs",
+        "src/user_parameter_state.rs",
+    ],
     "GradientCalculator": ["src/gradient/mod.rs"],
     "HessianGradientCalculator": ["src/hesse/gradient.rs"],
     "InitialGradientCalculator": ["src/gradient/initial.rs"],
-    "MinimumBuilder": ["src/migrad/builder.rs", "src/simplex/builder.rs", "src/minimize/mod.rs"],
+    "MinimumBuilder": [
+        "src/migrad/builder.rs",
+        "src/simplex/builder.rs",
+        "src/minimize/mod.rs",
+    ],
     "MinimumError": ["src/minimum/error.rs"],
     "MinimumErrorUpdator": ["src/migrad/builder.rs"],
     "MinimumParameters": ["src/minimum/parameters.rs"],
@@ -138,7 +149,11 @@ MANUAL_BASE_TO_RUST = {
     "MnTraceObject": [],
     "MnUserCovariance": ["src/user_covariance.rs"],
     "MnUserFcn": ["src/mn_fcn.rs", "src/fcn.rs"],
-    "MnUserParameterState": ["src/user_parameter_state.rs", "src/user_parameters.rs", "src/user_transformation.rs"],
+    "MnUserParameterState": [
+        "src/user_parameter_state.rs",
+        "src/user_parameters.rs",
+        "src/user_transformation.rs",
+    ],
     "MnUserParameters": ["src/user_parameters.rs"],
     "MnUserTransformation": ["src/user_transformation.rs", "src/user_parameters.rs"],
     "MnVectorTransform": ["src/user_transformation.rs"],
@@ -233,7 +248,12 @@ def repo_git_url(repo_slug: str) -> str:
 def resolve_git_ref(repo_slug: str, ref: str) -> str:
     url = repo_git_url(repo_slug)
     # Resolve annotated tags to the peeled commit first.
-    for query in [f"refs/tags/{ref}^{{}}", f"refs/tags/{ref}", f"refs/heads/{ref}", ref]:
+    for query in [
+        f"refs/tags/{ref}^{{}}",
+        f"refs/tags/{ref}",
+        f"refs/heads/{ref}",
+        ref,
+    ]:
         output = run(["git", "ls-remote", url, query])
         if output:
             return output.split()[0]
@@ -264,7 +284,7 @@ def parse_inventory_port_files() -> list[UpstreamFile]:
         if not m:
             continue
         rel = m.group(1).strip()
-        if not (rel.startswith("inc/") or rel.startswith("src/")):
+        if not rel.startswith(("inc/", "src/")):
             continue
         basename = re.sub(r"\.(h|hpp|cxx|cpp|cc)$", "", rel.split("/")[-1])
         files.append(UpstreamFile(path=rel, basename=basename))
@@ -275,8 +295,16 @@ def parse_inventory_port_files() -> list[UpstreamFile]:
     return list(unique.values())
 
 
-def download_upstream_file(repo_slug: str, subdir: str, commit: str, rel_path: str) -> Path:
-    cache_path = CACHE_DIR / repo_slug.replace("/", "__") / subdir.replace("/", "__") / commit / rel_path
+def download_upstream_file(
+    repo_slug: str, subdir: str, commit: str, rel_path: str
+) -> Path:
+    cache_path = (
+        CACHE_DIR
+        / repo_slug.replace("/", "__")
+        / subdir.replace("/", "__")
+        / commit
+        / rel_path
+    )
     if cache_path.exists():
         return cache_path
     cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -293,7 +321,7 @@ def download_upstream_file(repo_slug: str, subdir: str, commit: str, rel_path: s
 
 
 def strip_cpp_comments(source: str) -> str:
-    source = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
+    source = re.sub(r"/\*.*?\*/", "", source, flags=re.DOTALL)
     source = re.sub(r"//.*", "", source)
     return source
 
@@ -365,38 +393,47 @@ def extract_cpp_symbols(path: Path, basename: str) -> list[Symbol]:
         in_class_scope = bool(class_depth_stack)
         allowed_scope = depth == 0 or in_class_scope
 
-        if allowed_scope and "(" in line:
-            # probable signature starts
-            if re.match(r"^\s*(?:inline|virtual|static|constexpr|friend|explicit|extern|template|[A-Za-z_~])", raw):
-                start = i + 1
-                sig = raw.strip()
-                # Multi-line declaration with return type above, e.g.
-                #   virtual MinimumSeed
-                #   operator()(...) const = 0;
-                if re.match(r"^\s*operator", raw) and i > 0:
-                    prev = lines[i - 1].strip()
-                    if prev and "(" not in prev and not re.search(r"[;{}]$", prev):
-                        sig = prev + " " + sig
-                        start = i
-                j = i
-                while j + 1 < n and ")" not in sig:
+        # probable signature starts
+        if (
+            allowed_scope
+            and "(" in line
+            and re.match(
+                r"^\s*(?:inline|virtual|static|constexpr|friend|explicit|extern|template|[A-Za-z_~])",
+                raw,
+            )
+        ):
+            start = i + 1
+            sig = raw.strip()
+            # Multi-line declaration with return type above, e.g.
+            #   virtual MinimumSeed
+            #   operator()(...) const = 0;
+            if re.match(r"^\s*operator", raw) and i > 0:
+                prev = lines[i - 1].strip()
+                if prev and "(" not in prev and not re.search(r"[;{}]$", prev):
+                    sig = prev + " " + sig
+                    start = i
+            j = i
+            while j + 1 < n and ")" not in sig:
+                j += 1
+                sig += " " + lines[j].strip()
+            # consume trailing qualifiers / symbols if needed
+            while j + 1 < n and not re.search(r"(;|\{|:|}\s*;?)\s*$", sig):
+                if re.match(
+                    r"^\s*(?:const|override|final|noexcept|->|\{|:|;|=)",
+                    lines[j + 1],
+                ):
                     j += 1
                     sig += " " + lines[j].strip()
-                # consume trailing qualifiers / symbols if needed
-                while j + 1 < n and not re.search(r"(;|\{|:|}\s*;?)\s*$", sig):
-                    if re.match(r"^\s*(?:const|override|final|noexcept|->|\{|:|;|=)", lines[j + 1]):
-                        j += 1
-                        sig += " " + lines[j].strip()
-                    else:
-                        break
-                candidates.append((start, sig))
-                # advance depth across consumed lines
-                for k in range(i, j + 1):
-                    depth += lines[k].count("{") - lines[k].count("}")
-                    while class_depth_stack and depth < class_depth_stack[-1]:
-                        class_depth_stack.pop()
-                i = j + 1
-                continue
+                else:
+                    break
+            candidates.append((start, sig))
+            # advance depth across consumed lines
+            for k in range(i, j + 1):
+                depth += lines[k].count("{") - lines[k].count("}")
+                while class_depth_stack and depth < class_depth_stack[-1]:
+                    class_depth_stack.pop()
+            i = j + 1
+            continue
 
         depth += raw.count("{") - raw.count("}")
         while class_depth_stack and depth < class_depth_stack[-1]:
@@ -422,10 +459,9 @@ def extract_cpp_symbols(path: Path, basename: str) -> list[Symbol]:
         short_name = raw_name.split("::")[-1].strip()
         if short_name in CPP_KEYWORDS:
             continue
-        if short_name.startswith("~"):
-            # Keep destructor only if it belongs to the target class basename.
-            if short_name[1:] != basename:
-                continue
+        # Keep destructor only if it belongs to the target class basename.
+        if short_name.startswith("~") and short_name[1:] != basename:
+            continue
         if not re.match(r"^[A-Za-z_]|^operator", short_name):
             continue
         # For constructor pattern, keep only if it is really this class ctor/dtor.
@@ -436,7 +472,13 @@ def extract_cpp_symbols(path: Path, basename: str) -> list[Symbol]:
         if key in seen_line_name:
             continue
         seen_line_name.add(key)
-        symbols.append(Symbol(name=short_name, line=line_no, param_count=estimate_param_count(m.group("params"))))
+        symbols.append(
+            Symbol(
+                name=short_name,
+                line=line_no,
+                param_count=estimate_param_count(m.group("params")),
+            )
+        )
 
     # Deduplicate per basename by (name, arity), preferring earliest line.
     by_key: dict[tuple[str, int], Symbol] = {}
@@ -496,7 +538,9 @@ def alternative_upstream_names(name: str, basename: str) -> list[str]:
     return out
 
 
-def extract_rust_symbols() -> tuple[list[RustSymbol], dict[str, list[RustSymbol]], dict[str, list[RustSymbol]]]:
+def extract_rust_symbols() -> tuple[
+    list[RustSymbol], dict[str, list[RustSymbol]], dict[str, list[RustSymbol]]
+]:
     symbols: list[RustSymbol] = []
     by_file: dict[str, list[RustSymbol]] = defaultdict(list)
     by_norm: dict[str, list[RustSymbol]] = defaultdict(list)
@@ -519,7 +563,9 @@ def extract_rust_symbols() -> tuple[list[RustSymbol], dict[str, list[RustSymbol]
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Generate function-level parity report artifacts")
+    parser = argparse.ArgumentParser(
+        description="Generate function-level parity report artifacts"
+    )
     parser.add_argument(
         "--repo",
         default=DEFAULT_UPSTREAM_REPO,
@@ -591,9 +637,12 @@ def main() -> int:
                 # Prefer source definitions over headers if available.
                 old_is_src = old_path.startswith("src/")
                 new_is_src = uf.path.startswith("src/")
-                if new_is_src and not old_is_src:
-                    extracted[key] = (sym, uf.path)
-                elif new_is_src == old_is_src and sym.line < old_sym.line:
+                if (
+                    new_is_src
+                    and not old_is_src
+                    or new_is_src == old_is_src
+                    and sym.line < old_sym.line
+                ):
                     extracted[key] = (sym, uf.path)
 
         extracted_symbol_count += len(extracted)
@@ -605,7 +654,9 @@ def main() -> int:
                     "upstream_subdir": subdir,
                     "upstream_ref": ref,
                     "upstream_commit": commit,
-                    "upstream_file": ";".join(sorted({f.path for f in file_groups[basename]})),
+                    "upstream_file": ";".join(
+                        sorted({f.path for f in file_groups[basename]})
+                    ),
                     "upstream_symbol": "<no_symbol_extracted>",
                     "upstream_line": "",
                     "rust_file": ";".join(sorted(candidates)),
@@ -663,7 +714,7 @@ def main() -> int:
                 rationale = "symbol name match"
             elif candidate_matches and len(candidate_matches) > 1:
                 # Keep one evidence line, but mark for review.
-                match = sorted(candidate_matches, key=lambda m: (m.file, m.line, m.name))[0]
+                match = min(candidate_matches, key=lambda m: (m.file, m.line, m.name))
                 rust_file = match.file
                 rust_symbol = match.name
                 rust_line = str(match.line)
@@ -672,10 +723,16 @@ def main() -> int:
             else:
                 if is_ctor or is_dtor or is_operator:
                     status = "intentionally-skipped"
-                    rationale = "constructor/destructor/operator handled idiomatically in Rust"
+                    rationale = (
+                        "constructor/destructor/operator handled idiomatically in Rust"
+                    )
                     # provide a best-effort constructor evidence if available
                     for rust_file_candidate in sorted(candidates):
-                        ctor_candidates = [rs for rs in rust_by_file.get(rust_file_candidate, []) if rs.name in {"new", "default"}]
+                        ctor_candidates = [
+                            rs
+                            for rs in rust_by_file.get(rust_file_candidate, [])
+                            if rs.name in {"new", "default"}
+                        ]
                         if ctor_candidates:
                             rs = ctor_candidates[0]
                             rust_file = rs.file
@@ -710,9 +767,13 @@ def main() -> int:
             )
 
     if not rows:
-        raise RuntimeError("parity report produced zero rows; refusing to overwrite report artifacts")
+        raise RuntimeError(
+            "parity report produced zero rows; refusing to overwrite report artifacts"
+        )
     if extracted_symbol_count == 0:
-        raise RuntimeError("extracted zero upstream symbols; refusing to overwrite report artifacts")
+        raise RuntimeError(
+            "extracted zero upstream symbols; refusing to overwrite report artifacts"
+        )
 
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -858,7 +919,9 @@ def main() -> int:
     print(f"Wrote {gaps_md.relative_to(REPO_ROOT)}")
     print(f"Wrote {missing_csv.relative_to(REPO_ROOT)}")
     print(f"Wrote {review_csv.relative_to(REPO_ROOT)}")
-    print(f"Status counts: implemented={implemented} missing={missing} needs-review={review} intentionally-skipped={skipped}")
+    print(
+        f"Status counts: implemented={implemented} missing={missing} needs-review={review} intentionally-skipped={skipped}"
+    )
     return 0
 
 

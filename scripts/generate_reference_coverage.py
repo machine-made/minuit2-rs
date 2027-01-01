@@ -24,9 +24,10 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_WORKLOADS = REPO_ROOT / "verification" / "workloads" / "root_minuit2_v6_36_08.json"
+DEFAULT_WORKLOADS = (
+    REPO_ROOT / "verification" / "workloads" / "root_minuit2_v6_36_08.json"
+)
 DEFAULT_REPORT_DIR = REPO_ROOT / "reports" / "verification" / "reference_coverage"
 DEFAULT_ROOT_TAG = "v6-36-08"
 
@@ -52,10 +53,23 @@ def which_llvm_tool(tool: str) -> list[str]:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Generate C++ reference coverage for ROOT Minuit2")
-    parser.add_argument("--root-tag", default=DEFAULT_ROOT_TAG, help="ROOT tag to check out")
-    parser.add_argument("--workloads", default=str(DEFAULT_WORKLOADS), help="Workload JSON")
-    parser.add_argument("--report-dir", default=str(DEFAULT_REPORT_DIR), help="Output report directory")
+    parser = argparse.ArgumentParser(
+        description="Generate C++ reference coverage for ROOT Minuit2"
+    )
+    parser.add_argument(
+        "--root-tag", default=DEFAULT_ROOT_TAG, help="ROOT tag to check out"
+    )
+    parser.add_argument(
+        "--ref-bin",
+        type=Path,
+        help="Use a trusted instrumented runner inside this checkout. Supply its tag with --root-tag.",
+    )
+    parser.add_argument(
+        "--workloads", default=str(DEFAULT_WORKLOADS), help="Workload JSON"
+    )
+    parser.add_argument(
+        "--report-dir", default=str(DEFAULT_REPORT_DIR), help="Output report directory"
+    )
     return parser.parse_args()
 
 
@@ -143,7 +157,7 @@ def normalize_file(path: str) -> str:
     p = Path(path)
     try:
         return str(p.resolve().relative_to(REPO_ROOT.resolve()))
-    except Exception:
+    except (OSError, RuntimeError, ValueError):
         return str(p)
 
 
@@ -157,11 +171,17 @@ def main() -> int:
     workload_ids = load_workloads(workloads_path)
 
     # Validate every output and build path before the first write. Keep the resolved paths.
-    validate_build_paths()
+    runner = safe_output(args.ref_bin) if args.ref_bin is not None else None
+    if runner is None:
+        validate_build_paths()
+    elif not runner.is_file() or not os.access(runner, os.X_OK):
+        raise SystemExit(f"error: cannot execute instrumented runner: {runner}")
     report_dir = safe_output(Path(args.report_dir))
     raw_dir = safe_output(report_dir / "raw")
     profraw_dir = safe_output(raw_dir / "profraw")
-    workload_outputs = {wid: safe_output(raw_dir / f"{wid}.json") for wid in workload_ids}
+    workload_outputs = {
+        wid: safe_output(raw_dir / f"{wid}.json") for wid in workload_ids
+    }
     for wid in workload_ids:
         safe_output(profraw_dir / f"ref_runner_{wid}_0.profraw")
     merged = safe_output(raw_dir / "merged.profdata")
@@ -173,8 +193,8 @@ def main() -> int:
 
     raw_dir.mkdir(parents=True, exist_ok=True)
 
-    runner = build_instrumented_runner(args.root_tag)
-    safe_output(runner)
+    if runner is None:
+        runner = safe_output(build_instrumented_runner(args.root_tag))
 
     if profraw_dir.exists():
         for f in profraw_dir.glob("*.profraw"):
@@ -184,7 +204,9 @@ def main() -> int:
     for wid in workload_ids:
         env = os.environ.copy()
         env["LLVM_PROFILE_FILE"] = str(profraw_dir / f"ref_runner_{wid}_%p.profraw")
-        out = subprocess.check_output([str(runner), "--workload", wid], cwd=REPO_ROOT, env=env, text=True)
+        out = subprocess.check_output(
+            [str(runner), "--workload", wid], cwd=REPO_ROOT, env=env, text=True
+        )
         workload_outputs[wid].write_text(out.strip() + "\n")
 
     profraw_files = sorted(profraw_dir.glob("*.profraw"))
@@ -194,10 +216,21 @@ def main() -> int:
     llvm_profdata = which_llvm_tool("llvm-profdata")
     llvm_cov = which_llvm_tool("llvm-cov")
 
-    subprocess.check_call([*llvm_profdata, "merge", "-sparse", *[str(p) for p in profraw_files], "-o", str(merged)])
+    subprocess.check_call(
+        [
+            *llvm_profdata,
+            "merge",
+            "-sparse",
+            *[str(p) for p in profraw_files],
+            "-o",
+            str(merged),
+        ]
+    )
 
     export_json = subprocess.check_output(
-        [*llvm_cov, "export", str(runner), f"-instr-profile={merged}"], cwd=REPO_ROOT, text=True
+        [*llvm_cov, "export", str(runner), f"-instr-profile={merged}"],
+        cwd=REPO_ROOT,
+        text=True,
     )
     payload: dict[str, Any] = json.loads(export_json)
     # Store repo-relative file names in the committed export.
@@ -254,7 +287,9 @@ def main() -> int:
     file_covered = sum(v["covered"] for v in file_totals.values())
     file_count = sum(v["count"] for v in file_totals.values())
     line_coverage = 0.0 if file_count == 0 else (100.0 * file_covered / file_count)
-    function_coverage = 0.0 if total_in_scope == 0 else (100.0 * executed_in_scope / total_in_scope)
+    function_coverage = (
+        0.0 if total_in_scope == 0 else (100.0 * executed_in_scope / total_in_scope)
+    )
 
     summary_md.write_text(
         "\n".join(
@@ -270,9 +305,9 @@ def main() -> int:
                 "",
                 "## Artifacts",
                 "",
-                "- `reports/verification/reference_coverage/executed_functions.csv`",
-                "- `reports/verification/reference_coverage/unexecuted_functions.csv`",
-                "- `reports/verification/reference_coverage/raw/llvm_cov_export.json`",
+                f"- `{repo_relative(executed_path)}`",
+                f"- `{repo_relative(unexecuted_path)}`",
+                f"- `{repo_relative(export_json_path)}`",
             ]
         )
         + "\n"

@@ -845,9 +845,11 @@ try {
       "document.body.innerText.includes('scanning…')",
     );
     await waitFitReady(page, "profile refit after fixing selected parameter");
-    const fixedAfterRefit = await page.evaluate(
-      `document.querySelector('button[aria-label="Fix ${selectedFixed}"]')?.getAttribute('aria-checked') === 'true'`,
-    );
+    const fixedAfterRefit =
+      typeof selectedFixed === "string" &&
+      (await page.evaluate(
+        `document.querySelector('button[aria-label="Fix ${selectedFixed}"]')?.getAttribute('aria-checked') === 'true'`,
+      ));
     if (
       !changedProfile ||
       !scanStarted ||

@@ -33,8 +33,9 @@ def differences(expected: object, actual: object, path: str = "$") -> list[str]:
             for i, (a, b) in enumerate(zip(first, second))
             for p in differences(a, b, f"{path}[{i}]")
         ]
-    if isinstance(expected, float):
-        return [] if expected.hex() == cast("float", actual).hex() else [path]
+    # `differences` has already checked that both values have the same type.
+    if isinstance(expected, float) and isinstance(actual, float):
+        return [] if expected.hex() == actual.hex() else [path]
     return [] if expected == actual else [path]
 
 
