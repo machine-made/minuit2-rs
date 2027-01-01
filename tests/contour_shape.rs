@@ -110,6 +110,33 @@ fn hidden_parameters_are_refitted_at_each_point() {
     }
 }
 
+/// Regression from Christoph Deil's minuit-checks (checks/profiles).
+/// At fixed x and y the best z is x - 2y, so the profile is exactly x² + y².
+#[test]
+fn dense_contour_refines_chord_midpoints() {
+    let objective = |p: &[f64]| {
+        let (x, y, z) = (p[0], p[1], p[2]);
+        x * x + y * y + (z - x + 2.0 * y).powi(2)
+    };
+    let minimum = MnMigrad::new()
+        .add("x", 0.0, 0.1)
+        .add("y", 0.0, 0.1)
+        .add("z", 0.0, 0.1)
+        .minimize(&objective);
+    assert!(minimum.is_valid());
+
+    let points = MnContours::new(&objective, &minimum).points(0, 1, 64);
+    assert_eq!(points.len(), 64);
+    for (i, &(x, y)) in points.iter().enumerate() {
+        assert!(x.is_finite() && y.is_finite());
+        assert!(!points[..i].contains(&(x, y)));
+        // A 32-gon's chord midpoints miss by sin²(π/32) ≈ 0.0096, just inside
+        // the 1% crossing tolerance. The earlier refitted example reached 0.00075.
+        let error = (x * x + y * y - 1.0).abs();
+        assert!(error <= 0.001, "point {i}: ({x}, {y}) misses by {error}");
+    }
+}
+
 /// Distance modulus in a flat universe with constant dark energy, up to a constant.
 fn distance_modulus(z: f64, omega_m: f64, w: f64) -> f64 {
     let inverse_rate = |z: f64| {

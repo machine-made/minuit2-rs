@@ -127,7 +127,9 @@ def executed_symbols(path: Path) -> dict[tuple[str, str], dict[str, str]]:
     sources: dict[str, str] = {}
     for row in read_csv(path):
         key = (row["upstream_file"], row["signature"])
-        if key in links or not all(key) or not row["reason"].strip():
+        # An empty name would match every function definition.
+        required = (*key, row["reason"], row["rust_symbol"], row["test_symbol"])
+        if key in links or not all(field.strip() for field in required):
             raise ValueError(f"duplicate or incomplete executed symbol: {key}")
         for kind in ("rust", "test"):
             name = row[f"{kind}_symbol"]
