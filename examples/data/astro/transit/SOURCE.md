@@ -16,7 +16,7 @@ The transit model follows [Shporer et al. (2019)](https://doi.org/10.3847/1538-3
 - Section 3.1: the paper uses batman. Batman averages the 120 s exposure on a grid from `-T/2` to `T/2`. This model uses three samples on that grid.
 - Section 3.1: quadratic limb darkening with fixed `u1 = 0.2192` and `u2 = 0.3127`. The disc integral splits at the planet-contact radii and uses 32-node Gauss–Legendre quadrature. A 512-point cubic table stores occulted light versus sky-plane separation.
 - Section 3.1: eccentricity `e = 0.0091` and argument of periastron `ω = 269°` stay fixed, from Nymeyer et al. (2011) as cited there.
-- Section 3.2, Equations 2–4: the phase curve uses the Table 2 harmonics. The transit occults the star term only. The planet term stays. Equation 4 normalises by `1 + fp − |B1|`.
+- Section 3.2, Equations 2–4: the phase curve uses the Table 2 harmonics. The transit occults the star term only, and only while the planet is in front of the star. The planet term stays, also at phase 0.5, where the star hides the planet. The data end at 0.09 cycles from the transit. Equation 4 normalises by `1 + fp − |B1|`.
 - Table 2: `fp = 341` ppm, `A1 = 21`, `A2 = −4`, `A3 = −14`, `B1 = −174.4`, `B2 = −190.5`, `B3 = −3.9` ppm.
 
 Each bin averages the model over that bin's original cadences from `samples.csv`. The four free parameters are the radius ratio, the impact parameter, `a/Rs`, and an additive baseline.

@@ -254,6 +254,9 @@ def _cosine_inclination(a_over_r: float, impact: float) -> float:
 def _separation(
     a_over_r: float, cos_inc: float, radius_over_a: float, projection: float
 ) -> float:
+    if projection <= 0.0:
+        # Behind the star, the planet covers no light.
+        return math.inf
     radius = a_over_r * radius_over_a
     return radius * math.sqrt(
         max(0.0, 1.0 - (1.0 - cos_inc * cos_inc) * projection * projection)

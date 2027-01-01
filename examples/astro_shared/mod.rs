@@ -322,7 +322,13 @@ fn cosine_inclination(a_over_r: f64, impact: f64) -> f64 {
 }
 
 /// Return the projected separation from stored orbit factors.
+///
+/// It is infinite for a planet behind the star, which covers no light of the star. The batman
+/// package does the same with a large separation.
 fn separation(a_over_r: f64, cos_inc: f64, radius_over_a: f64, projection: f64) -> f64 {
+    if projection <= 0.0 {
+        return f64::INFINITY;
+    }
     let radius = a_over_r * radius_over_a;
     radius * sqrt((1.0 - (1.0 - cos_inc * cos_inc) * projection * projection).max(0.0))
 }

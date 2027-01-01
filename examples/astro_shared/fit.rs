@@ -762,6 +762,7 @@ pub(crate) fn eval_curve(
 #[cfg(test)]
 mod tests {
     use super::{Case, ChiSquared, compute, eval_curve, profile_1d};
+    use crate::astro_shared::transit;
     use minuit2::FCN;
     use std::cell::{Cell, RefCell};
 
@@ -811,6 +812,18 @@ mod tests {
         assert!(eval_curve(Case::Transit, &transit, &[0.09], 0.0).is_ok());
         assert!(eval_curve(Case::Transit, &transit, &[0.5], 0.0).is_err());
         assert!(eval_curve(Case::Rotation, &[0.5, 1.0, 4.0], &[1.0], 0.0).is_err());
+    }
+
+    // Zero tolerance: without covered light, the radius of the planet is in no term.
+    #[test]
+    fn a_planet_behind_the_star_covers_no_light() {
+        let flux = |radius_ratio, phase| transit(&[radius_ratio, 0.33, 3.55, 0.0], phase);
+        for phase in [0.45, 0.5, 0.55] {
+            assert_eq!(flux(0.097, phase).to_bits(), flux(0.0, phase).to_bits());
+        }
+        // In front, it covers about the square of its radius, 0.0094. Limb darkening adds a little.
+        let dip = flux(0.0, 0.0) - flux(0.097, 0.0);
+        assert!((0.009..0.012).contains(&dip), "{dip}");
     }
 
     // The fit error is not the root of the covariance near a limit. ROOT and
