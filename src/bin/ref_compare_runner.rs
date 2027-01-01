@@ -9,6 +9,7 @@
 use minuit2::{
     FCN, FCNGradient, MnContours, MnHesse, MnMigrad, MnMinimize, MnMinos, MnScan, MnSimplex,
 };
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 struct RunResult {
@@ -273,6 +274,72 @@ impl FCNGradient for QuadraticNoG2 {
     }
 }
 
+/// Coupled quadratic with a supplied gradient and either G2 or the Hessian.
+struct Quadratic3Limited {
+    hessian: bool,
+}
+
+impl FCN for Quadratic3Limited {
+    fn value(&self, p: &[f64]) -> f64 {
+        let (dx, dy, dz) = (p[0] - 1.0, p[1] + 2.0, p[2] - 3.0);
+        dx * dx + 4.0 * dy * dy + 2.0 * dz * dz + 0.3 * dx * dy + 0.2 * dy * dz
+    }
+
+    fn has_gradient(&self) -> bool {
+        true
+    }
+
+    fn has_g2(&self) -> bool {
+        !self.hessian
+    }
+
+    fn g2(&self, _p: &[f64]) -> Vec<f64> {
+        vec![2.0, 8.0, 4.0]
+    }
+
+    fn has_hessian(&self) -> bool {
+        self.hessian
+    }
+
+    // Symmetric matrix, stored as the lower triangle by rows.
+    fn hessian(&self, _p: &[f64]) -> Vec<f64> {
+        vec![2.0, 0.3, 8.0, 0.0, 0.2, 4.0]
+    }
+}
+
+impl FCNGradient for Quadratic3Limited {
+    fn gradient(&self, p: &[f64]) -> Vec<f64> {
+        let (dx, dy, dz) = (p[0] - 1.0, p[1] + 2.0, p[2] - 3.0);
+        vec![
+            2.0 * dx + 0.3 * dy,
+            8.0 * dy + 0.3 * dx + 0.2 * dz,
+            4.0 * dz + 0.2 * dy,
+        ]
+    }
+}
+
+/// x has two limits, y a lower limit, z an upper limit.
+fn limited3_migrad() -> MnMigrad {
+    MnMigrad::new()
+        .add_limited("x", 3.0, 0.1, 0.0, 5.0)
+        .add_lower_limited("y", 0.0, 0.1, -3.0)
+        .add_upper_limited("z", 1.0, 0.1, 4.0)
+        .tolerance(0.1)
+}
+
+fn run_quadratic3_limited_g2_migrad() -> RunResult {
+    let f = Quadratic3Limited { hessian: false };
+    let min = limited3_migrad().minimize_grad(&f);
+    common_result("quadratic3_limited_g2_migrad", "migrad", &min)
+}
+
+fn run_quadratic3_limited_hessian_hesse() -> RunResult {
+    let f = Quadratic3Limited { hessian: true };
+    let min = limited3_migrad().minimize_grad(&f);
+    let min_h = MnHesse::new().calculate(&f, &min);
+    common_result("quadratic3_limited_hessian_hesse", "migrad+hesse", &min_h)
+}
+
 fn run_quadratic3_fixx_migrad() -> RunResult {
     let f = Quadratic3;
     let min = MnMigrad::new()
@@ -473,12 +540,83 @@ fn run_quadratic2_no_g2_migrad() -> RunResult {
     common_result("quadratic2_no_g2_migrad", "migrad_no_g2", &min)
 }
 
+/// Match the display units of ROOT Math/Util.cxx for diagnostic runs.
+/// Keep the elapsed time out of the machine-readable comparison.
+fn print_time(elapsed: Duration) -> String {
+    use std::fmt::Write;
+
+    let mut secs = elapsed.as_secs();
+    let mut text = String::new();
+    for (scale, unit) in [(86400, "d"), (3600, "h"), (60, "min")] {
+        if secs >= scale {
+            let _ = write!(text, "{} {unit} ", secs / scale);
+            secs %= scale;
+        }
+    }
+    let ns = elapsed.subsec_nanos();
+    let (value, unit) = if elapsed.as_secs() > 0 {
+        (Duration::new(secs, ns).as_secs_f64(), "s")
+    } else if ns >= 1_000_000 {
+        (f64::from(ns) * 1e-6, "ms")
+    } else if ns >= 1_000 {
+        (f64::from(ns) * 1e-3, "μs")
+    } else {
+        return format!("{ns} ns");
+    };
+    // The C++ stream uses six significant digits.
+    let places = if value >= 1.0 {
+        if value >= 100.0 {
+            3
+        } else if value >= 10.0 {
+            4
+        } else {
+            5
+        }
+    } else if ns == 0 {
+        return format!("{text}0 s");
+    } else if ns < 100_000 {
+        // The seconds remaining after an exact minute can be tiny. The
+        // integral nanosecond remainder has at most five significant digits.
+        return format!("{text}{} s", format!("{value:e}").replace("e-", "e-0"));
+    } else {
+        14 - ns.ilog10() as usize
+    };
+    let number = format!("{value:.places$}");
+    let _ = write!(
+        text,
+        "{} {unit}",
+        number.trim_end_matches('0').trim_end_matches('.')
+    );
+    text
+}
+
+#[test]
+fn timing_units_match_root() {
+    for (ns, expected) in [
+        (0, "0 ns"),
+        (999, "999 ns"),
+        (1_000, "1 μs"),
+        (1_234_567, "1.23457 ms"),
+        (123_456_789, "123.457 ms"),
+        (1_000_000_000, "1 s"),
+        (60_000_000_000, "1 min 0 s"),
+        (60_000_000_001, "1 min 1e-09 s"),
+        (60_012_345_678, "1 min 0.0123457 s"),
+        (90_061_000_000_000, "1 d 1 h 1 min 1 s"),
+    ] {
+        assert_eq!(print_time(Duration::from_nanos(ns)), expected);
+    }
+}
+
 fn main() {
     let Some(workload) = parse_workload_arg() else {
-        eprintln!("usage: cargo run --bin ref_compare_runner -- --workload <id>");
+        eprintln!("usage: cargo run --bin ref_compare_runner -- --workload <id> [--timing]");
         std::process::exit(2);
     };
 
+    let started = std::env::args()
+        .any(|arg| arg == "--timing")
+        .then(Instant::now);
     let result = match workload.as_str() {
         "quadratic3_fixx_migrad" => run_quadratic3_fixx_migrad(),
         "quadratic3_fixx_hesse" => run_quadratic3_fixx_hesse(),
@@ -496,11 +634,16 @@ fn main() {
         "quadratic2_contours_01" => run_quadratic2_contours_01(),
         "curved2_contours_01" => run_curved2_contours_01(),
         "quadratic2_no_g2_migrad" => run_quadratic2_no_g2_migrad(),
+        "quadratic3_limited_g2_migrad" => run_quadratic3_limited_g2_migrad(),
+        "quadratic3_limited_hessian_hesse" => run_quadratic3_limited_hessian_hesse(),
         _ => {
             eprintln!("unknown workload: {workload}");
             std::process::exit(3);
         }
     };
 
+    if let Some(start) = started {
+        eprintln!("{workload} {}", print_time(start.elapsed()));
+    }
     println!("{}", to_json(&result));
 }

@@ -1,15 +1,16 @@
 {
   "executed_functions_total": 618,
-  "mapped_implemented_total": 145,
-  "unmapped_total": 473,
+  "mapped_implemented_total": 193,
+  "mapped_by_exact_signature": 48,
+  "unmapped_total": 425,
   "priority_counts": {
     "P0": 0,
-    "P1": 48,
+    "P1": 0,
     "P2": 425
   },
   "gate": {
     "rule": "P0 == 0 and P1 == 0",
-    "pass": false
+    "pass": true
   },
   "workloads": [
     "quadratic3_fixx_migrad",

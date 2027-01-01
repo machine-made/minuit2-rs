@@ -39,16 +39,30 @@ impl HessianGradientCalculator {
     ///
     /// # Panics
     /// Panics if derivative vectors or the coordinate mapping do not cover the internal parameters.
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "the documentation states the lengths that prevent a panic"
-    )]
     pub fn compute(
         fcn: &MnFcn,
         params: &MinimumParameters,
         trafo: &MnUserTransformation,
         strategy: &MnStrategy,
         gradient: &FunctionGradient,
+    ) -> FunctionGradient {
+        Self::delta_gradient(fcn, params, trafo, strategy, gradient, |_, _| {})
+    }
+
+    // ROOT's DeltaGradient also returns an uncertainty per coordinate.
+    // Hesse uses only the refined gradient. A callback lets its normal path
+    // discard these diagnostics without allocating a second output vector.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "compute documents that the derivative vectors cover the internal parameters"
+    )]
+    fn delta_gradient(
+        fcn: &MnFcn,
+        params: &MinimumParameters,
+        trafo: &MnUserTransformation,
+        strategy: &MnStrategy,
+        gradient: &FunctionGradient,
+        mut uncertainty: impl FnMut(usize, f64),
     ) -> FunctionGradient {
         let precision = trafo.precision();
         let eps2 = precision.eps2();
@@ -65,6 +79,7 @@ impl HessianGradientCalculator {
             let optstp = (dfmin / (g2[i].abs() + epspri)).sqrt();
             let mut d = (0.2 * gstep[i].abs()).min(optstp).max(minimum_step);
             let mut previous_change = 10000.0;
+            let mut delta = 0.0;
 
             for cycle in 0..Self::ncycle(strategy) {
                 x[i] = xi + d;
@@ -76,6 +91,13 @@ impl HessianGradientCalculator {
                 let old = grad[i];
                 let new = (fp - fm) / (2.0 * d);
                 let roundoff = precision.eps() * (fp.abs() + fm.abs()) / d;
+                // Use the last probe even if it is rejected below.
+                let difference = (old - new).abs();
+                delta = if roundoff < difference {
+                    difference
+                } else {
+                    roundoff
+                };
                 // ROOT stops on an exactly zero gradient; classify() avoids a float comparison
                 // and keeps both signed zeros, with no epsilon.
                 if matches!(new.classify(), std::num::FpCategory::Zero) {
@@ -89,13 +111,60 @@ impl HessianGradientCalculator {
                 grad[i] = new;
                 gstep[i] = d;
 
-                if change < 0.05 || (old - new).abs() < roundoff || d < minimum_step {
+                if change < 0.05 || difference < roundoff || d < minimum_step {
                     break;
                 }
                 d *= 0.2;
             }
+            uncertainty(i, delta);
         }
 
         FunctionGradient::new(grad, g2.clone(), gstep)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::MinuitParameter;
+    use nalgebra::DVector;
+
+    #[test]
+    fn uncertainty_includes_the_last_probe() {
+        let trafo = MnUserTransformation::new(
+            ["x", "y", "z"]
+                .into_iter()
+                .enumerate()
+                .map(|(i, name)| MinuitParameter::new(i, name, 0.0, 0.1))
+                .collect(),
+        );
+        let f = |p: &[f64]| 1.0 + p[0] + p[0] * p[0] + p[1] * p[1] + p[2];
+        let fcn = MnFcn::new(&f, &trafo);
+        let point = MinimumParameters::new(DVector::zeros(3), 1.0);
+        // Dyadic inputs give exact probes at +/- 2^-16. Exercise the
+        // roundoff floor, a rejected zero slope and an accepted change.
+        let h = 1.0 / 65536.0;
+        let grad = FunctionGradient::new(
+            DVector::from_vec(vec![1.0, 0.375, 1.03125]),
+            DVector::from_element(3, 2.0),
+            DVector::from_element(3, 5.0 * h),
+        );
+        let mut delta = [f64::NAN; 3];
+        let refined = HessianGradientCalculator::delta_gradient(
+            &fcn,
+            &point,
+            &trafo,
+            &MnStrategy::new(1),
+            &grad,
+            |i, d| delta[i] = d,
+        );
+        assert_eq!(fcn.num_of_calls(), 6);
+        assert_eq!(refined.grad().as_slice(), &[1.0, 0.375, 1.0]);
+        assert_eq!(refined.gstep().as_slice(), &[h, 5.0 * h, h]);
+        let floor = trafo.precision().eps() * (2.0 + 2.0 * h * h) / h;
+        assert_eq!(
+            delta.map(f64::to_bits),
+            [floor, 0.375, 0.03125].map(f64::to_bits)
+        );
     }
 }

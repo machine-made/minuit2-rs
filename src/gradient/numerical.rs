@@ -77,8 +77,7 @@ impl Numerical2PGradientCalculator {
         let mut grad = initial_gradient.grad().clone();
         let mut g2 = initial_gradient.g2().clone();
         let mut gstep = initial_gradient.gstep().clone();
-        let mut xp = x.clone();
-        let mut xm = x.clone();
+        let mut probe = x.clone();
 
         for i in 0..n {
             let ext_idx = trafo.ext_of_int(i);
@@ -116,13 +115,11 @@ impl Numerical2PGradientCalculator {
                 stepb4 = step;
 
                 // Central differences: f(x+h) - f(x-h)
-                xp[i] = xi + step;
-                xm[i] = xi - step;
-
-                let fp = fcn.call(xp.as_slice());
-                let fm = fcn.call(xm.as_slice());
-                xp[i] = xi;
-                xm[i] = xi;
+                probe[i] = xi + step;
+                let fp = fcn.call(probe.as_slice());
+                probe[i] = xi - step;
+                let fm = fcn.call(probe.as_slice());
+                probe[i] = xi;
 
                 let grdb4 = grad[i];
                 let grdi = 0.5 * (fp - fm) / step;
@@ -145,14 +142,9 @@ impl Numerical2PGradientCalculator {
     }
 
     /// Compute gradient using previous gradient's step sizes as starting point.
-    /// More efficient than `compute()` since step sizes are already tuned.
     ///
     /// # Panics
     /// Panics if parameter or derivative vectors are shorter than the variable parameter count.
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "the documentation states the lengths that prevent a panic"
-    )]
     pub fn compute_with_previous(
         &self,
         fcn: &MnFcn,
@@ -160,81 +152,7 @@ impl Numerical2PGradientCalculator {
         trafo: &MnUserTransformation,
         previous: &FunctionGradient,
     ) -> FunctionGradient {
-        let n = trafo.variable_parameters();
-        let eps = trafo.precision().eps();
-        let eps2 = trafo.precision().eps2();
-        let fcnmin = params.fval();
-        let dfmin = 8.0 * eps2 * (fcnmin.abs() + fcn.up());
-        let vrysml = 8.0 * eps * eps;
-
-        let x = params.vec();
-        let ncycles = self.strategy.grad_ncycles();
-        let step_tol = self.strategy.grad_step_tol();
-        let grad_tol = self.strategy.grad_tol();
-
-        let mut grad = previous.grad().clone();
-        let mut g2 = previous.g2().clone();
-        let mut gstep = previous.gstep().clone();
-        let mut xp = x.clone();
-        let mut xm = x.clone();
-
-        for i in 0..n {
-            let ext_idx = trafo.ext_of_int(i);
-            let xi = x[i];
-            let p = trafo.parameter(ext_idx);
-            let has_limits = p.has_limits() || p.has_lower_limit() || p.has_upper_limit();
-
-            // Start from previous step sizes
-            let mut gstepi = previous.gstep()[i].max(vrysml);
-            let mut g2i = previous.g2()[i];
-
-            // ROOT keeps this curvature floor fixed across the parameter's cycles.
-            let epspri = eps2 + (grad[i] * eps2).abs();
-            let mut stepb4 = 0.0;
-            for _cycle in 0..ncycles {
-                let optstp = (dfmin / (g2i.abs() + epspri)).sqrt();
-                let mut step = optstp.max(0.1 * gstepi.abs());
-
-                if has_limits {
-                    step = step.min(0.5);
-                }
-
-                let stpmax = 10.0 * gstepi.abs();
-                let stpmin = vrysml.max(8.0 * eps2 * xi.abs());
-                step = step.min(stpmax).max(stpmin);
-
-                if ((step - stepb4) / step).abs() < step_tol {
-                    break;
-                }
-
-                gstepi = step;
-                stepb4 = step;
-
-                xp[i] = xi + step;
-                xm[i] = xi - step;
-
-                let fp = fcn.call(xp.as_slice());
-                let fm = fcn.call(xm.as_slice());
-                xp[i] = xi;
-                xm[i] = xi;
-
-                let grdb4 = grad[i];
-                let grdi = 0.5 * (fp - fm) / step;
-                let g2i_new = (fp + fm - 2.0 * fcnmin) / step / step;
-
-                grad[i] = grdi;
-                g2[i] = g2i_new;
-                gstep[i] = gstepi;
-                g2i = g2i_new;
-
-                let grad_change = (grdi - grdb4).abs() / (grdi.abs() + dfmin / step);
-                if grad_change < grad_tol {
-                    break;
-                }
-            }
-        }
-
-        FunctionGradient::new(grad, g2, gstep)
+        self.compute(fcn, params, trafo, previous)
     }
 }
 

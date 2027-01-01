@@ -24,6 +24,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
+from check_rules import code_only
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_EXECUTED_CSV = (
     REPO_ROOT
@@ -38,6 +40,8 @@ DEFAULT_TRACEABILITY_CSV = (
 DEFAULT_WAIVER_RULES_CSV = (
     REPO_ROOT / "verification" / "traceability" / "waiver_rules.csv"
 )
+EXECUTED_SYMBOLS = REPO_ROOT / "verification" / "traceability" / "executed_symbols.csv"
+SYMBOLS_TAG = "v6-36-08"
 DEFAULT_REF_COVERAGE_MANIFEST = (
     REPO_ROOT / "reports" / "verification" / "reference_coverage" / "manifest.json"
 )
@@ -112,6 +116,51 @@ def read_csv(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(f))
 
 
+def signature(demangled: str) -> str:
+    """Keep the class, overload and qualifiers. libstdc++ tags two string accessors."""
+    return demangled.replace("ROOT::Minuit2::", "").replace("[abi:cxx11]", "")
+
+
+def executed_symbols(path: Path) -> dict[tuple[str, str], dict[str, str]]:
+    """Require a real Rust implementation and a named regression for each extra link."""
+    links: dict[tuple[str, str], dict[str, str]] = {}
+    sources: dict[str, str] = {}
+    for row in read_csv(path):
+        key = (row["upstream_file"], row["signature"])
+        # An empty name would match every function definition.
+        required = (*key, row["reason"], row["rust_symbol"], row["test_symbol"])
+        if key in links or not all(field.strip() for field in required):
+            raise ValueError(f"duplicate or incomplete executed symbol: {key}")
+        for kind in ("rust", "test"):
+            name = row[f"{kind}_symbol"]
+            file = row[f"{kind}_file"]
+            if file not in sources:
+                source = safe_output(REPO_ROOT / file)
+                if source.suffix != ".rs" or source.relative_to(REPO_ROOT).parts[
+                    0
+                ] not in {"src", "tests"}:
+                    raise ValueError(f"expected Rust source for {key}: {file}")
+                sources[file] = code_only(source.read_text(encoding="utf-8"))
+            definitions = re.finditer(
+                r"^\s*((?:#\s*\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?"
+                rf"fn\s+{re.escape(name)}\b",
+                sources[file],
+                re.MULTILINE,
+            )
+            # A regression must be a test that the normal run does not skip.
+            if not any(
+                kind == "rust"
+                or (
+                    re.search(r"#\s*\[\s*test\s*\]", found[1])
+                    and not re.search(r"\bignore\b", found[1])
+                )
+                for found in definitions
+            ):
+                raise ValueError(f"missing definition for {key}: {file}::{name}")
+        links[key] = row
+    return links
+
+
 def normalize_upstream_file(path: str) -> str:
     raw = path.replace("\\", "/").strip()
     marker = "/math/minuit2/"
@@ -151,7 +200,11 @@ def demangle_cpp_symbols(symbols: list[str]) -> dict[str, str]:
     demangled = proc.stdout.splitlines()
     if len(demangled) != len(unique):
         return {s: s for s in unique}
-    return dict(zip(unique, demangled))
+    # GNU and LLVM disagree about spaces between closing template brackets.
+    return {
+        name: re.sub(r"(?<=>) +(?=>)", "", text)
+        for name, text in zip(unique, demangled)
+    }
 
 
 def strip_templates(text: str) -> str:
@@ -383,14 +436,13 @@ def classify_gap_priority(
     return "P1"
 
 
-def load_workloads_from_reference_manifest(path: Path) -> list[str]:
+def load_reference_manifest(path: Path) -> tuple[str, list[str]]:
     if not path.exists():
-        return []
+        return "", []
     data = json.loads(path.read_text())
     workloads = data.get("workloads")
-    if isinstance(workloads, list):
-        return [str(w) for w in workloads]
-    return []
+    ids = [str(w) for w in workloads] if isinstance(workloads, list) else []
+    return str(data.get("reference_tag", "")), ids
 
 
 def main() -> int:
@@ -406,7 +458,9 @@ def main() -> int:
     trace_by_key, trace_by_file, trace_by_basename = index_traceability(
         traceability_rows
     )
-    workload_ids = load_workloads_from_reference_manifest(Path(args.reference_manifest))
+    tag, workload_ids = load_reference_manifest(Path(args.reference_manifest))
+    links = executed_symbols(EXECUTED_SYMBOLS) if tag == SYMBOLS_TAG else {}
+    linked_count = 0
 
     mangled_names = [
         extract_mangled_name(row.get("function", "")) for row in executed_rows
@@ -475,6 +529,12 @@ def main() -> int:
                 ]
 
         mapping_status = rank_status(matches)
+        # Some inline accessors and out-of-line definitions never enter the
+        # declaration inventory. Never override a waiver or an unresolved row.
+        if not matches and (upstream_file, signature(demangled)) in links:
+            mapped_count += 1
+            linked_count += 1
+            continue
         if mapping_status == "implemented":
             mapped_count += 1
             continue
@@ -558,6 +618,7 @@ def main() -> int:
     manifest = {
         "executed_functions_total": total_executed,
         "mapped_implemented_total": mapped_count,
+        "mapped_by_exact_signature": linked_count,
         "unmapped_total": unmapped,
         "priority_counts": {
             "P0": priority_counts["P0"],
@@ -588,6 +649,12 @@ def main() -> int:
     lines.append("")
     lines.append(f"- Executed C++ functions: **{total_executed}**")
     lines.append(f"- Mapped to implemented Rust symbols: **{mapped_count}**")
+    lines.append(
+        f"- Of these, **{linked_count}** use exact signatures in `verification/traceability/executed_symbols.csv`."
+    )
+    lines.append(
+        "- These are source links. Run the named tests separately to check behavior."
+    )
     lines.append(f"- Unmapped executed functions: **{unmapped}**")
     lines.append(
         f"- Unmapped priority split: P0={priority_counts['P0']}, "
@@ -601,9 +668,8 @@ def main() -> int:
     lines.append("")
     lines.append("## Artifacts")
     lines.append("")
-    lines.append("- `reports/verification/executed_surface_mapping.md`")
-    lines.append("- `reports/verification/executed_surface_gaps.csv`")
-    lines.append("- `reports/verification/executed_surface_manifest.json`")
+    for path in (out_md, out_gaps, out_manifest):
+        lines.append(f"- `{path.relative_to(REPO_ROOT).as_posix()}`")
     lines.append("")
     lines.append("## Top Gap Files")
     lines.append("")

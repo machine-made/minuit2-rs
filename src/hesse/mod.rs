@@ -10,7 +10,7 @@ pub mod gradient;
 
 use crate::application::default_max_fcn;
 use crate::fcn::FCN;
-use crate::global_cc::global_correlation_coefficients;
+use crate::global_cc::from_packed_covariance;
 use crate::minimum::FunctionMinimum;
 use crate::mn_fcn::MnFcn;
 use crate::strategy::MnStrategy;
@@ -115,7 +115,8 @@ impl MnHesse {
         let result = calculator::calculate(&mn_fcn, state, trafo, &self.strategy, maxcalls);
 
         // Build new FunctionMinimum with the Hesse state
-        let mut states = minimum.states().to_vec();
+        let mut states = Vec::with_capacity(minimum.states().len().saturating_add(1));
+        states.extend_from_slice(minimum.states());
         states.push(result.state);
 
         if states
@@ -130,13 +131,12 @@ impl MnHesse {
             return FunctionMinimum::new(minimum.seed().clone(), states, minimum.up());
         }
 
-        if !states.last().is_some_and(|state| state.error().is_valid()) {
+        let Some(hesse_state) = states.last().filter(|state| state.error().is_valid()) else {
             return FunctionMinimum::above_max_edm(minimum.seed().clone(), states, minimum.up());
-        }
+        };
 
-        let mut min = FunctionMinimum::new(minimum.seed().clone(), states, minimum.up());
-        // Update user state with covariance info
-        let hesse_state = min.state();
+        // Build the Hesse-specific state once. Constructing a normal minimum
+        // first would transform and invert the same covariance a second time.
         let user_state = build_user_state_with_covariance(
             minimum,
             hesse_state.error().matrix(),
@@ -144,8 +144,7 @@ impl MnHesse {
             trafo,
             hesse_state.nfcn(),
         );
-        min.set_user_state(user_state);
-        min
+        FunctionMinimum::with_user_state(minimum.seed().clone(), states, minimum.up(), user_state)
     }
 
     /// Compute errors and covariance without modifying the `FunctionMinimum`.
@@ -209,7 +208,10 @@ fn build_user_state_with_covariance(
     trafo: &crate::user_transformation::MnUserTransformation,
     nfcn: usize,
 ) -> MnUserParameterState {
-    let mut user_state = minimum.user_state().clone();
+    let previous = minimum.user_state();
+    let mut user_state = MnUserParameterState::new(previous.params().clone());
+    user_state.set_fval(previous.fval());
+    user_state.set_edm(previous.edm());
     user_state.set_nfcn(nfcn);
     let n = trafo.variable_parameters();
 
@@ -242,15 +244,12 @@ fn build_user_state_with_covariance(
         user_state.set_error(ext_i, err);
     }
 
-    // Set covariance
-    user_state.set_covariance(ext_cov.clone());
+    let (gcc, _) = from_packed_covariance(&ext_cov);
+    user_state.set_covariance(ext_cov);
+    user_state.set_global_cc(gcc);
     // The errors are new, so an old error that is not finite no longer counts.
     let is_valid = minimum.state().is_valid() && !minimum.is_unproven();
     user_state.set_valid(is_valid && user_state.has_finite_errors());
-
-    // Compute and set global correlation coefficients
-    let (gcc, _) = global_correlation_coefficients(&ext_cov.to_matrix());
-    user_state.set_global_cc(gcc);
 
     user_state
 }
