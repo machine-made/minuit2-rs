@@ -380,6 +380,10 @@ def main() -> int:
         writer.writeheader()
         writer.writerows(rows)
 
+    display_dir = report_dir.resolve()
+    if display_dir.is_relative_to(REPO_ROOT):
+        display_dir = display_dir.relative_to(REPO_ROOT)
+
     counts = {"pass": 0, "warn": 0, "fail": 0}
     for row in rows:
         counts[row["status"]] += 1
@@ -416,9 +420,9 @@ def main() -> int:
             "",
             "## Artifacts",
             "",
-            "- `reports/verification/diff_results.csv`",
-            "- `reports/verification/raw/ref/*.json`",
-            "- `reports/verification/raw/rust/*.json`",
+            f"- `{display_dir}/diff_results.csv`",
+            f"- `{display_dir}/raw/ref/*.json`",
+            f"- `{display_dir}/raw/rust/*.json`",
             "",
             "## Notes",
             "",
@@ -430,9 +434,6 @@ def main() -> int:
     summary_path = report_dir / "diff_summary.md"
     summary_path.write_text("\n".join(lines) + "\n")
 
-    display_dir = report_dir.resolve()
-    if display_dir.is_relative_to(REPO_ROOT):
-        display_dir = display_dir.relative_to(REPO_ROOT)
     print(f"Wrote {display_dir / csv_path.name}")
     print(f"Wrote {display_dir / summary_path.name}")
     print(

@@ -38,3 +38,7 @@ def test_report_directory(tmp_path: Path) -> None:
         for name in ("diff_results.csv", "diff_summary.md"):
             assert (reports / name).is_file()
             assert f"Wrote {expected / name}" in output.splitlines()
+        # The summary names the files of this run, not those of the default directory.
+        summary = (reports / "diff_summary.md").read_text().splitlines()
+        for name in ("diff_results.csv", "raw/ref/*.json", "raw/rust/*.json"):
+            assert f"- `{expected}/{name}`" in summary
