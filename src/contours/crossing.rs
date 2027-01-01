@@ -461,6 +461,8 @@ impl<'a> CrossingFinder<'a> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use super::*;
     use crate::{MnMigrad, MnMinos};
 
@@ -524,6 +526,34 @@ mod tests {
         let found = finder.crossing((0.0, 0.0), (1.0, 1.0));
         assert_eq!(found, Err(CrossingError::CallLimit));
         assert_eq!(finder.calls(), 0);
+    }
+
+    /// The correction assumes a quadratic profile. This one is about nine times steeper at the
+    /// level, so the corrected point lands further from the level than the start point.
+    #[test]
+    fn a_worse_correction_keeps_the_start_point() {
+        let height = |x: f64, y: f64| 0.1 * (x * x + y * y) + 0.9 * x.powi(20);
+        let tried = RefCell::new(Vec::new());
+        let steep = |p: &[f64]| {
+            tried.borrow_mut().push((p[0], p[1]));
+            height(p[0], p[1])
+        };
+        let minimum = MnMigrad::new()
+            .add("x", 0.0, 0.1)
+            .add("y", 0.0, 0.1)
+            .minimize(&steep);
+        assert!(minimum.is_valid());
+        let start = (1.000_25, 0.0);
+        let miss = |point: Point| (height(point.0, point.1) - 1.0).abs();
+        assert!(miss(start) > 0.0 && miss(start) < TOLERANCE);
+
+        tried.borrow_mut().clear();
+        let mut finder = CrossingFinder::new(&steep, &minimum, (0, 1), &MnStrategy::new(1), 1000);
+        assert_eq!(finder.crossing(start, (1.0, 0.0)), Ok(start));
+        // The corrected point was the last one tried, and it is worse.
+        let corrected = *tried.borrow().last().unwrap();
+        assert!(corrected.0 < start.0, "{corrected:?}");
+        assert!(miss(corrected) > miss(start), "{corrected:?}");
     }
 
     #[test]
