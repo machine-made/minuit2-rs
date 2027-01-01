@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-//! Model functions shared by the native examples and the browser engine.
+//! Model functions that the five astronomy examples share.
 
 use std::rc::Rc;
 

@@ -603,6 +603,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "minuit2-astro-examples"
+version = "0.0.0"
+dependencies = [
+ "libm",
+ "minuit2",
+ "serde_json",
+]
+
+[[package]]
 name = "minuit2-wasm"
 version = "0.8.1"
 dependencies = [

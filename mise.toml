@@ -27,6 +27,8 @@ run = [
   "cargo clippy --locked --workspace --all-targets -- -D warnings",
   "cargo nextest run --locked --all-features",
   "cargo nextest run --locked --no-default-features",
+  # The tests of the source that the astronomy examples share.
+  "cargo nextest run --locked --package minuit2-astro-examples",
   # nextest does not run the examples in the documentation.
   "cargo test --locked --doc --all-features",
   "cargo test --locked --doc --no-default-features",

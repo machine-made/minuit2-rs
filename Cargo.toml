@@ -74,7 +74,7 @@ harness = false
 all-features = true
 
 [workspace]
-members = ["minuit2-wasm"]
+members = ["minuit2-wasm", "examples/astro_shared"]
 exclude = ["fuzz"]
 
 [workspace.lints.rust]

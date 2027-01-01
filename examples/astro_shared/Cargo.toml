@@ -1,0 +1,22 @@
+# The tests of the source that the five astronomy examples share. They are a package of their own, because the
+# mutation tests of minuit2 run every test of the main package and stop each run after 30 s. One test here takes that long.
+[package]
+name = "minuit2-astro-examples"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Tests of the source that the minuit2 astronomy examples share"
+license = "LGPL-2.1-or-later"
+repository = "https://github.com/machine-made/minuit2-rs"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[dev-dependencies]
+minuit2 = { path = "../.." }
+libm = "0.2"
+serde_json = "1.0"
+
+[lints]
+workspace = true
