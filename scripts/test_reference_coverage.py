@@ -115,13 +115,18 @@ class CoverageTests(unittest.TestCase):
         source = mapping.read_csv(mapping.EXECUTED_SYMBOLS)[0]
         csv_path = self.root / "links.csv"
         for field in ("rust_symbol", "test_symbol"):
-            with self.subTest(field=field):
-                with csv_path.open("w", newline="") as output:
-                    writer = csv.DictWriter(output, fieldnames=list(source))
-                    writer.writeheader()
-                    writer.writerow({**source, field: "not_a_definition"})
-                with self.assertRaisesRegex(ValueError, "missing definition"):
-                    mapping.executed_symbols(csv_path)
+            for name, error in (
+                ("not_a_definition", "missing definition"),
+                ("", "incomplete executed symbol"),
+                (" ", "incomplete executed symbol"),
+            ):
+                with self.subTest(field=field, name=name):
+                    with csv_path.open("w", newline="") as output:
+                        writer = csv.DictWriter(output, fieldnames=list(source))
+                        writer.writeheader()
+                        writer.writerow({**source, field: name})
+                    with self.assertRaisesRegex(ValueError, error):
+                        mapping.executed_symbols(csv_path)
 
     def test_only_code_and_tests_that_run_count_as_definitions(self) -> None:
         source = mapping.read_csv(mapping.EXECUTED_SYMBOLS)[0]

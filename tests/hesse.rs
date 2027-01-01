@@ -208,6 +208,7 @@ fn both_hesse_interfaces_preserve_the_fit_and_return_the_same_errors() {
     assert_eq!(user.edm().to_bits(), fit.user_state().edm().to_bits());
     assert_eq!(user.nfcn(), result.nfcn());
     assert_eq!(user.nfcn(), errors.nfcn());
+    // Both interfaces run the same calculation from the same state, so every result must be equal.
     assert_eq!(user.errors(), errors.errors());
     assert_eq!(user.global_cc(), errors.global_cc());
     let cov = user.covariance().expect("covariance from full Hesse");
@@ -215,6 +216,7 @@ fn both_hesse_interfaces_preserve_the_fit_and_return_the_same_errors() {
         cov.data(),
         errors.covariance().expect("standalone covariance").data()
     );
+    // The stored coefficients come from this function and this matrix, so they must be equal.
     let dense = nalgebra::DMatrix::from_fn(cov.nrow(), cov.nrow(), |i, j| cov.get(i, j));
     let (coefficients, valid) = minuit2::global_cc::global_correlation_coefficients(&dense);
     assert!(valid);
