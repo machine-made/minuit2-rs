@@ -42,5 +42,5 @@ run = [
   "python3 scripts/check_traceability_gate.py --mode non-regression",
   # The JavaScript that tests the browser package.
   "bun fmt --no-script --check scripts/collect_browser_result.mjs tests/browser/parity.js",
-  "bun lint --no-script --max-warnings=0 scripts/collect_browser_result.mjs tests/browser/parity.js",
+  "bun lint --no-script --type-aware --max-warnings=0 scripts/collect_browser_result.mjs tests/browser/parity.js",
 ]
