@@ -86,7 +86,7 @@ fn adding_parameters_grows_the_index_with_the_vectors() {
     let allocations = measure(|| {
         for param in params.drain(..) {
             let ext = trafo.add(param);
-            if ext % 2 == 0 {
+            if ext.is_multiple_of(2) {
                 trafo.fix(ext);
             }
         }
