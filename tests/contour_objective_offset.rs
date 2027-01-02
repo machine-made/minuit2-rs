@@ -15,6 +15,7 @@ fn check_contour_level(offset: f64) {
     assert_eq!(points.len(), 24, "offset {offset}");
     for (x, y) in points {
         let increment = objective(&[x, y]) - minimum.fval();
+        // 0.01 allows the contour search's approximate level convergence.
         assert!(
             (increment - 1.0).abs() < 0.01,
             "offset {offset}: ({x}, {y}) has objective increment {increment}",
