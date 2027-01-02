@@ -1,10 +1,10 @@
-# Public repo: CodeRabbit reviews the opening push of non-draft PRs not authored by dependabot[bot] or renovate[bot]; later pushes on request (@coderabbitai review).
-# The opening-push-only rule is auto_incremental_review: false in the central config, which this file inherits.
+# Public repo: CodeRabbit reviews a pull request only on request, before a release
+# (@coderabbitai review).
 inheritance: true
 reviews:
   # CodeRabbit skips lock files by default. They decide which code we build, so review them.
   path_filters: ["**/*.lock"]
   auto_review:
-    enabled: true
+    enabled: false              # only on request, before a release
     drafts: false
     ignore_usernames: ["dependabot[bot]", "renovate[bot]"]
