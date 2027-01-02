@@ -603,14 +603,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "minuit2-astro-engine"
-version = "0.7.0"
+name = "minuit2-astro-examples"
+version = "0.0.0"
 dependencies = [
- "js-sys",
  "libm",
  "minuit2",
  "serde_json",
- "wasm-bindgen",
 ]
 
 [[package]]

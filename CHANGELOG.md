@@ -15,7 +15,7 @@
 - Fixed the calls that `MnLeastSquares` takes to test a result of Migrad no longer reduce the calls of the next Migrad
 - Changed the documentation of `MnLeastSquares::max_fcn` says that each stage has this limit, so the whole fit can take several times as many calls
 - Fixed the example `cern_dimuon` finds the J/psi peak at 3.097 GeV. Its background was measured from 91 GeV, so the fit left the peak for a broad bump. The stored results and figures of the four data examples are new. The parameter errors for the NIST data set Hahn1 were too small there, by up to 3.8 times, #67
-- Changed `mise run check` also runs the checks of the web page. A new test there makes sure that the best fit lies inside each of its contours, in all five examples
+- Removed the web page that ran the five astronomy fits in the browser, with its engine `minuit2-astro-engine`. The five native examples and their tests stay
 - Fixed `MnLeastSquares` finds the directions for its test of a minimum more exactly if parameters are strongly correlated. nalgebra 0.33 lost digits in the eigenvectors, and 0.34.2 fixes it. The other results do not change. The crate now needs nalgebra 0.34.2
 - Changed the public functions that take or return vectors and matrices, such as `MinimumError::matrix`, use nalgebra 0.34. A crate that uses these types with nalgebra 0.33 must upgrade too, so the next version is 0.9.0
 - Changed The optional `python` feature uses PyO3 0.30 and Rust `numpy` 0.30. Downstream crates using PyO3 0.29 in the same Cargo graph need to upgrade to 0.30 to enable this feature. By Christoph Deil (@cdeil), #68
