@@ -44,7 +44,7 @@ pub fn find_crossing(
     maxcalls: usize,
     strategy: &MnStrategy,
 ) -> MnCross {
-    if !pdir.is_finite() || pdir == 0.0 {
+    if !pdir.is_finite() || pdir.abs() <= 0.0 {
         return MnCross::invalid(0);
     }
     let up = minimum.up();

@@ -29,14 +29,20 @@ fn minos_reports_a_profile_that_ends_at_either_limit() {
         if direction > 0.0 {
             assert!(error.at_lower_limit());
             assert!(!error.at_upper_limit());
+            // 1e-6 allows roundoff when the lower endpoint lands on the bound.
             assert!((error.lower_error() + 0.2).abs() < 1e-6);
+            // 0.01 allows the crossing search's approximate upper endpoint.
             assert!((error.upper_error() - 1.0).abs() < 0.01);
+            // 0.01 allows the nuisance refit to settle near zero at the crossing.
             assert!(error.lower().state().parameter(1).value().abs() < 0.01);
         } else {
             assert!(!error.at_lower_limit());
             assert!(error.at_upper_limit());
+            // 0.01 allows the crossing search's approximate lower endpoint.
             assert!((error.lower_error() + 1.0).abs() < 0.01);
+            // 1e-6 allows roundoff when the upper endpoint lands on the bound.
             assert!((error.upper_error() - 0.2).abs() < 1e-6);
+            // 0.01 allows the nuisance refit to settle near zero at the crossing.
             assert!(error.upper().state().parameter(1).value().abs() < 0.01);
         }
     }
@@ -45,6 +51,7 @@ fn minos_reports_a_profile_that_ends_at_either_limit() {
 #[test]
 fn minos_handles_a_poisson_minimum_at_zero_signal() {
     let f = |p: &[f64]| 2.0 * (p[0] - 3.0 * (p[0] / 4.0).ln_1p());
+    // 1e-6 keeps the fitted minimum precise for the profile interval.
     let minimum = MnMigrad::new()
         .add_lower_limited("signal", 0.25, 0.1, 0.0)
         .tolerance(1e-6)
@@ -55,8 +62,10 @@ fn minos_handles_a_poisson_minimum_at_zero_signal() {
     assert!(error.is_valid());
     assert!(error.at_lower_limit());
     assert!(!error.at_upper_limit());
+    // 1e-10 allows roundoff when the lower endpoint lands at zero.
     assert!((error.min() + error.lower_error()).abs() < 1e-10);
     let endpoint = error.min() + error.upper_error();
+    // 1e-4 allows the crossing search's approximate unit level.
     assert!((f(&[endpoint]) - minimum.fval() - 1.0).abs() < 1e-4);
 }
 
@@ -84,6 +93,7 @@ fn minos_handles_a_saturating_profile() {
 
     assert!(error.lower_valid());
     assert!(error.at_lower_limit());
+    // 1e-6 allows roundoff when the profile ends at the lower bound.
     assert!((error.lower_error() + 1.2).abs() < 1e-6);
     assert!(!error.upper_valid());
     assert!(!error.at_upper_limit());
@@ -109,6 +119,7 @@ fn minos_keeps_the_unlimited_side_valid_with_small_call_budgets() {
             error.upper_valid(),
             "upper side failed with budget {budget}"
         );
+        // 0.01 allows the crossing search's approximate upper endpoint.
         assert!((error.upper_error() - 1.0).abs() < 0.01);
         assert_eq!(error.nfcn(), calls.get());
         assert!(
@@ -139,6 +150,7 @@ fn minos_distinguishes_a_nearby_limit_from_a_crossing() {
         assert!(smallest_trial.get() >= bound);
         assert!(error.lower_valid());
         assert_eq!(error.at_lower_limit(), bound > 0.0);
+        // 1e-3 allows profile convergence near a crossing or clipped bound.
         assert!((error.min() + error.lower_error() - bound.max(0.0)).abs() < 1e-3);
         assert!(crossing.is_valid());
         assert_eq!(crossing.at_limit(), bound > 0.0);
@@ -171,6 +183,7 @@ fn minos_finds_a_crossing_inside_a_limit_when_the_bound_step_overshoots() {
 
     assert!(lower.is_valid());
     assert!(!lower.at_limit());
+    // 1e-3 allows the crossing search's approximate endpoint inside the bound.
     assert!((-0.95 - 1.15 * lower.value() + 0.8).abs() < 1e-3);
 }
 
@@ -190,6 +203,8 @@ fn minos_brackets_a_steep_profile_inside_the_limits() {
     assert!(error.is_valid());
     assert!(!error.at_lower_limit());
     assert!(error.at_upper_limit());
+    // 0.001 allows numerical crossing convergence around the analytic root.
     assert!((error.min() + error.lower_error() + 2.0 * 1.5_f64.ln()).abs() < 0.001);
+    // 1e-10 allows roundoff when the upper endpoint lands on the bound.
     assert!((error.min() + error.upper_error() - 0.25).abs() < 1e-10);
 }
